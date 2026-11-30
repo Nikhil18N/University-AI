@@ -529,6 +529,47 @@ def _concession_items(concessions) -> list[dict]:
     return chosen
 
 
+def _apply_concession_limits(
+    chosen: list[dict],
+    scholarship_percent: float,
+    scholarship_amount: int,
+    annual_tuition: int,
+) -> tuple[list[dict], int, list[str]]:
+    """Enforce special-concession count and combined ₹1,44,000 cap rules.
+
+    - 40%+ merit scholarship: at most 1 special concession, no ₹1,44,000 cap.
+    - Below 40% merit scholarship: at most 2 special concessions, and
+      scholarship_amount + sum(concessions) <= ₹1,44,000 per year.
+    """
+    if not chosen:
+        return [], 0, []
+    rules = load_data().get("special_concession_rules", {})
+    exempt_pct = float(rules.get("cap_exempt_from_percent", 40))
+    max_count = int(rules.get("max_concessions_at_40_percent", 1) if float(scholarship_percent) >= exempt_pct
+                    else rules.get("max_concessions", 2))
+    combined_cap = int(rules.get("combined_discount_cap", 144000))
+
+    flags: list[str] = []
+    if len(chosen) > max_count:
+        if float(scholarship_percent) >= exempt_pct:
+            flags.append(f"With a {int(exempt_pct)}% merit scholarship, only {max_count} special concession may be availed.")
+        else:
+            flags.append(f"At most {max_count} special concessions may be availed together.")
+    limited = chosen[:max_count]
+    raw_total = sum(int(c["amount"]) for c in limited)
+
+    if float(scholarship_percent) >= exempt_pct:
+        ded = min(raw_total, annual_tuition)
+    else:
+        cap_left = max(0, combined_cap - int(scholarship_amount))
+        ded = min(raw_total, annual_tuition, cap_left)
+        if raw_total > cap_left:
+            flags.append(
+                f"Combined merit scholarship and special concessions are capped at {inr(combined_cap)} per year."
+            )
+    return limited, ded, flags
+
+
 def fee_schedule(program_key: str, scholarship_percent: float = 0, *, hostel: str | None = None,
                  transport: bool = False, specialization: bool = False, concessions=()) -> dict:
     """THE semester-wise fee engine (steps 3-14 of the fee policy). Deterministic, component based.
@@ -551,12 +592,15 @@ def fee_schedule(program_key: str, scholarship_percent: float = 0, *, hostel: st
     deposit = charges["electricity_deposit"]["ac" if str(hostel).startswith("ac") else "non_ac"] if hostel_fee else 0
     spec_on = bool(specialization) and program_key in rules.get("specialization_fee_programs", [])
     chosen = _concession_items(concessions)
-    concession_total = sum(int(c["amount"]) for c in chosen)
+    limited_concessions, _, concession_flags = _apply_concession_limits(
+        chosen, float(scholarship_percent), scholarship, max(0, base - scholarship)
+    )
 
     out_years, course_total = [], 0
     for y in range(1, years + 1):
         sch_y = scholarship if (y == 1 or continues) else 0
         annual = base - sch_y + (y - 1) * inc                                            # step 6
+        _, ded, _ = _apply_concession_limits(limited_concessions, float(scholarship_percent) if sch_y else 0, sch_y, annual)
         sem_tuition = _allocate(annual, "split", n_sem)                                   # step 8
         sems = [{"semester": s + 1, "items": [{"key": "tuition", "label": "Tuition", "amount": sem_tuition[s],
                                                 "kind": "tuition"}]} for s in range(n_sem)]
@@ -566,9 +610,8 @@ def fee_schedule(program_key: str, scholarship_percent: float = 0, *, hostel: st
                 if amt:
                     sems[s]["items"].append({"key": key, "label": label, "amount": amt, "kind": kind})
 
-        # step 9: concessions, an annual deduction from tuition (never more than the year's tuition)
-        if concession_total:
-            ded = min(concession_total, annual)
+        # step 9: concessions, an annual deduction from tuition (never more than the year's tuition or cap)
+        if ded:
             first = int(rules.get("concession_semester", 1)) - 1 if rules.get("concession_semester") != "split" else None
             parts = _allocate(ded, "split" if first is None else first + 1, n_sem)
             for s in range(n_sem):                     # a deduction never exceeds that semester's tuition
@@ -605,12 +648,13 @@ def fee_schedule(program_key: str, scholarship_percent: float = 0, *, hostel: st
         year_total = sum(s["total"] for s in sems)                                        # step 13
         course_total += year_total
         out_years.append({"year": y, "tuition_before_scholarship": base + (y - 1) * inc, "scholarship": sch_y,
-                          "annual_tuition": annual, "concession": min(concession_total, annual),
+                          "annual_tuition": annual, "concession": ded,
                           "semesters": sems, "total": year_total})
     return {"years": out_years, "duration_known": bool(prog.get("duration_years")),
             "course_total": course_total if prog.get("duration_years") else None,           # step 14
             "application_fee": charge_amount("application_fee"),                              # step 15
-            "concessions": [{"key": c["key"], "label": c["label"], "amount": c["amount"]} for c in chosen]}
+            "concessions": [{"key": c["key"], "label": c["label"], "amount": c["amount"]} for c in limited_concessions],
+            "concession_flags": concession_flags}
 
 
 def verification_flags(program_key: str, percent=None, jee_percentile=None, ib_score=None,
@@ -698,6 +742,7 @@ def calculate_fee(program: str, percent=None, board="state_board", eapcet_rank=N
         "transport_per_year": inr(transport_fee) if transport_fee else None,
         "specialization_fee_per_year": inr(charge_amount("specialization_fee")) if spec_applies else None,
         "concessions_applied": [{"category": c["label"], "per_year": inr(c["amount"])} for c in plan["concessions"]],
+        "concession_first_year": inr(y1.get("concession", 0)) if y1.get("concession") else None,
         "semester_1": {"items": money_rows(s1), "total": inr(s1["total"])},
         "semester_2": {"items": money_rows(s2), "total": inr(s2["total"])},
         "sem1_total_payable": inr(s1["total"]),
@@ -714,6 +759,7 @@ def calculate_fee(program: str, percent=None, board="state_board", eapcet_rank=N
         + ([] if transport_fee else ["bus (optional)"]) + ([] if has_hostel else ["hostel (optional)"]),
         "notes": [],
         "flags": verification_flags(key, percent, jee_percentile, ib_score, eapcet_rank)
+        + list(plan.get("concession_flags") or [])
         + (["More than one special concession was selected; whether they can be combined is decided by the "
             "Admissions Office on verification."] if len(plan["concessions"]) > 1 else []),
     }

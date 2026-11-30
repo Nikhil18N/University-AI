@@ -280,6 +280,17 @@ def marks_update_text(state: dict, profile: dict, seed: str = "") -> str:
                   f"Your marks qualify for **{pct}%** off on **{short}**: **{after}/year** in tuition."], seed + short)
 
 
+def _selected_concessions(state: dict | None) -> list[dict]:
+    """Return selected special concessions (supports single `concession` or list `concessions`)."""
+    if not state:
+        return []
+    concs = state.get("concessions")
+    if isinstance(concs, list) and concs:
+        return [c for c in concs if isinstance(c, dict)]
+    single = state.get("concession")
+    return [single] if isinstance(single, dict) else []
+
+
 def _merit(profile: dict, program: str | None = None) -> dict:
     return fee_plan._merit_args(profile or {}, program=program)
 
@@ -319,10 +330,28 @@ def evaluate(state: dict, profile: dict) -> dict | None:
                                             f"marksheet at admission)", "amount": fees.inr(merit_amount)}
 
     # Special consideration: never approved here.
-    conc = state.get("concession")
-    if conc:
+    concs = _selected_concessions(state)
+    conc = concs[-1] if concs else None
+    conc_keys = [c.get("key") or c["label"] for c in concs]
+
+    # Totals come straight from the engine: the confirmed fee (merit only once it is applied) and the fee if
+    # every pending item (an estimated merit slab, special concessions) is approved.
+    confirmed_fee = with_merit if sch["status"] == "applied" else base
+    pending_fee = confirmed_fee
+    if sch["status"] == "estimated" or concs:
+        args = {k: v for k, v in merit.items() if k != "board"} if sch["status"] in ("applied", "estimated") else {}
+        pending_fee = fees.calculate_fee(program, hostel=hostel, transport=transport, board=merit.get("board") or
+                                         "state_board", concessions=conc_keys, **args)
+
+    eff_conc_amt = (
+        num(pending_fee["concession_first_year"])
+        if pending_fee.get("concession_first_year")
+        else sum(int(c["amount"]) for c in concs)
+    )
+    if concs:
         proof = state.get("proof")
-        cons = {"status": "pending", "category": conc["label"], "amount": fees.inr(int(conc["amount"])),
+        cat_label = " + ".join(c["label"] for c in concs)
+        cons = {"status": "pending", "category": cat_label, "amount": fees.inr(eff_conc_amt),
                 "label": ("Pending verification — proof ready to submit" if proof == "ready" else
                           "Pending verification — proof to be submitted")}
     elif state.get("concession_decided"):
@@ -330,15 +359,6 @@ def evaluate(state: dict, profile: dict) -> dict | None:
     else:
         cons = {"status": "not_explored", "category": None, "amount": None, "label": "Not explored yet"}
 
-    # Totals come straight from the engine: the confirmed fee (merit only once it is applied) and the fee if
-    # every pending item (an estimated merit slab, a special concession) is approved.
-    confirmed_fee = with_merit if sch["status"] == "applied" else base
-    pending_fee = confirmed_fee
-    if sch["status"] == "estimated" or conc:
-        args = {k: v for k, v in merit.items() if k != "board"} if sch["status"] in ("applied", "estimated") else {}
-        pending_fee = fees.calculate_fee(program, hostel=hostel, transport=transport, board=merit.get("board") or
-                                         "state_board", concessions=[conc.get("key") or conc["label"]] if conc else (),
-                                         **args)
     applied = merit_amount if sch["status"] == "applied" else 0
     confirmed = num(confirmed_fee["first_year_total_payable"])
     estimated = num(pending_fee["first_year_total_payable"])
@@ -347,8 +367,8 @@ def evaluate(state: dict, profile: dict) -> dict | None:
     if sch["amount"]:
         rows.append({"item": f"Academic scholarship ({pct}%)", "amount": "− " + sch["amount"],
                      "kind": "discount" if sch["status"] == "applied" else "pending", "status": sch["status"]})
-    if conc:
-        rows.append({"item": f"Special consideration: {conc['label']}", "amount": "− " + cons["amount"],
+    if concs:
+        rows.append({"item": f"Special consideration: {cons['category']}", "amount": "− " + cons["amount"],
                      "kind": "pending", "status": "pending"})
     notes = {"enrollment_fee": "one time", "other_fee": "per year", "exam_fee": "Year 1 only",
              "hostel": "includes meals", "electricity_deposit": "one time", "bus": "optional"}
@@ -682,12 +702,29 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
         named = fees.find_program(named_text)   # "... to my B.Tech CSE fee" (not the label)
         if named:
             _set_program(st, named, named_text)
-        old = st.get("concession")
-        if old and old["label"] == picked["label"]:
+        existing = _selected_concessions(st)
+        if any(c["label"] == picked["label"] for c in existing):
             lead = f"**{picked['label']}** is already in your evaluation; it's counted once."
         else:
-            st.update(concession=picked, concession_decided=True, proof=None)
-            replaced = f" (it replaces {old['label']})" if old else ""
+            pct_now = 0
+            if st.get("program") and has_marks(profile, program=st["program"]) and st.get("scholarship") != "no":
+                merit_now = _merit(profile, program=st["program"])
+                res_now = fees.calculate_fee(st["program"], **{k: v for k, v in merit_now.items() if k != "board"},
+                                             board=merit_now.get("board") or "state_board")
+                pct_now = int(res_now.get("scholarship_percent") or 0)
+            rules = fees.load_data().get("special_concession_rules", {})
+            max_allowed = int(rules.get("max_concessions_at_40_percent", 1) if pct_now >= float(rules.get("cap_exempt_from_percent", 40))
+                              else rules.get("max_concessions", 2))
+            if max_allowed == 1 and existing:
+                replaced = f" (it replaces {existing[0]['label']}; with 40% merit scholarship, only 1 special concession applies)"
+                new_list = [picked]
+            elif len(existing) >= max_allowed:
+                replaced = f" (at most {max_allowed} special concessions apply, so it replaces {existing[0]['label']})"
+                new_list = existing[-(max_allowed - 1):] + [picked] if max_allowed > 1 else [picked]
+            else:
+                replaced = ""
+                new_list = existing + [picked]
+            st.update(concession=picked, concessions=new_list, concession_decided=True, proof=None)
             lead = (f"Noted: **{picked['label']}** — {fees.inr(picked['amount'])} a year{replaced}. This isn't "
                     "applied yet: it's a special consideration that the Admissions Office evaluates once you "
                     "submit proof, so I'll show it separately from your confirmed fee.")
@@ -773,7 +810,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
         return next_step(st, profile, "Picking up where we left off.", seed)
     if _REMOVE_CONCESSION.search(msg) and st.get("concession"):
         old = st["concession"]["label"]
-        st.update(concession=None, concession_decided=True, proof=None)
+        st.update(concession=None, concessions=[], concession_decided=True, proof=None)
         return next_step(st, profile, f"Removed **{old}** from your evaluation.", seed)
     if _CHANGE_CONCESSION.search(msg) or re.search(r"\b(?:explore|show|see|check)\s+(?:the\s+)?(?:special\s+)?"
                                                    r"concessions?\b", msg, re.IGNORECASE):
