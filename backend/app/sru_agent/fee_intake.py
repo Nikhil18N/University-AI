@@ -1046,6 +1046,12 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
             degree_val = number if number is not None else said.get("percent")
         elif said.get("percent") is not None:
             degree_val = said.get("percent")
+        elif known.get("degree_percent") is not None:
+            degree_val = known.get("degree_percent")
+        elif profile.get("degree_percent") is not None:
+            degree_val = profile.get("degree_percent")
+        elif profile.get("percent") is not None and not profile.get("board_key"):
+            degree_val = profile.get("percent")
         if degree_val is not None and 0 < float(degree_val) <= 100:
             known["degree_percent"] = float(degree_val)
             state["degree_percent"] = float(degree_val)
