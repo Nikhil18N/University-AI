@@ -78,7 +78,7 @@ async def sync_intake_updates(
     prof_updates = {}
     for k in (
         "program", "board", "board_label", "board_key", "academic_stage", "stage_label",
-        "raw_marks", "max_marks", "percent", "admission_route", "route_label",
+        "raw_marks", "max_marks", "percent", "degree_percent", "admission_route", "route_label",
         "eapcet_rank", "jee_percentile", "stream", "ib_score",
     ):
         val = state_dict.get(k)

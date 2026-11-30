@@ -443,16 +443,16 @@ async def _counsellor_result(fee_result, details, c_text, chips, message, sessio
             yield ev
         return
     profile_now = ctx.get("profile") or {}
-    fj_state = conv_state.get(fee_journey.KEY)
-    calc_prog = details.get("program")
-    if isinstance(fj_state, dict) and calc_prog and fj_state.get("program") != calc_prog:
-        fj_state = {**fj_state, "program": calc_prog, "program_label": None, "final_shown": False, "blocked": None}
-    fj = fee_journey.after_scholarship(fj_state, profile_now, c_text,
+    target_prog = fee_result.get("program_key") or details.get("program")
+    fj = fee_journey.after_scholarship(conv_state.get(fee_journey.KEY), profile_now, c_text,
                                        verdict.get("eligible"), seed=f"{session_id}{message}",
-                                       specialization=details.get("specialization"))
+                                       specialization=details.get("specialization"),
+                                       program=target_prog)
     fields = {fee_journey.KEY: fj["state"], "offer": None}
     if fj["state"].get("program"):
         fields["active_program"] = fj["state"]["program"]
+        if profile_now.get("program_interest") != fj["state"]["program"]:
+            ctx["profile"] = await memory.update_profile(session_id, program_interest=fj["state"]["program"])
     await set_state(**fields)
     async for ev in _say(fj["text"], message, session_id, conversation_id, used=used, cards=fj.get("cards") or [],
                          suggestions=fj.get("chips") or [], exact_chips=True, eligible=verdict.get("eligible"),
@@ -673,25 +673,42 @@ def _conversation_note(conv_state: dict | None, profile: dict | None, history: l
     lines = []
     ev = st.get(fee_journey.KEY) or {}
     intake = st.get("fee_intake") or {}
-    program = ev.get("program_label") or ev.get("program") or intake.get("program") or st.get("active_program") \
+    ev_prog = (ev.get("program_label") or ev.get("program")) if (ev.get("active") and not ev.get("final_shown")) else None
+    intake_prog = intake.get("program") if intake.get("waiting_for") not in (None, "done") else None
+    program = (
+        intake_prog
+        or ev_prog
+        or st.get("active_program")
         or pr.get("program_interest")
+        or ev.get("program_label")
+        or ev.get("program")
+    )
+    prog_key = None
     if program:
         label = program
         try:
-            if program in fees.load_data()["programs"]:
-                label = fees.clean_program_name(program)
+            resolved = fees.find_program(str(program))
+            if resolved and resolved in fees.load_data()["programs"]:
+                prog_key = resolved
+                label = fees.clean_program_name(resolved)
         except Exception:
             pass
         lines.append(f"- Programme being discussed: {label}")
+    is_pg = bool(prog_key and fee_intake._program_level(prog_key) == "pg")
     given = []
-    board = intake.get("board_label") or pr.get("board_label") or pr.get("board")
-    if board:
-        given.append(f"board {board}")
-    if intake.get("raw_marks") or pr.get("raw_marks"):
-        rm, mm = intake.get("raw_marks") or pr.get("raw_marks"), intake.get("max_marks") or pr.get("max_marks")
-        given.append(f"marks {rm}" + (f"/{mm}" if mm else ""))
-    elif intake.get("percent") or pr.get("percent"):
-        given.append(f"marks {intake.get('percent') or pr.get('percent')}%")
+    if is_pg:
+        deg_pct = intake.get("degree_percent") or pr.get("degree_percent")
+        if deg_pct not in (None, ""):
+            given.append(f"qualifying degree {deg_pct}%")
+    else:
+        board = intake.get("board_label") or pr.get("board_label") or pr.get("board")
+        if board:
+            given.append(f"board {board}")
+        if intake.get("raw_marks") or pr.get("raw_marks"):
+            rm, mm = intake.get("raw_marks") or pr.get("raw_marks"), intake.get("max_marks") or pr.get("max_marks")
+            given.append(f"marks {rm}" + (f"/{mm}" if mm else ""))
+        elif intake.get("percent") or pr.get("percent"):
+            given.append(f"marks {intake.get('percent') or pr.get('percent')}%")
     for key, label in (("stream", "stream"), ("eapcet_rank", "EAPCET rank"), ("jee_percentile", "JEE percentile")):
         val = intake.get(key) or pr.get(key)
         if val:
@@ -1573,19 +1590,37 @@ async def _sync_marks(message: str, session_id: str, conversation_id, profile: d
     if (new_raw is None and new_pct is None) or d.get("jee_percentile") is not None or d.get("eapcet_rank") is not None:
         return profile
     intake = dict(conv_state.get("fee_intake") or {})
-    waiting_marks = intake.get("waiting_for") in ("marks", "marks_max", "percent")
+    waiting_marks = intake.get("waiting_for") in ("marks", "marks_max", "percent", "degree_percent")
     if not (_MARKS_WORDS.search(message or "") or waiting_marks):
         return profile
     if fee_intake._marks_problem(message, d, None, {**profile, **intake}, intake.get("waiting_for") or "marks"):
         return profile                                    # marks that can't be right are never saved
+    target_prog = fees.find_program(str(
+        d.get("program") or intake.get("program") or conv_state.get("active_program")
+        or profile.get("program_interest") or ""
+    ))
+    is_pg_marks = bool(
+        intake.get("waiting_for") == "degree_percent"
+        or (
+            target_prog
+            and fee_intake._program_level(target_prog) == "pg"
+            and new_raw is None
+            and not any(d.get(k) for k in ("board", "academic_stage"))
+            and not re.search(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap)\b",
+                              message or "", re.I)
+        )
+    )
     old_raw = intake.get("raw_marks", profile.get("raw_marks"))
     old_pct = intake.get("percent", profile.get("percent"))
+    old_deg = intake.get("degree_percent", profile.get("degree_percent"))
     old_max = intake.get("max_marks") or profile.get("max_marks")
     board = d.get("board_key") or intake.get("board_key") or profile.get("board_key")
     stage = d.get("academic_stage") or intake.get("academic_stage") or profile.get("academic_stage")
     fields: dict = {}
     clear: list = []
-    if new_raw is None:                                   # a percentage (or CGPA) only: no raw marks any more
+    if is_pg_marks and new_raw is None:
+        fields["degree_percent"] = float(new_pct)
+    elif new_raw is None:                                 # a percentage (or CGPA) only: no raw marks any more
         fields["percent"] = float(new_pct)
         clear = ["raw_marks", "max_marks", "pending_raw_marks"]
     else:
@@ -1602,7 +1637,10 @@ async def _sync_marks(message: str, session_id: str, conversation_id, profile: d
             fields["percent"] = float(new_pct) if new_pct is not None else round(new_raw / float(mx) * 100, 2)
         else:
             clear = ["percent", "max_marks"]               # unknown total: the old percentage must not stay
-    if fields.get("raw_marks") == old_raw and fields.get("percent", old_pct) == old_pct:
+    if is_pg_marks and new_raw is None:
+        if fields.get("degree_percent") == old_deg:
+            return profile
+    elif fields.get("raw_marks") == old_raw and fields.get("percent", old_pct) == old_pct:
         if _CORRECTION_LEAD.match(message or "") and (old_raw is not None or old_pct is not None):
             # "No, my marks are 50%" with the same marks: confirmed (and the "No" is not an answer to the step)
             _MARKS_NOTE.set(_marks_text(old_raw if fields.get("raw_marks") is not None else None,
@@ -1619,8 +1657,13 @@ async def _sync_marks(message: str, session_id: str, conversation_id, profile: d
         intake.pop("needs_marks_confirmation", None)
         conv_state["fee_intake"] = intake
         await memory.update_conversation_state(session_id, conversation_id, fee_intake=intake)
-    if old_raw is not None or old_pct is not None:        # a correction (not the first marks): confirm it
-        _MARKS_NOTE.set(_marks_text(fields.get("raw_marks"), fields.get("max_marks"), fields.get("percent")))
+    prior_val = old_deg if (is_pg_marks and new_raw is None) else (old_raw if old_raw is not None else old_pct)
+    if prior_val is not None:                             # a correction (not the first marks): confirm it
+        _MARKS_NOTE.set(_marks_text(
+            fields.get("raw_marks"),
+            fields.get("max_marks"),
+            fields.get("degree_percent") if (is_pg_marks and new_raw is None) else fields.get("percent"),
+        ))
     return profile
 
 
@@ -2033,9 +2076,17 @@ async def run_agent(
         active_topic = conv_state.get("active_topic")
         active_program = conv_state.get("active_program")
         named_prog = fees.find_program(message)       # context for the model, never an answer by itself
-        if named_prog and named_prog != active_program:
-            active_program = named_prog
-            await set_state(active_program=named_prog)
+        if named_prog:
+            st_upd = {}
+            if named_prog != active_program:
+                active_program = named_prog
+                st_upd["active_program"] = named_prog
+            ev_state = conv_state.get(fee_journey.KEY) or {}
+            if ev_state.get("final_shown") and ev_state.get("program") and ev_state.get("program") != named_prog:
+                st_upd[fee_journey.KEY] = None
+                st_upd["last_fee_args"] = None
+            if st_upd:
+                await set_state(**st_upd)
         if require_contact_details and not (conv_state.get("welcome_actions_shown")
                                             or profile.get("welcome_actions_shown")):
             await set_state(welcome_actions_shown=True)
@@ -2198,6 +2249,13 @@ async def run_agent(
                 or conv_state.get("active_program") or profile.get("program_interest")
             if fee_prog not in fees.load_data()["programs"]:
                 fee_prog = None
+            if fee_prog:
+                if profile.get("program_interest") != fee_prog:
+                    profile["program_interest"] = fee_prog
+                    await memory.update_profile(session_id, program_interest=fee_prog)
+                ev_state = conv_state.get(fee_journey.KEY) or {}
+                if ev_state.get("final_shown") and ev_state.get("program") and ev_state.get("program") != fee_prog:
+                    await set_state(**{fee_journey.KEY: None, "last_fee_args": None})
             start = {"counsellor_mode": True, **({"program": fee_prog} if fee_prog else {})}
             step = fee_intake.decide("Calculate my scholarship. " + message, profile, start, first_name=natural_name)
             if step and step.get("action") == "ask":
@@ -2533,22 +2591,26 @@ async def run_agent(
                         if profile is not None:
                             profile.pop(k_clr, None)
                 fj_state = conv_state.get(fee_journey.KEY)
-                updated_fj = None
+                fj_update = None
                 if isinstance(fj_state, dict) and fj_state.get("program") != explicit_msg_prog:
-                    updated_fj = {
-                        **fj_state,
-                        "program": explicit_msg_prog,
-                        "program_label": None,
-                        "final_shown": False,
-                        "blocked": None,
-                    }
-                    conv_state[fee_journey.KEY] = updated_fj
+                    if fj_state.get("final_shown"):
+                        fj_update = None
+                        conv_state[fee_journey.KEY] = None
+                    else:
+                        fj_update = {
+                            **fj_state,
+                            "program": explicit_msg_prog,
+                            "program_label": None,
+                            "final_shown": False,
+                            "blocked": None,
+                        }
+                        conv_state[fee_journey.KEY] = fj_update
                 await set_state(
                     active_program=explicit_msg_prog,
                     fee_flow_prog=explicit_msg_prog,
                     fee_tree_step=None,
                     fee_intake=current_intake if current_intake.get("waiting_for") else None,
-                    **({fee_journey.KEY: updated_fj} if updated_fj is not None else {}),
+                    **({fee_journey.KEY: fj_update} if isinstance(fj_state, dict) and fj_state.get("program") != explicit_msg_prog else {}),
                 )
             else:
                 current_intake = dict(conv_state.get("fee_intake") or {})
@@ -2565,36 +2627,61 @@ async def run_agent(
                         fee_flow_prog=active_program,
                     )
         else:
-            # The student's latest choice wins: program_interest is also changed from Settings > My details and by
-            # the "update my programme" tool, which do not touch this conversation's state.
+            intake_cur = conv_state.get("fee_intake") or {}
+            intake_open_prog = (
+                intake_cur.get("program")
+                if intake_cur.get("waiting_for") not in (None, "done")
+                else None
+            )
+            # An active mid-step intake's programme cannot be overwritten by an older profile programme;
+            # otherwise the student's latest choice wins (program_interest is also changed from Settings > My details).
             active_program = (
-                (profile.get("program_interest") if profile else None)
+                intake_open_prog
+                or (profile.get("program_interest") if profile else None)
                 or conv_state.get("active_program")
-                or ((conv_state.get("fee_intake") or {}).get("program"))
+                or intake_cur.get("program")
             )
             if active_program:
-                intake_prog = (conv_state.get("fee_intake") or {}).get("program")
-                if intake_prog and fees.find_program(str(intake_prog)) not in (None, active_program):
+                resolved_active = fees.find_program(str(active_program)) or active_program
+                intake_prog = intake_cur.get("program")
+                if intake_prog and fees.find_program(str(intake_prog)) not in (None, resolved_active):
                     # an estimate started for the previous programme continues for the new one
-                    await set_state(fee_intake={**conv_state["fee_intake"], "program": active_program},
-                                    fee_flow_prog=active_program)
-                await set_state(active_program=active_program)
-                if profile is not None and not profile.get("program_interest"):
-                    profile["program_interest"] = active_program
-                    await memory.update_profile(session_id, program_interest=active_program)
+                    await set_state(fee_intake={**conv_state["fee_intake"], "program": resolved_active},
+                                    fee_flow_prog=resolved_active)
+                await set_state(active_program=resolved_active)
+                if profile is not None and (not profile.get("program_interest") or intake_open_prog):
+                    if profile.get("program_interest") != resolved_active:
+                        profile["program_interest"] = resolved_active
+                        await memory.update_profile(session_id, program_interest=resolved_active)
 
         # Early extract academic facts (board, stage, marks, rank) so they are preserved across turns
         early_details = fee_intake.parse_details(message)
         academic_updates = {}
+        active_is_pg = bool(
+            (conv_state.get("fee_intake") or {}).get("waiting_for") == "degree_percent"
+            or (
+                active_program
+                and fee_intake._program_level(fees.find_program(str(active_program))) == "pg"
+                and not early_details.get("board")
+                and not early_details.get("academic_stage")
+                and not re.search(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap)\b",
+                                  message or "", re.I)
+            )
+        )
         for k in (
             "board", "board_label", "board_key", "academic_stage", "stage_label",
             "raw_marks", "max_marks", "percent", "is_projected", "admission_route",
             "route_label", "eapcet_rank", "jee_percentile", "ib_score"
         ):
             if early_details.get(k) is not None:
-                if profile is not None:
-                    profile[k] = early_details[k]
-                academic_updates[k] = early_details[k]
+                if k == "percent" and active_is_pg and early_details.get("raw_marks") is None:
+                    if profile is not None:
+                        profile["degree_percent"] = early_details[k]
+                    academic_updates["degree_percent"] = early_details[k]
+                else:
+                    if profile is not None:
+                        profile[k] = early_details[k]
+                    academic_updates[k] = early_details[k]
 
         # Synchronize percentage when raw marks are corrected in a multi-turn session
         if early_details.get("raw_marks") is not None:
@@ -3716,7 +3803,7 @@ async def run_agent(
                 yield ev
             return
 
-    selected_tools = tools.select_tools_for_message(message, conv_state, ctx.get("profile"))
+    selected_tools = tools.select_tools_for_message(message, conv_state, ctx.get("profile"), history=history)
     tool_decl = _tool_declarations(selected_tools)
     models, tier_thinking, model_tier = llm_loop.select_model_tier(
         message,

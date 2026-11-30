@@ -3,6 +3,7 @@
     from sru_agent.router import router as agent_router
     app.include_router(agent_router)
 """
+import asyncio
 import json
 import uuid
 import logging
@@ -50,6 +51,30 @@ async def _log_turn(session_id, conv_id, message, event, started_at, channel=Non
 
 
 _turn_queues: dict = {}  # conversation -> turns still to be saved, in order
+_conv_locks: dict[str, asyncio.Lock] = {}  # serialize overlapping turns on the same conversation
+
+
+def _conv_lock(key: str) -> asyncio.Lock:
+    if len(_conv_locks) > 5000:
+        for stale_key in [k for k, lk in _conv_locks.items() if not lk.locked()][:2500]:
+            _conv_locks.pop(stale_key, None)
+    lock = _conv_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _conv_locks[key] = lock
+    return lock
+
+
+async def _client_disconnected(request: Request | None) -> bool:
+    if request is None:
+        return False
+    checker = getattr(request, "is_disconnected", None)
+    if not callable(checker):
+        return False
+    try:
+        return bool(await checker())
+    except Exception:
+        return False
 
 
 def _save_turn_later(session_id, conv_id, message, event, started_at, channel=None):
@@ -137,6 +162,8 @@ def _sse(event: dict) -> str:
 @router.post("/stream")
 async def agent_stream(req: AgentRequest, request: Request = None):
     async def events():
+        if await _client_disconnected(request):
+            return
         # Per student, per IP (minute and day) and the server's daily budget: rotating session IDs
         # cannot buy unlimited AI calls (app/security.py). Called without an HTTP request (tests,
         # internal use) only the per-student limit applies.
@@ -157,87 +184,96 @@ async def agent_stream(req: AgentRequest, request: Request = None):
             except Exception:
                 pass  # Fall back to req.conversation_id
 
-        # v4.17.1: message ids known before the turn (Reply / Edit refer to them); reply and edit checked here
-        from app.services import message_actions
-        user_message_id, message_id = str(uuid.uuid4()), str(uuid.uuid4())
-        user_metadata: dict = {"source": req.source}
-        reply_ctx = None
-        try:
-            if req.edit_of:
-                if not conv_id:
-                    raise message_actions.MessageActionError("Only your latest message can be edited.")
-                snap = await message_actions.prepare_edit(req.session_id, conv_id, req.edit_of,
-                                                          await memory.get_turn_snapshot(req.session_id, conv_id))
-                await memory.restore_turn_snapshot(req.session_id, conv_id, snap)
-                user_metadata.update(edited=True, edited_from=req.edit_of)
-            if req.reply_to:
-                if not conv_id:
-                    raise message_actions.MessageActionError("That message is not in this conversation.")
-                reply_ctx = await message_actions.reply_context(req.session_id, conv_id, req.reply_to)
-                user_metadata["reply_to"] = req.reply_to
-        except message_actions.MessageActionError as err:
-            yield _sse({"type": "error", "detail": str(err), "code": "message_action"})
-            return
+        lock_key = conv_id or req.session_id
+        async with _conv_lock(lock_key):
+            if await _client_disconnected(request):
+                return
 
-        started_at = datetime.now(timezone.utc)
-        started_perf = time.perf_counter()
-        first_token_perf = None
-        async for event in run_agent(
-            req.message,
-            req.session_id,
-            conv_id,
-            require_contact_details=True,
-            form=req.form.model_dump() if req.form else None,
-            source=req.source,
-            reply_context=reply_ctx,
-            turn_id=user_message_id,
-        ):
-            if event["type"] == "token" and first_token_perf is None:
-                first_token_perf = time.perf_counter()
-            if event["type"] == "done":
-                first_token_ms = (
-                    round((first_token_perf - started_perf) * 1000, 1)
-                    if first_token_perf is not None
-                    else None
-                )
-                total_ms = round((time.perf_counter() - started_perf) * 1000, 1)
-                event["timings"] = {
-                    "first_token_ms": first_token_ms,
-                    "total_ms": total_ms,
-                }
-                if isinstance(event.get("telemetry"), dict) and event["telemetry"].get("first_token_ms") is None and first_token_ms is not None:
-                    event["telemetry"]["first_token_ms"] = first_token_ms
-                log.info(
-                    "AGENT_SSE_TIMING: session=%s conv=%s first_token_ms=%s total_ms=%.1f",
-                    (req.session_id or "")[:8],
-                    str(conv_id or "")[:8],
-                    first_token_ms,
-                    total_ms,
-                )
-                # What the chat now knows about the student, so Settings > My details stays in step.
-                try:
-                    event["profile"] = memory.public_profile(await memory.get_profile(req.session_id))
-                except Exception:
-                    event["profile"] = {}
-            if event["type"] == "done":
-                event.update(message_id=message_id, user_message_id=user_message_id, user_metadata=user_metadata)
-                # a turn that completed an external action (callback / visit request) cannot be edited later
-                try:
-                    profile_now = await memory.get_profile(req.session_id)
-                    snap = await memory.get_turn_snapshot(req.session_id, conv_id) or {}
-                    acted = any(t.get("is_action") and t.get("status") in ("saved", "ok", "cancelled")
-                                for t in event.get("tools_used") or [])
-                    if acted or (profile_now.get("last_lead_id") or None) != (snap.get("lead_id") or None):
-                        await memory.mark_turn_snapshot(req.session_id, conv_id, action_done=True)
-                        user_metadata["action_done"] = True   # saved with the message: no Edit after a refresh
-                except Exception:
-                    log.exception("turn snapshot not updated")
-            if event["type"] == "done" and _on_turn_complete:
-                # Saved after the student has the answer (it used to hold the cards back by about
-                # 1.5 seconds). In order per conversation, and a reopened chat still shows it.
-                _save_turn_later(req.session_id, conv_id, req.message, event, started_at,
-                                 req.channel if req.channel in ("web", "widget") else None)
-            yield _sse(event)
+            # v4.17.1: message ids known before the turn (Reply / Edit refer to them); reply and edit checked here
+            from app.services import message_actions
+            user_message_id, message_id = str(uuid.uuid4()), str(uuid.uuid4())
+            user_metadata: dict = {"source": req.source}
+            reply_ctx = None
+            try:
+                if req.edit_of:
+                    if not conv_id:
+                        raise message_actions.MessageActionError("Only your latest message can be edited.")
+                    snap = await message_actions.prepare_edit(req.session_id, conv_id, req.edit_of,
+                                                              await memory.get_turn_snapshot(req.session_id, conv_id))
+                    await memory.restore_turn_snapshot(req.session_id, conv_id, snap)
+                    user_metadata.update(edited=True, edited_from=req.edit_of)
+                if req.reply_to:
+                    if not conv_id:
+                        raise message_actions.MessageActionError("That message is not in this conversation.")
+                    reply_ctx = await message_actions.reply_context(req.session_id, conv_id, req.reply_to)
+                    user_metadata["reply_to"] = req.reply_to
+            except message_actions.MessageActionError as err:
+                yield _sse({"type": "error", "detail": str(err), "code": "message_action"})
+                return
+
+            started_at = datetime.now(timezone.utc)
+            started_perf = time.perf_counter()
+            first_token_perf = None
+            async for event in run_agent(
+                req.message,
+                req.session_id,
+                conv_id,
+                require_contact_details=True,
+                form=req.form.model_dump() if req.form else None,
+                source=req.source,
+                reply_context=reply_ctx,
+                turn_id=user_message_id,
+            ):
+                if await _client_disconnected(request):
+                    return
+                if event["type"] == "token" and first_token_perf is None:
+                    first_token_perf = time.perf_counter()
+                if event["type"] == "done":
+                    first_token_ms = (
+                        round((first_token_perf - started_perf) * 1000, 1)
+                        if first_token_perf is not None
+                        else None
+                    )
+                    total_ms = round((time.perf_counter() - started_perf) * 1000, 1)
+                    event["timings"] = {
+                        "first_token_ms": first_token_ms,
+                        "total_ms": total_ms,
+                    }
+                    if isinstance(event.get("telemetry"), dict) and event["telemetry"].get("first_token_ms") is None and first_token_ms is not None:
+                        event["telemetry"]["first_token_ms"] = first_token_ms
+                    log.info(
+                        "AGENT_SSE_TIMING: session=%s conv=%s first_token_ms=%s total_ms=%.1f",
+                        (req.session_id or "")[:8],
+                        str(conv_id or "")[:8],
+                        first_token_ms,
+                        total_ms,
+                    )
+                    # What the chat now knows about the student, so Settings > My details stays in step.
+                    try:
+                        event["profile"] = memory.public_profile(await memory.get_profile(req.session_id))
+                    except Exception:
+                        event["profile"] = {}
+                if event["type"] == "done":
+                    event.update(message_id=message_id, user_message_id=user_message_id, user_metadata=user_metadata)
+                    # a turn that completed an external action (callback / visit request) cannot be edited later
+                    try:
+                        profile_now = await memory.get_profile(req.session_id)
+                        snap = await memory.get_turn_snapshot(req.session_id, conv_id) or {}
+                        acted = any(t.get("is_action") and t.get("status") in ("saved", "ok", "cancelled")
+                                    for t in event.get("tools_used") or [])
+                        if acted or (profile_now.get("last_lead_id") or None) != (snap.get("lead_id") or None):
+                            await memory.mark_turn_snapshot(req.session_id, conv_id, action_done=True)
+                            user_metadata["action_done"] = True   # saved with the message: no Edit after a refresh
+                    except Exception:
+                        log.exception("turn snapshot not updated")
+                if event["type"] == "done" and _on_turn_complete:
+                    if await _client_disconnected(request):
+                        return
+                    # Saved after the student has the answer (it used to hold the cards back by about
+                    # 1.5 seconds). In order per conversation, and a reopened chat still shows it.
+                    _save_turn_later(req.session_id, conv_id, req.message, event, started_at,
+                                     req.channel if req.channel in ("web", "widget") else None)
+                yield _sse(event)
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

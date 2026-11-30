@@ -73,6 +73,22 @@ def _contextual_query(
         if _has_word(low, "eligible", "eligibility", "cutoff", "minimum"):
             additions.append("eligibility criteria minimum marks")
 
+    if not additions and re.match(
+        r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go\s+ahead|tell\s+me|show\s+me|do\s+it)\W*$",
+        low,
+    ):
+        last_bot = ""
+        for item in reversed(history or []):
+            if item.get("role") in ("assistant", "model") and (item.get("text") or "").strip():
+                last_bot = item.get("text") or ""
+                break
+        if active_program:
+            additions.append(str(active_program))
+        if re.search(r"\b(?:tuition|fee|fees|scholarship|concession|cost)\b", last_bot, re.I):
+            additions.append("annual tuition fee scholarship")
+        elif re.search(r"\b(?:eligib|minimum|qualifying|marks)\b", last_bot, re.I):
+            additions.append("eligibility criteria minimum marks")
+
     if additions:
         return message + " " + " ".join(additions)
     return message

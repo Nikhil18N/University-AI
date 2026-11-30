@@ -841,6 +841,7 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
         "raw_marks",
         "max_marks",
         "percent",
+        "degree_percent",
         "is_projected",
         "admission_route",
         "route_label",
@@ -1039,25 +1040,31 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
                 "chips": [f"{n} out of 1000", f"{n} out of 600"], "cards": [], "state": state}
 
     # PG scholarships use the qualifying-degree percentage, never the 12th marks.
-    pg_counsellor = counsellor_mode and _program_level(prog_key) == "pg"
-    if pg_counsellor:
+    is_pg_prog = bool(prog_key and _program_level(prog_key) == "pg")
+    pg_counsellor = counsellor_mode and is_pg_prog
+    if is_pg_prog:
+        known["level"] = "pg"
+        state["level"] = "pg"
         degree_val = None
-        if intake.get("waiting_for") == "degree_percent":
+        if intake.get("waiting_for") in ("degree_percent", "percent"):
             degree_val = number if number is not None else said.get("percent")
         elif said.get("percent") is not None:
             degree_val = said.get("percent")
-        elif known.get("degree_percent") is not None:
-            degree_val = known.get("degree_percent")
-        elif profile.get("degree_percent") is not None:
-            degree_val = profile.get("degree_percent")
-        elif profile.get("percent") is not None and not profile.get("board_key"):
-            degree_val = profile.get("percent")
+        else:
+            pg_source = {**profile, **{k: v for k, v in known.items() if k != "program"}}
+            if profile.get("program_interest") and not pg_source.get("program_interest"):
+                pg_source["program_interest"] = profile["program_interest"]
+            degree_val = fees.pg_degree_percent(pg_source)
         if degree_val is not None and 0 < float(degree_val) <= 100:
             known["degree_percent"] = float(degree_val)
             state["degree_percent"] = float(degree_val)
 
     # Strict eligibility check: if marks are below 50%, immediately reject and withhold fee details
-    eligibility_basis = {"percent": known.get("degree_percent"), "level": "pg"} if pg_counsellor else known
+    eligibility_basis = (
+        {"degree_percent": known.get("degree_percent"), "percent": known.get("degree_percent"), "level": "pg"}
+        if is_pg_prog
+        else known
+    )
     if is_below_minimum_eligibility(eligibility_basis, prog_key):
         return format_ineligible_response(eligibility_basis, state, prog_key)
 
@@ -1455,15 +1462,23 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
                 f"per year** ({fees.inr(prog['tuition_per_year'] // 2)} per semester), before any scholarship, as "
                 f"per the Admissions Office.")
     portal = f"You can also check it on the official calculator: {FEE_PORTAL_URL}"
-    has_score = any(known.get(k) not in (None, "") for k in ("percent", "eapcet_rank", "jee_percentile", "ib_score"))
+    has_score = (
+        known.get("degree_percent") not in (None, "")
+        if level == "pg"
+        else any(known.get(k) not in (None, "") for k in ("percent", "eapcet_rank", "jee_percentile", "ib_score"))
+    )
 
     def calculate():
         args = {"program": str(known["program"])}
-        for k in ("percent", "eapcet_rank", "jee_percentile", "ib_score"):
-            if known.get(k) not in (None, ""):
-                args[k] = known[k]
-        if known.get("board") in ("cbse", "state_board", "ib") and level != "pg":
-            args["board"] = "cbse" if known["board"] == "cbse" else "state_board"
+        if level == "pg":
+            if known.get("degree_percent") not in (None, ""):
+                args["percent"] = known["degree_percent"]
+        else:
+            for k in ("percent", "eapcet_rank", "jee_percentile", "ib_score"):
+                if known.get(k) not in (None, ""):
+                    args[k] = known[k]
+            if known.get("board") in ("cbse", "state_board", "ib"):
+                args["board"] = "cbse" if known["board"] == "cbse" else "state_board"
         return {
             "action": "calculate",
             "args": args,
@@ -1523,7 +1538,7 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
 
         if level == "pg":
             state["asked"] = sorted(asked | {"scores"})
-            state["waiting_for"] = "percent"
+            state["waiting_for"] = "degree_percent"
             text = (
                 f"{standard}\n\n"
                 f"To calculate your fee and merit scholarship for **{name}**, please provide your "

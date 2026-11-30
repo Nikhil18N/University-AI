@@ -183,6 +183,40 @@ def clean_program_name(key: str, specialization: str | bool | None = None, user_
 
 
 
+_UG_MARKERS = (
+    "board", "board_key", "academic_stage", "raw_marks", "max_marks",
+    "stream", "eapcet_rank", "jee_percentile", "ib_score",
+)
+
+
+def is_pg_program(program: str | None) -> bool:
+    """Return True when the resolved programme is at PG level."""
+    key = find_program(str(program)) if program else None
+    if not key:
+        return False
+    return (load_data().get("programs", {}).get(key, {}) or {}).get("level") == "pg"
+
+
+def pg_degree_percent(data: dict | None) -> float | None:
+    """Return qualifying-degree percentage for PG, never reusing UG 10+2 marks."""
+    d = data or {}
+    if d.get("degree_percent") not in (None, ""):
+        try:
+            return float(d["degree_percent"])
+        except (TypeError, ValueError):
+            return None
+    if d.get("percent") not in (None, ""):
+        prev_prog = find_program(str(d.get("program_interest") or d.get("program") or ""))
+        prev_is_ug = bool(prev_prog and not is_pg_program(prev_prog))
+        has_ug_evidence = any(d.get(k) not in (None, "") for k in _UG_MARKERS) or prev_is_ug
+        if not has_ug_evidence:
+            try:
+                return float(d["percent"])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def _match_slab(slabs, value):
     val = round(value, 2)
     for slab in slabs:

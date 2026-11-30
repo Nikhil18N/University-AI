@@ -218,6 +218,7 @@ def ensure_fixed_chips(chips: list[str] | None = None, answer: str | None = None
 
 _ACTIONABLE_YES_NO = re.compile(
     r"\b(?:calculate\s+(?:your|my)\s+(?:fee|scholarship)|check\s+(?:your|my)\s+eligibility|"
+    r"know\s+(?:about\s+)?(?:the\s+)?(?:annual\s+)?(?:tuition\s+)?(?:fees?|fee\s+structure|scholarships?)|"
     r"add\s+(?:the\s+)?hostel\s+fee|prepare\s+your\s+complete\s+fee\s+chart|shall\s+i\s+show\s+you)\b",
     re.I,
 )

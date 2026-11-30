@@ -325,6 +325,8 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   useEffect(() => { recoveryRef.current = recovery; }, [recovery]);
 
   const isLoadingRef = useRef(isLoading);
+  const inFlightSendRef = useRef(false);
+  const lastButtonTapRef = useRef<{ text: string; at: number } | null>(null);
   const isReplayingRef = useRef(false);
   const dockQueryRef = useRef(dockQuery);
   const widgetInputRef = useRef(widgetInput);
@@ -734,6 +736,15 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   ) {
     const trimmed = text.trim();
     if (!trimmed) return;
+    if (inFlightSendRef.current || isLoadingRef.current || isRestoringConv) return;
+    if (source === "button") {
+      const now = Date.now();
+      const prevTap = lastButtonTapRef.current;
+      if (prevTap && prevTap.text === trimmed && now - prevTap.at < 450) {
+        return;
+      }
+      lastButtonTapRef.current = { text: trimmed, at: now };
+    }
 
     recordUserActivity();
     // the student acts themselves: no more replay of earlier choices after an edit
@@ -826,10 +837,14 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     source: "typed" | "button" = "typed",
     action: MessageAction = {}
   ) {
-    if (isLoading && cancelStreamRef.current) {
-      cancelStreamRef.current();
-      cancelStreamRef.current = null;
-    }
+    if (inFlightSendRef.current) return;
+    inFlightSendRef.current = true;
+    isLoadingRef.current = true;
+
+    let abortedBeforeStart = false;
+    cancelStreamRef.current = () => {
+      abortedBeforeStart = true;
+    };
 
     setIsLoading(true);
     setError(null);
@@ -909,7 +924,14 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     try {
       await syncStudentDetails(sessionIdRef.current);
     } catch {}
-    if (stale()) return;
+    if (stale() || abortedBeforeStart) {
+      inFlightSendRef.current = false;
+      isLoadingRef.current = false;
+      cancelStreamRef.current = null;
+      setIsLoading(false);
+      setStreamingMsgId(null);
+      return;
+    }
     const cancelFn = sendMessageStream(sessionIdRef.current, text, convIdToSend, form, {
       onStart: (convId) => {
         if (stale()) return;
@@ -944,6 +966,8 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       },
       onDone: (data: ChatResponse) => {
         cancelScheduledRender();
+        inFlightSendRef.current = false;
+        isLoadingRef.current = false;
         if (stale()) return; // a reply for a conversation the student has left
         setIsLoading(false);
         setActiveToolStatus(null);
@@ -1036,6 +1060,8 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       },
       onError: (err) => {
         cancelScheduledRender();
+        inFlightSendRef.current = false;
+        isLoadingRef.current = false;
         if (stale()) return;
         setIsLoading(false);
         setActiveToolStatus(null);
@@ -1062,6 +1088,9 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
     if (stale()) {
       cancelFn(); // the chat was replaced before the request even started
+      inFlightSendRef.current = false;
+      isLoadingRef.current = false;
+      cancelStreamRef.current = null;
       return;
     }
     cancelStreamRef.current = cancelFn;
@@ -1073,6 +1102,9 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       cancelStreamRef.current();
       cancelStreamRef.current = null;
     }
+    inFlightSendRef.current = false;
+    isLoadingRef.current = false;
+    lastButtonTapRef.current = null;
     setIsLoading(false);
     setStreamingMsgId(null);
     setActiveConvId(null);
@@ -1104,6 +1136,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     if (!query) return;
     setIsWidgetOpen(true);
     setIsMinimized(false);
+    if (inFlightSendRef.current || isLoadingRef.current || showInlineLeadForm) return;
     handleSendMessage(query);
     setDockQuery("");
   };
@@ -1298,6 +1331,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   conversationId={activeConvId}
                   sessionId={sessionId}
                   isStreaming={msg.id === streamingMsgId}
+                  isBusy={isLoading || isReplaying}
                   onSuggestionClick={(prompt, form) => handleSendMessage(prompt, form, "button")}
                   onReply={msg.role === "assistant" && isSavedMessage(msg, streamingMsgId) ? onReplyStable : undefined}
                   replyQuote={msg.role === "user" ? replyQuoteFor(msg.reply_to) : null}
@@ -1824,6 +1858,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                       conversationId={activeConvId}
                       sessionId={sessionId}
                       isStreaming={msg.id === streamingMsgId}
+                      isBusy={isLoading || isReplaying}
                       onSuggestionClick={(prompt, form) => handleSendMessage(prompt, form, "button")}
                       onReply={msg.role === "assistant" && isSavedMessage(msg, streamingMsgId) ? onReplyStable : undefined}
                       replyQuote={msg.role === "user" ? replyQuoteFor(msg.reply_to) : null}

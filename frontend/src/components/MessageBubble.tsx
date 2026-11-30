@@ -39,6 +39,7 @@ interface Props {
   sessionId?: string;
   createdAt?: string;
   isStreaming?: boolean;
+  isBusy?: boolean;
   /** A later message has a newer fee estimate (details changed): this one's fee cards are marked outdated. */
   feeOutdated?: boolean;
   onSuggestionClick?: (text: string, form?: AcademicFormPayload) => void;
@@ -65,6 +66,7 @@ function MessageBubble({
   conversationId,
   sessionId,
   isStreaming,
+  isBusy,
   feeOutdated,
   onSuggestionClick,
   onReply,
@@ -284,10 +286,10 @@ function MessageBubble({
                   <div className="fee-card-outdated-note" role="note">
                     Outdated estimate: your details changed. The latest estimate is further down.
                   </div>
-                  <RenderCard card={card} onSelect={onSuggestionClick} />
+                  <RenderCard card={card} onSelect={isBusy ? undefined : onSuggestionClick} />
                 </div>
               ) : (
-                <RenderCard key={idx} card={card} onSelect={onSuggestionClick} />
+                <RenderCard key={idx} card={card} onSelect={isBusy ? undefined : onSuggestionClick} />
               )
             ))}
           </div>
@@ -311,7 +313,10 @@ function MessageBubble({
                   <button
                     key={idx}
                     className="suggestion-chip"
-                    onClick={() => onSuggestionClick?.(cleanSuggestion)}
+                    disabled={Boolean(isBusy)}
+                    onClick={() => {
+                      if (!isBusy) onSuggestionClick?.(cleanSuggestion);
+                    }}
                     type="button"
                     title={cleanSuggestion}
                     aria-label={cleanSuggestion}
@@ -421,6 +426,7 @@ const areMessagePropsEqual = (previous: Props, next: Props): boolean =>
   previous.conversationId === next.conversationId &&
   previous.sessionId === next.sessionId &&
   previous.isStreaming === next.isStreaming &&
+  previous.isBusy === next.isBusy &&
   // v4.17.1: a newer fee estimate marks this card outdated: the bubble must re-render to show it
   previous.feeOutdated === next.feeOutdated &&
   // v4.17.1: Reply / Edit state

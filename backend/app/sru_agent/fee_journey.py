@@ -107,8 +107,10 @@ def _set_program(st: dict, key: str, text: str | None = None) -> None:
     st["program"] = key
 
 
-def has_marks(profile: dict) -> bool:
+def has_marks(profile: dict, program: str | None = None) -> bool:
     p = profile or {}
+    if fees.is_pg_program(program or p.get("program_interest")):
+        return fees.pg_degree_percent(p) is not None
     return any(p.get(k) not in (None, "") for k in ("percent", "eapcet_rank", "jee_percentile", "ib_score"))
 
 
@@ -166,8 +168,8 @@ def plan_card(state: dict, profile: dict) -> dict:
     program = state.get("program")
     key = fees.find_program(program) if program else None
     fee = None
-    if key and has_marks(profile):
-        merit = _merit(profile)
+    if key and has_marks(profile, program=key):
+        merit = _merit(profile, program=key)
         fee = fees.calculate_fee(key, **{k: v for k, v in merit.items() if k != "board"},
                                  board=merit.get("board") or "state_board")
     aw = state.get("awaiting")
@@ -177,7 +179,7 @@ def plan_card(state: dict, profile: dict) -> dict:
         steps.append({"title": title, "status": "done" if done else "now" if now else "todo", "detail": detail})
 
     add("Programme", bool(key), fees.short_name(key) if key else None, now=aw == "program")
-    marks_done = has_marks(profile)
+    marks_done = has_marks(profile, program=key)
     add("Your marks and eligibility", marks_done,
         (fee or {}).get("scholarship_basis_text") if marks_done else None, now=aw == "scholarship_steps")
     routes_done = marks_done and (state.get("entrance") is not None or not (key and fee_intake._uses_entrance(key))
@@ -255,9 +257,9 @@ def _switched_program(message: str, current: str | None) -> str | None:
 def marks_update_text(state: dict, profile: dict, seed: str = "") -> str:
     """One line: what the student's (new) marks mean for the scholarship on the programme being evaluated."""
     key = fees.find_program(str(state.get("program") or ""))
-    if not key or state.get("scholarship") == "no" or not has_marks(profile):
+    if not key or state.get("scholarship") == "no" or not has_marks(profile, program=key):
         return ""
-    merit = _merit(profile)
+    merit = _merit(profile, program=key)
     fee = fees.calculate_fee(key, **{k: v for k, v in merit.items() if k != "board"},
                              board=merit.get("board") or "state_board")
     if fee.get("status") != "ok":
@@ -278,8 +280,8 @@ def marks_update_text(state: dict, profile: dict, seed: str = "") -> str:
                   f"Your marks qualify for **{pct}%** off on **{short}**: **{after}/year** in tuition."], seed + short)
 
 
-def _merit(profile: dict) -> dict:
-    return fee_plan._merit_args(profile or {})
+def _merit(profile: dict, program: str | None = None) -> dict:
+    return fee_plan._merit_args(profile or {}, program=program)
 
 
 def evaluate(state: dict, profile: dict) -> dict | None:
@@ -289,7 +291,7 @@ def evaluate(state: dict, profile: dict) -> dict | None:
         return None
     hostel = state.get("hostel") if state.get("hostel") not in (None, "none") else "none"
     transport = bool(state.get("transport"))
-    merit = _merit(profile) if state.get("scholarship") != "no" else {}
+    merit = _merit(profile, program=program) if state.get("scholarship") != "no" else {}
     with_merit = fees.calculate_fee(program, hostel=hostel, transport=transport,
                                     **{k: v for k, v in merit.items() if k != "board"},
                                     board=merit.get("board") or "state_board")
@@ -305,7 +307,7 @@ def evaluate(state: dict, profile: dict) -> dict | None:
     # Academic scholarship: from the fee-card rules for the marks given.
     if state.get("scholarship") == "no":
         sch = {"status": "not_requested", "label": "Not checked (you chose to skip it)", "amount": None}
-    elif not has_marks(profile):
+    elif not has_marks(profile, program=program):
         sch = {"status": "not_evaluated", "label": "Not evaluated yet (marks not given)", "amount": None}
     elif pct <= 0:
         sch = {"status": "not_eligible", "label": "No merit slab for the marks given", "amount": None}
@@ -369,7 +371,7 @@ def evaluate(state: dict, profile: dict) -> dict | None:
 
     if sch["status"] in ("applied", "estimated"):
         category = f"Merit — {with_merit.get('scholarship_basis_text') or 'your marks'}, {pct}% slab"
-    elif has_marks(profile) and state.get("scholarship") != "no":
+    elif has_marks(profile, program=program) and state.get("scholarship") != "no":
         category = f"Standard fee — {with_merit.get('scholarship_basis_text') or 'your marks'}"
     else:
         category = "Standard fee"
@@ -447,12 +449,12 @@ def next_step(state: dict, profile: dict, lead: str = "", seed: str = "") -> dic
     blocked = not_eligible(state, profile, lead) if program else None
     if blocked:
         return blocked             # no concession / hostel steps for a programme the student can't join
-    if state.get("marks_first") and program and state.get("scholarship") == "yes" and not has_marks(profile):
+    if state.get("marks_first") and program and state.get("scholarship") == "yes" and not has_marks(profile, program=program):
         state["awaiting"] = "scholarship_steps"        # the chart asked for: marks first (v4.15.1)
         state["asked_text"] = None
         return {"kind": "scholarship_steps", "lead": lead, "state": state}
     if state.get("goal") == "lowest" and program:
-        if not has_marks(profile):
+        if not has_marks(profile, program=program):
             state["scholarship"] = "yes"
             state["awaiting"] = "scholarship_steps"
             state["asked_text"] = None
@@ -481,14 +483,14 @@ def next_step(state: dict, profile: dict, lead: str = "", seed: str = "") -> dic
                            "proves it)? The Admissions Office checks it before the concession is approved.",
                     ["Yes, I have it", "Not yet"])
     if state.get("scholarship") is None:
-        if has_marks(profile):
+        if has_marks(profile, program=program):
             state["scholarship"] = "yes"          # already evaluated from the marks given: reuse, never re-ask
         else:
             return _ask(state, "scholarship",
                         lead + "Would you also like to check whether your 10+2 / Intermediate marks give you an "
                                "academic scholarship (up to 40% on tuition)?",
                         ["Yes, check my scholarship", "No, skip it"])
-    if state.get("scholarship") == "yes" and not has_marks(profile):
+    if state.get("scholarship") == "yes" and not has_marks(profile, program=program):
         state["awaiting"] = "scholarship_steps"
         state["asked_text"] = None
         return {"kind": "scholarship_steps", "lead": lead, "state": state}
@@ -520,7 +522,8 @@ def not_eligible(state: dict, profile: dict, lead: str = "") -> dict | None:
     programme the student can't join: say so kindly, name the programmes their marks do meet (fee card), and offer
     a counsellor. None when the student is eligible or the marks / programme aren't known."""
     from . import eligibility
-    program, pct = state.get("program"), (profile or {}).get("percent")
+    program = state.get("program")
+    pct = fees.pg_degree_percent(profile) if fees.is_pg_program(program) else (profile or {}).get("percent")
     if not program or pct in (None, ""):
         return None
     try:
@@ -692,7 +695,8 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
 
     wants_final = bool(_FINAL.search(msg)) and not (
         not active and re.search(r"\b(?:hostel|mess|bus|transport|exam|application)\b", msg, re.IGNORECASE))
-    if wants_final and not active and ctx.get("evaluate_first") and not has_marks(profile) \
+    inferred_prog = resolve_program(msg, ctx.get("program"))
+    if wants_final and not active and ctx.get("evaluate_first") and not has_marks(profile, program=inferred_prog) \
             and _PAY_Q.search(msg) and not _EXPLICIT_FINAL.search(msg):
         # v4.15.0: "how much do I pay for AI & Robotics?" from a student with no marks yet is a fee question: the
         # evaluation (marks -> scholarship -> concessions -> hostel) runs first, as for "AI & Robotics fees?".
@@ -705,7 +709,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
             st["concession_decided"] = True     # "show my final fee" instead of picking a category
         if not active:
             program = resolve_program(msg, ctx.get("program"))
-            st = new_state(program, "final_request", scholarship="yes" if has_marks(profile) else None,
+            st = new_state(program, "final_request", scholarship="yes" if has_marks(profile, program=program) else None,
                            hostel=ctx.get("hostel"), transport=ctx.get("transport"))
             if ctx.get("selected_concession"):
                 st.update(concession=ctx["selected_concession"], concession_decided=True, proof="needed")
@@ -716,7 +720,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
             return _ask(st, "program", "Sure! Which programme should the fee summary be for?", PROGRAM_CHIPS)
         chart_request = (ctx.get("offer") == "fee_chart" and _YES.match(msg)) or re.search(
             r"\b(?:fee\s+chart|prepare)\b", msg, re.IGNORECASE)
-        missing_marks = not has_marks(profile) and st.get("scholarship") != "no"
+        missing_marks = not has_marks(profile, program=st.get("program")) and st.get("scholarship") != "no"
         if chart_request and (missing_marks or (not active and not st.get("concession_decided"))):
             # v4.15.1: the chart is the student's own fee, so its details come first (marks -> scholarship, special
             # concessions, hostel); a chart at the standard fee would be shown and then replaced.
@@ -947,7 +951,8 @@ def _about_my_evaluation(msg: str, st: dict | None, profile: dict, ctx: dict, se
         if effect:
             text += f" If it's approved: {effect}."
         return _continue_or_close(st, profile, text, ["Documents needed for the concession", SHOW_FEE], seed)
-    if _SCHOLARSHIP_Q.search(msg) and not _FINAL.search(msg) and st.get("program") and has_marks(profile):
+    if _SCHOLARSHIP_Q.search(msg) and not _FINAL.search(msg) and st.get("program") \
+            and has_marks(profile, program=st.get("program")):
         data = evaluate(st, profile)
         sch = (data or {}).get("scholarship") or {}
         if sch.get("amount"):
@@ -969,10 +974,10 @@ def resume_chip(state: dict | None) -> str | None:
 
 
 def after_scholarship(state: dict, profile: dict, assessment_text: str, eligible, seed: str = "",
-                      specialization: str | None = None) -> dict:
+                      specialization: str | None = None, program: str | None = None) -> dict:
     """See _after_scholarship; adds the visible plan for the lowest-fee goal, and keeps the specialisation the
     student chose in the scholarship steps (e.g. CSE with AI & ML) for the fee summary."""
-    result = _after_scholarship(state, profile, assessment_text, eligible, seed)
+    result = _after_scholarship(state, profile, assessment_text, eligible, seed, program=program)
     st = result.get("state") or {}
     if specialization and st.get("program"):
         st["program_label"] = program_label(st["program"], specialization=specialization)
@@ -983,7 +988,8 @@ def after_scholarship(state: dict, profile: dict, assessment_text: str, eligible
     return with_plan(result, profile)
 
 
-def _after_scholarship(state: dict, profile: dict, assessment_text: str, eligible, seed: str = "") -> dict:
+def _after_scholarship(state: dict, profile: dict, assessment_text: str, eligible, seed: str = "",
+                       program: str | None = None) -> dict:
     """The scholarship / eligibility result is in (the existing step-by-step flow finished).
 
     First time (the student came for the scholarship): confirm the qualification and introduce the special
@@ -993,14 +999,22 @@ def _after_scholarship(state: dict, profile: dict, assessment_text: str, eligibl
     if st.get("goal") == "lowest":   # the agent asks about entrance scores itself, as a step
         assessment_text = re.sub(r"\s*Have an EAPCET rank or JEE Main percentile\? Share it and I'll check if it "
                                  r"gives more\.", "", assessment_text).strip()
+    target_prog = fees.find_program(str(program)) if program else None
     if st.get("active"):
+        if target_prog and st.get("program") and st["program"] != target_prog:
+            if st.get("final_shown"):
+                # A finished evaluation belonged to a different programme: start a fresh evaluation here.
+                st = new_state(target_prog, "eligibility", scholarship="yes")
+                return _after_first_result(st, profile, assessment_text, eligible, seed)
+            set_program(st, target_prog)
         st["scholarship"] = "yes"
         if st.get("final_shown"):
             return final(st, profile, assessment_text)
         return next_step(st, profile, assessment_text, seed)
-    program = resolve_program(st.get("program"), (profile or {}).get("program_interest"))
-    st = new_state(program, "eligibility", scholarship="yes")
-    st["program_label"] = (state or {}).get("program_label")
+    program_key = resolve_program(target_prog, st.get("program"), (profile or {}).get("program_interest"))
+    st = new_state(program_key, "eligibility", scholarship="yes")
+    if (state or {}).get("program_label") and (not target_prog or target_prog == (state or {}).get("program")):
+        st["program_label"] = (state or {}).get("program_label")
     return _after_first_result(st, profile, assessment_text, eligible, seed)
 
 

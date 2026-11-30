@@ -28,9 +28,12 @@ def _num(text) -> int:
     return int(digits) if digits else 0
 
 
-def _merit_args(profile: dict) -> dict:
+def _merit_args(profile: dict, program: str | None = None) -> dict:
     """The scores the student gave in this conversation, in calculate_fee's terms."""
     p = profile or {}
+    if fees.is_pg_program(program or p.get("program_interest")):
+        deg = fees.pg_degree_percent(p)
+        return {"percent": deg} if deg is not None else {}
     return {k: p.get(k) for k in ("percent", "board", "eapcet_rank", "jee_percentile", "ib_score")
             if p.get(k) not in (None, "")}
 
