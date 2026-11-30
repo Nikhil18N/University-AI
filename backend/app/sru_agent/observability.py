@@ -52,6 +52,7 @@ class PolicyTurnTelemetry:
     model_errors: List[str] = field(default_factory=list)
     recovered: bool = False
     verification_failures: int = 0
+    dropped_args: List[str] = field(default_factory=list)  # P0-2: tool values the student never gave
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> Dict[str, Any]:
@@ -136,6 +137,7 @@ def build_turn_telemetry_row(telemetry: PolicyTurnTelemetry | Dict[str, Any]):
             "model_errors": [str(e)[:16] for e in (d.get("model_errors") or [])][:12],
             "recovered": bool(d.get("recovered") or False),
             "verification_failures": int(d.get("verification_failures") or 0),
+            "dropped_args": [str(a)[:64] for a in (d.get("dropped_args") or [])][:12],
         },
     )
 

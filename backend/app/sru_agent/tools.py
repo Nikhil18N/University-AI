@@ -8,6 +8,7 @@ THREE THINGS TO WIRE TO YOUR EXISTING CODE (done in app/main.py):
   set_lead_saver(fn)        -> saves a callback / visit request as a lead
   set_lead_canceller(fn)    -> marks a saved lead "do not contact"
 """
+import logging
 import re
 import urllib.parse
 from datetime import date, datetime, timedelta
@@ -18,6 +19,8 @@ except ImportError:
     httpx = None
 
 from . import config, fees, memory
+
+log = logging.getLogger("sru_agent")
 
 # ---------------------------------------------------------------- hooks ----
 _knowledge_search = None
@@ -134,6 +137,18 @@ async def _save_lead(args: dict, ctx: dict, request_type: str, extra: dict) -> d
     phone = clean_phone(args.get("phone", "")) or _number_on_file(args.get("phone"), profile)
     if is_placeholder_name(name):
         name = str(profile.get("name") or "").strip()           # the name the student gave in the contact form
+    # v4.19 (P0-2): in a chat turn the name and number must be the student's own: typed in this chat or on file.
+    in_chat = "message" in ctx
+    said = _student_words(ctx)
+    said_lower, said_digits = said.lower(), re.sub(r"\D", "", said)
+    saved_name = str(profile.get("name") or "").strip().lower()
+    if in_chat and name and name.lower() != saved_name and not all(p.lower() in said_lower for p in name.split()[:2]):
+        _note_dropped(ctx, f"lead_{request_type}", "name", name)
+        name = str(profile.get("name") or "").strip()
+    saved_phone = clean_phone(profile.get("phone", "") or "")
+    if in_chat and phone and phone != saved_phone and phone not in said_digits:
+        _note_dropped(ctx, f"lead_{request_type}", "phone", phone)
+        phone = None
     if len(name) < 2 or is_placeholder_name(name):
         return {"status": "invalid", "problem": "Name is missing. Ask for the student's full name."}
     if not phone:
@@ -241,26 +256,77 @@ async def tool_cancel_contact_request(args, ctx):
 _SCORE_KEYS = ("percent", "eapcet_rank", "jee_percentile", "ib_score")
 
 
-def _student_scores(args: dict, ctx: dict) -> dict:
+def _student_words(ctx: dict) -> str:
+    """Everything the student typed in this conversation (this message and earlier user turns)."""
+    return " ".join([ctx.get("message") or ""] + [h.get("text", "") for h in (ctx.get("history") or [])
+                                                  if h.get("role") == "user"])
+
+
+def _said_numbers(said: str) -> set[float]:
+    """Numbers the student typed, plus the percentages they imply: "940 out of 1000" or "940/1000" also counts as
+    94, and marks out of 1000 (101-1000) also count as their percentage (v4.19, P0-2)."""
+    numbers = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", said or "")}
+    for got, total in re.findall(r"(\d[\d,]*(?:\.\d+)?)\s*(?:/|out\s+of)\s*(\d[\d,]*)", said or "", re.I):
+        try:
+            g, t = float(got.replace(",", "")), float(total.replace(",", ""))
+            if 0 < g <= t:
+                numbers.add(round(g / t * 100, 2))
+        except ValueError:
+            pass
+    numbers |= {round(n / 10, 2) for n in list(numbers) if 100 < n <= 1000}
+    return numbers
+
+
+def _number_was_said(value, numbers: set[float], tolerance: float = 0.01) -> bool:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return False
+    return any(abs(v - n) <= tolerance for n in numbers)
+
+
+def _note_dropped(ctx: dict, tool: str, key: str, value) -> None:
+    """Record a value the model passed that the student never gave (telemetry + log), never the value itself."""
+    ctx.setdefault("dropped_args", []).append(f"{tool}.{key}")
+    log.info("tool %s: ignored %s that the student did not give (session %s)", tool, key,
+             (ctx.get("session_id") or "")[:8])
+
+
+def _student_scores(args: dict, ctx: dict, tool: str = "calculate_fee") -> dict:
     """The scores for a fee calculation, each one the student actually gave (v4.17.0).
 
     A score the model passes is used only when it is on the student's saved details or appears as a number in
-    the student's own messages; otherwise the saved value (or none: the standard fee) is used. A score the model
-    assumed ("say 85%") never changes a fee or the saved details."""
+    the student's own messages (v4.19: or is the percentage of marks they typed, e.g. 940/1000 -> 94); otherwise
+    the saved value (or none: the standard fee) is used. A score the model assumed ("say 85%") never changes a fee
+    or the saved details. Dropped scores are listed in ctx["ignored_values"] for the tool result."""
     p = ctx.get("profile") or {}
-    said = " ".join([ctx.get("message") or ""] + [h.get("text", "") for h in (ctx.get("history") or [])
-                                                    if h.get("role") == "user"])
-    numbers = {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", said)}
+    numbers = _said_numbers(_student_words(ctx))
     out = {}
     for key in _SCORE_KEYS:
         given, saved = args.get(key), p.get(key)
         try:
             ok = given is not None and (
-                (saved not in (None, "") and abs(float(given) - float(saved)) < 0.01) or float(given) in numbers)
+                (saved not in (None, "") and abs(float(given) - float(saved)) < 0.01)
+                or _number_was_said(given, numbers, 0.51 if key == "percent" else 0.01))
         except (TypeError, ValueError):
             ok = False
+        if given not in (None, "") and not ok:
+            _note_dropped(ctx, tool, key, given)
+            ctx.setdefault("ignored_values", []).append(key)
         out[key] = given if ok else saved
     return out
+
+
+_IGNORED_NOTE = ("The student has NOT given {keys} in this chat, so it was not used. Do not state or assume a value "
+                 "for it. If it is needed, ask the student (or offer the marks card).")
+
+
+def _attach_ignored(result: dict, ctx: dict) -> dict:
+    ignored = sorted(set(ctx.pop("ignored_values", []) or []))
+    if ignored and isinstance(result, dict):
+        result["ignored_values"] = ignored
+        result["ignored_note"] = _IGNORED_NOTE.format(keys=", ".join(ignored))
+    return result
 
 
 async def tool_calculate_fee(args, ctx):
@@ -324,7 +390,7 @@ async def tool_check_eligibility(args, ctx):
     p = ctx.get("profile") or {}
     # marks the student gave (saved, or typed in their messages); never a made-up or assumed value (v4.17.0)
     percent = _student_scores({"percent": args.get("percent") if args.get("percent") not in (None, "") else None},
-                              ctx)["percent"]
+                              ctx, "check_eligibility")["percent"]
     return fees.check_eligibility(args.get("program") or p.get("program_interest") or "", percent,
                                   stream=p.get("stream"))
 
@@ -347,7 +413,7 @@ async def tool_get_special_concessions(args, ctx):
 
 async def tool_compare_programs(args, ctx):
     p = ctx.get("profile") or {}
-    scores = _student_scores(args, ctx)
+    scores = _student_scores(args, ctx, "compare_programs")
     return fees.compare_programs(
         args.get("program_a") or "", args.get("program_b") or "",
         percent=scores["percent"],
@@ -416,8 +482,29 @@ async def tool_search_university_info(args, ctx):
 async def tool_remember_student_details(args, ctx):
     allowed = ("name", "program_interest", "percent", "board", "eapcet_rank", "jee_percentile",
                "ib_score", "city", "is_parent", "language")
-    if args.get("phone") and clean_phone(args["phone"]):
-        await memory.update_profile(ctx["session_id"], phone=clean_phone(args["phone"]))
+    # v4.19 (P0-2): in a chat turn, save only what the student actually said. A score, name or phone the model
+    # inferred or made up is dropped (and the model is told), so it can never become a "saved" value that later
+    # tools trust. Internal callers without a chat turn (forms) pass the student's own structured input.
+    in_chat = "message" in ctx
+    said = _student_words(ctx)
+    said_lower, said_digits = said.lower(), re.sub(r"\D", "", said)
+    args = dict(args or {})
+    if in_chat:
+        grounded = _student_scores({k: args.get(k) for k in _SCORE_KEYS}, ctx, "remember_student_details")
+        for key in _SCORE_KEYS:
+            args[key] = grounded[key] if args.get(key) not in (None, "") and grounded[key] == args.get(key) else None
+    name = (args.get("name") or "").strip()
+    if in_chat and name and not all(part.lower() in said_lower for part in name.split()[:2]):
+        _note_dropped(ctx, "remember_student_details", "name", name)
+        ctx.setdefault("ignored_values", []).append("name")
+        args["name"] = None
+    phone = clean_phone(args.get("phone") or "") if args.get("phone") else ""
+    if in_chat and phone and phone not in said_digits:
+        _note_dropped(ctx, "remember_student_details", "phone", phone)
+        ctx.setdefault("ignored_values", []).append("phone")
+        phone = ""
+    if phone:
+        await memory.update_profile(ctx["session_id"], phone=phone)
     profile = await memory.update_profile(ctx["session_id"], **{k: args.get(k) for k in allowed})
     ctx["profile"] = profile
     hidden = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee")
@@ -970,6 +1057,7 @@ async def run_tool(name: str, args: dict, ctx: dict) -> dict:
     if name not in TOOLS:
         return {"status": "unknown_tool"}
     try:
-        return await TOOLS[name][0](args or {}, ctx)
+        ctx.pop("ignored_values", None)
+        return _attach_ignored(await TOOLS[name][0](args or {}, ctx), ctx)
     except Exception as exc:
         return {"status": "failed", "problem": "The tool had an internal error.", "_error": str(exc)}

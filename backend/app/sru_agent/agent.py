@@ -4080,5 +4080,6 @@ async def run_agent(
             last_tools=[t.get("name") for t in used if t.get("name") and not t.get("is_action")][:3])
     except Exception:
         log.exception("last tools not saved")
+    turn_telemetry.dropped_args = list(ctx.get("dropped_args") or [])[:12]
     yield _done(conversation_id, final, used, cards, suggestions, telemetry=turn_telemetry.to_dict(), profile=profile,
                 sources=sources)
