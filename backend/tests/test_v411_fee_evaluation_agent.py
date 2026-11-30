@@ -151,14 +151,23 @@ async def test_changing_marks_recalculates_and_keeps_the_other_choices():
 
 
 async def test_the_same_concession_is_counted_once_and_another_replaces_it():
-    out = await _chat(STEPS + [AP, AP, 'Apply the "Lateral entry students" concession to my fee', "Yes, I have it",
-                               "No hostel, I'm a day scholar", "No, I'll manage"])
+    out = await _chat(STEPS + [
+        AP,
+        AP,
+        'Apply the "Lateral entry students" concession to my fee',
+        "Yes, I have it",
+        'Apply the "NCC C certificate" concession to my fee',
+        "Yes, I have it",
+        "No hostel, I'm a day scholar",
+        "No, I'll manage",
+    ])
     assert "counted once" in out[7]["answer"]
-    assert "replaces Students from Andhra Pradesh" in out[8]["answer"]
+    assert "replaces Students from Andhra Pradesh" in out[10]["answer"]
     d = _card(out[-1], "fee_summary")
     assert [r for r in d["rows"] if r["kind"] == "pending"] == [
-        {"item": "Special consideration: Lateral Entry Students", "amount": "− ₹15,000", "kind": "pending",
-         "status": "pending"}]
+        {"item": "Special consideration: Lateral Entry Students + NCC C certificate", "amount": "− ₹30,000", "kind": "pending",
+         "status": "pending"},
+    ]
 
 
 async def test_removing_the_concession():

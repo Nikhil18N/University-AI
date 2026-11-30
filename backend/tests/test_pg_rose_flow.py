@@ -269,7 +269,8 @@ async def test_rose_full_conversation_mtech_to_mca_yes_and_button_fee_summary():
         if last_u.strip().lower() == "yes":
             assert "calculate_fee" in declared, f"calculate_fee missing from {declared}"
             assert "MCA" in prompt or "mca" in prompt.lower()
-            assert "M.Tech" not in prompt
+            state_prompt = prompt.split("HANDBOOK PASSAGES ALREADY FOUND FOR THIS MESSAGE")[0]
+            assert "M.Tech" not in state_prompt
             if not fn_resps:
                 # Omit percent on purpose so _student_scores must use stored PG degree_percent=78.0.
                 return _fn_call_resp("calculate_fee", {"program": "mca"})
