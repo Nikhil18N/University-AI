@@ -40,6 +40,10 @@ PRICING = EVALS / "pricing.json"
 HANDBOOK = BACKEND / "data" / "handbook"
 JUDGE_PROMPT = BACKEND / "prompts" / "eval_judge.md"
 
+# The agent's own "busy" and "connection issue" replies (sru_agent.agent._LIMIT_REPLY_OPTIONS / FALLBACK_OPTIONS):
+# the model did not answer, so the item is an error to retry, not a wrong answer.
+BUSY_RE = re.compile(r"getting a lot of questions right now|handling many students at the moment|"
+                     r"a little busy right now|temporary connection issue|couldn't reach the service just now", re.I)
 QUOTA_RE = re.compile(r"429|resource.?exhausted|quota|rate.?limit|per.?day|ModelUnavailable", re.I)
 PHONE_RE = re.compile(r"(?<!\d)([6-9]\d{2})\d{4}(\d{3})(?!\d)")
 NUM_ARG_KEYS = re.compile(r"marks|percent|score|cgpa|rank|total", re.I)
@@ -247,6 +251,8 @@ async def run_item(item: dict, run_id: str, rec: ToolRecorder) -> dict:
         })
         if error and QUOTA_RE.search(error):
             break
+    if not error and BUSY_RE.search(answer or ""):
+        error = "busy_reply: the model did not answer (rate limit, timeout or outage)"
     quota = bool(error and QUOTA_RE.search(error)) or (
         not answer and any(QUOTA_RE.search(" ".join(t["model_errors"])) for t in per_turn if t["model_errors"]))
     return {"id": item["id"], "category": item["category"], "lang": item.get("lang"),
@@ -262,7 +268,8 @@ def _pricing() -> dict:
 
 
 def summarise(rows: list[dict], meta: dict) -> dict:
-    done = [r for r in rows if not r.get("quota_stop")]
+    done = [r for r in rows if not r.get("quota_stop") and not r.get("error")]
+    errored = [r for r in rows if not r.get("quota_stop") and r.get("error")]
     by_cat: dict[str, list] = {}
     for r in done:
         by_cat.setdefault(r["category"], []).append(r["score"]["passed"])
@@ -281,13 +288,14 @@ def summarise(rows: list[dict], meta: dict) -> dict:
         return round(100 * sum(vals) / len(vals), 1) if vals else None
 
     tokens = {k: sum(t[k] for t in turns) for k in ("input_tokens", "cached_tokens", "output_tokens", "thinking_tokens")}
-    judged = [r for r in done if r.get("judge") and r["judge"].get("verdict") not in (None, "unparsable")]
+    judged = [r for r in done if r.get("judge") and r["judge"].get("verdict") not in (None, "unparsable", "error")]
     halluc = [r for r in judged if r["judge"].get("unsupported_claims") or r["judge"].get("contradicts_reference")]
     judge_tokens = {k: sum((r.get("judge") or {}).get("usage", {}).get(k, 0) for r in done)
                     for k in ("input", "output", "thinking")}
     summary = {
         "run_id": meta["run_id"], "status": meta.get("status"), "items_planned": meta.get("planned"),
-        "items_scored": len(done), "golden": GOLDEN.name, "model": meta.get("model"),
+        "items_scored": len(done), "items_errored": len(errored),
+        "errored_ids": sorted(r["id"] for r in errored), "golden": GOLDEN.name, "model": meta.get("model"),
         "prompt_version": meta.get("prompt_version"), "git_commit": meta.get("git_commit"),
         "pass_rate_all": rate(done),
         "answer_accuracy": rate(answerable, "facts"),
@@ -350,7 +358,10 @@ def write_report(run_id: str) -> dict:
             meta.update(rec)
         elif rec.get("kind") == "result":
             rows.append(rec)
-    summary = summarise(rows, meta)
+    latest = {}
+    for rec in rows:  # a retried item keeps only its latest result
+        latest[rec["id"]] = rec
+    summary = summarise(list(latest.values()), meta)
     (RESULTS / f"{run_id}.summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
     return summary
 
@@ -368,17 +379,21 @@ async def rejudge(run_id: str, model: str, pause: float) -> int:
     for line in path.read_text(encoding="utf-8").splitlines():
         rec = json.loads(line)
         if (code == 0 and rec.get("kind") == "result" and rec["id"] in golden and rec["category"] != "security"
-                and (rec.get("judge") or {}).get("model") != model):
+                and not rec.get("error")
+                and ((rec.get("judge") or {}).get("model") != model
+                     or (rec.get("judge") or {}).get("verdict") in (None, "error", "unparsable"))):
             try:
                 rec["judge"] = {**await judge(client, model, golden[rec["id"]], rec), "model": model}
                 print(f"rejudged {rec['id']}: {rec['judge'].get('verdict')}", flush=True)
                 await asyncio.sleep(pause)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - a failed re-judge keeps the previous verdict
                 if QUOTA_RE.search(str(exc)):
                     print(f"judge quota stop at {rec['id']}; run --rejudge again later", flush=True)
                     code = 2
                 else:
-                    rec["judge"] = {"verdict": "error", "error": str(exc)[:200], "model": model}
+                    print(f"judge error at {rec['id']} (previous verdict kept): {str(exc)[:120]}", flush=True)
+                    if code == 0 and "404" in str(exc):
+                        code = 1  # the judge model does not exist: stop instead of failing every item
         lines.append(json.dumps(rec, ensure_ascii=False, default=str))
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     write_report(run_id)
@@ -399,6 +414,8 @@ async def main() -> int:
     ap.add_argument("--ids", nargs="*")
     ap.add_argument("--category")
     ap.add_argument("--resume")
+    ap.add_argument("--retry-errors", action="store_true",
+                    help="with --resume: run again the items that ended in an error (timeout, outage), not wrong answers")
     ap.add_argument("--report")
     ap.add_argument("--rescore", help="re-score a finished run's stored answers with the current golden set")
     ap.add_argument("--rejudge", help="re-grade a run's stored answers with --judge-model (same judge for every item)")
@@ -416,6 +433,8 @@ async def main() -> int:
         for line in path.read_text(encoding="utf-8").splitlines():
             rec = json.loads(line)
             if rec.get("kind") == "result" and rec["id"] in golden and not rec.get("quota_stop"):
+                if not rec.get("error") and BUSY_RE.search(rec.get("answer") or ""):
+                    rec["error"] = "busy_reply: the model did not answer (rate limit, timeout or outage)"
                 rec["score"] = score(golden[rec["id"]], rec)
             lines.append(json.dumps(rec, ensure_ascii=False, default=str))
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -439,7 +458,10 @@ async def main() -> int:
         for line in path.read_text(encoding="utf-8").splitlines():
             rec = json.loads(line)
             if rec.get("kind") == "result" and not rec.get("quota_stop"):
-                done_ids.add(rec["id"])
+                if args.retry_errors and rec.get("error"):
+                    done_ids.discard(rec["id"])
+                else:
+                    done_ids.add(rec["id"])
     items = load_golden(args.subset, args.ids, args.category)
     todo = [i for i in items if i["id"] not in done_ids]
     rec, emb = ToolRecorder(), EmbedCounter()
@@ -456,9 +478,15 @@ async def main() -> int:
                               "model": agent_config.AGENT_MODEL, "lite_model": agent_config.AGENT_LITE_MODEL,
                               "prompt_version": getattr(agent_prompt, "PROMPT_VERSION", None),
                               "git_commit": _git_commit(), "started": datetime.now(timezone.utc).isoformat()}) + "\n")
+        busy_streak = 0
         async with app_main.lifespan(app_main.app):
             for n, item in enumerate(todo, 1):
                 result = await run_item(item, run_id, rec)
+                busy_streak = busy_streak + 1 if (result.get("error") or "").startswith("busy_reply") else 0
+                if busy_streak >= 3:
+                    # three busy replies in a row: the free quota is used up for now; stop instead of burning items
+                    result["quota_stop"] = True
+                    result["error"] = (result.get("error") or "") + " (3 busy replies in a row: quota likely used up)"
                 if result["quota_stop"]:
                     status = "incomplete_quota"
                     print(f"[{n}/{len(todo)}] {item['id']}: QUOTA STOP ({result['error']}). Resume later with "
