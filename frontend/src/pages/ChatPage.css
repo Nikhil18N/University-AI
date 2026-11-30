@@ -2974,3 +2974,18 @@
   outline: 2px solid var(--sru-blue, #0055a4);
   outline-offset: 2px;
 }
+
+/* v4.19.0-beta.1: version pills read "v4.19.0 Beta" and must stay on one line. */
+.sru-ribbon-version-pill,
+.sru-version-pill,
+.sru-watermark-version {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sru-widget-title { white-space: nowrap; }
+/* Narrow phones: the header pill shows only "Beta" (full version in its tooltip) so the title stays on one line. */
+@media (max-width: 420px) {
+  .sru-version-pill:has(.sru-version-pill-tag) .sru-version-pill-number { display: none; }
+  .sru-version-pill .sru-version-pill-number + .sru-version-pill-tag { margin-left: 0; }
+}
+.sru-version-pill-number + .sru-version-pill-tag { margin-left: 0.3em; }

@@ -125,8 +125,35 @@ html[data-surface="widget"] .sru-widget-title {
   letter-spacing: -0.005em;
 }
 
+/* v4.19.0-beta.1: the embedded widget shows a small "BETA" tag beside the title (the full version is in the tooltip).
+   Fixed 18px height with line-height 1 so the tag sits on the title's centre line at every zoom level. */
 html[data-surface="widget"] .sru-widget-header .sru-version-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1;
+  align-self: center;
+  /* Optical centring: lifts the tag's capitals onto the centre line of the title's capitals (measured 0.5px low). */
+  transform: translateY(-0.5px);
+}
+
+html[data-surface="widget"] .sru-widget-header .sru-version-pill:has(.sru-version-pill-tag) .sru-version-pill-number {
   display: none;
+}
+
+html[data-surface="widget"] .sru-widget-header .sru-version-pill .sru-version-pill-number + .sru-version-pill-tag {
+  margin-left: 0;
 }
 
 html[data-surface="widget"] .sru-widget-status {

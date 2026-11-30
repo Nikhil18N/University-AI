@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ConversationSummary } from "../services/api";
-import { APP_VERSION } from "../version";
+import { APP_VERSION, APP_VERSION_LABEL } from "../version";
 import "./ConversationList.css";
 
 interface Props {
@@ -209,7 +209,7 @@ export default function ConversationList({
         </button>
 
         <span className="sidebar-version-badge" title={`SR University AI Companion v${APP_VERSION}`}>
-          v{APP_VERSION}
+          {APP_VERSION_LABEL}
         </span>
 
         <a
