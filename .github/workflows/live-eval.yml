@@ -31,9 +31,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  key-check:
+    name: Live eval key configured?
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    outputs:
+      has_key: ${{ steps.k.outputs.has_key }}
+    steps:
+      - id: k
+        env:
+          KEY: ${{ secrets.GEMINI_EVAL_API_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then echo "has_key=true" >> "$GITHUB_OUTPUT"; else
+            echo "has_key=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GEMINI_EVAL_API_KEY is not configured: the live model eval is SKIPPED (not run, not passed)."
+          fi
+
   live-eval:
     name: Live model eval (golden subset)
-    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    needs: key-check
+    # Without the dedicated testing key the eval is skipped (shown grey, never green). A quota stop still FAILS.
+    if: needs.key-check.outputs.has_key == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -69,13 +87,6 @@ jobs:
       EVAL_MIN_PASS: ${{ vars.EVAL_MIN_PASS || '0' }}
 
     steps:
-      - name: Require the dedicated testing key
-        run: |
-          if [ -z "$GEMINI_API_KEY" ]; then
-            echo "::error::GEMINI_EVAL_API_KEY is not configured, so the live model eval did NOT run. This is not a pass."
-            exit 1
-          fi
-
       - uses: actions/checkout@v5
 
       - name: Point the app at the throwaway CI database

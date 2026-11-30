@@ -2657,8 +2657,20 @@ async def run_agent(
         # Early extract academic facts (board, stage, marks, rank) so they are preserved across turns
         early_details = fee_intake.parse_details(message)
         academic_updates = {}
+        # A mark is the qualifying-DEGREE percentage (PG admissions), not 12th marks, when the guided check in progress
+        # is for a PG programme or the student says it is their degree mark ("78% in my degree"). Saving it as 12th
+        # marks would later be reused for a B.Tech fee (Rose, 30 Nov 2026).
+        _intake = conv_state.get("fee_intake") or {}
+        _intake_prog = fees.find_program(str(_intake.get("program") or "")) if _intake.get("program") else None
+        _names_degree = bool(re.search(
+            r"\b(?:in|from|for)\s+(?:my\s+)?(?:degree|graduation|ug|b\.?\s?tech|b\.?\s?sc|b\.?\s?com|bba|bca|b\.?\s?a)\b"
+            r"|\b(?:degree|graduation)\s+(?:marks?|percent(?:age)?|score|cgpa|aggregate)\b", message or "", re.I))
         active_is_pg = bool(
-            (conv_state.get("fee_intake") or {}).get("waiting_for") == "degree_percent"
+            _intake.get("waiting_for") == "degree_percent"
+            or _names_degree
+            or (_intake_prog and fee_intake._program_level(_intake_prog) == "pg"
+                and not re.search(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap)\b",
+                                  message or "", re.I))
             or (
                 active_program
                 and fee_intake._program_level(fees.find_program(str(active_program))) == "pg"
