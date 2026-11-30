@@ -35,8 +35,8 @@ _TOPICS = [
     ("about", r"\b(?:rank|ranking|rankings|nirf|naac|nba|accredit\w*|ugc|why\s+sru|why\s+choose|about\s+sru|"
               r"reputation|good\s+university|is\s+sru\s+good|recogni[sz]ed|valid)\b"),
     ("campus", r"\b(?:campus|library|labs?|sports|gym|wifi|facilities|infrastructure|canteen)\b"),
-    ("programs", r"\b(?:courses?|programmes?|programs?|branches?|speciali[sz]ations?|b\.?\s?tech|mba|bba|b\.?des|"
-                 r"agriculture)\b"),
+    ("programs", r"\b(?:courses?|programmes?|programs?|branches?|speciali[sz]ations?|b\.?\s?tech|m\.?\s?tech|"
+                 r"mba|bba|mca|bca|b\.?\s?com|b\.?\s?des|ph\.?\s?d|agriculture)\b"),
 ]
 _TOOL_TOPIC = {"calculate_fee": "fee_personal", "share_fee_estimate": "fee_personal",
                "check_eligibility": "eligibility", "get_program_info": "programs", "compare_programs": "compare",
@@ -139,8 +139,11 @@ def topic_of(message: str, tools_used: list | None = None, active_topic: str | N
     if active_topic == "hostel" and re.search(r"\b(?:fee|fees|cost|how\s+much|charge|charges|rent|annual\s+fee)\b", low):
         if not re.search(r"\b(?:b\.?tech|m\.?tech|bba|mba|bca|mca|b\.?sc|course|branch|engineering|tuition)\b", low):
             return "hostel"
+    clean_msg = re.sub(r"\b(?:no|without)\s+hostel\b", " ", message or "", flags=re.I)
     for topic, pattern in _TOPICS:
-        if re.search(pattern, message or "", re.IGNORECASE):
+        if topic == "hostel" and re.search(r"\b(?:no\s+hostel|day\s*scholar|without\s+hostel)\b", low):
+            continue
+        if re.search(pattern, clean_msg, re.IGNORECASE):
             return topic
     if active_topic and active_topic in (
         "hostel", "placements", "fee", "scholarship", "programs", "faculty", "campus_visit", "transport", "concessions"
@@ -236,7 +239,7 @@ def suggest(message: str, tools_used: list | None = None, profile: dict | None =
         return []
     if topic == "default" and (intents.small_talk(message) or not (message or "").strip()):
         return []
-    if needs_yes_no(answer) and _ACTIONABLE_YES_NO.search(answer or ""):
+    if topic not in ("fee_personal", "fee", "programs") and needs_yes_no(answer) and _ACTIONABLE_YES_NO.search(answer or ""):
         return ["Yes", "No"]
 
     chips = _chips(topic, _short_program(profile or {}), department, message=message)

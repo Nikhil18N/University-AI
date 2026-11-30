@@ -473,8 +473,17 @@ def parse_details(message: str) -> dict:
         out["admission_route"] = "other"
         out["route_label"] = "Other"
 
+    # Strip special concession labels (e.g. "More than 50% Disability") so percentages inside
+    # concession names are never parsed as student marks.
+    marks_low = low
+    for c in fees.load_data().get("special_concessions", []):
+        lbl = (c.get("label") or "").lower()
+        if lbl:
+            marks_low = marks_low.replace(lbl, " ")
+    marks_low = re.sub(r"\bmore\s+than\s+\d+(?:\.\d+)?%\s+disab\w*\b", " ", marks_low)
+
     # CGPA parsing (e.g. "9.2 CGPA", "CGPA 8.8")
-    cgpa_m = re.search(r"\b(?:cgpa\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)|(\d{1,2}(?:\.\d+)?)\s*cgpa)\b", low)
+    cgpa_m = re.search(r"\b(?:cgpa\s*[:=]?\s*(\d{1,2}(?:\.\d+)?)|(\d{1,2}(?:\.\d+)?)\s*cgpa)\b", marks_low)
     if cgpa_m:
         cgpa_val = float(cgpa_m.group(1) or cgpa_m.group(2))
         if 0 < cgpa_val <= 10.0:
@@ -482,7 +491,7 @@ def parse_details(message: str) -> dict:
             out["percent"] = round(cgpa_val * 9.5, 2)
 
     # Explicit fraction parsing (e.g. "890/1000", "890 out of 1000", "430/470", "430 out of 470")
-    frac = re.search(r"(?<![\d.])(\d{2,4}(?:\.\d+)?)\s*(?:marks\s+)?(?:/|out\s+of)\s*(\d{2,4})", low)
+    frac = re.search(r"(?<![\d.])(\d{2,4}(?:\.\d+)?)\s*(?:marks\s+)?(?:/|out\s+of)\s*(\d{2,4})", marks_low)
     if frac and not out.get("percent"):
         obt, tot = float(frac.group(1)), float(frac.group(2))
         if 0 < obt <= tot:
@@ -491,7 +500,7 @@ def parse_details(message: str) -> dict:
             out["max_marks"] = tot
 
     # Percentage parsing
-    m = re.search(r"(?<![\d.])(\d{2}(?:\.\d+)?)\s*(?:%|percent|per\s*cent|percentage)", low)
+    m = re.search(r"(?<![\d.])(\d{2}(?:\.\d+)?)\s*(?:%|percent|per\s*cent|percentage)", marks_low)
     if m and float(m.group(1)) <= 100 and not out.get("percent"):
         out["percent"] = float(m.group(1))
 
@@ -501,7 +510,7 @@ def parse_details(message: str) -> dict:
             r"\b(?:scored|got|secured|obtained|have|actually\s+(?:i\s+)?(?:scored|got))\s*(\d{3,4})\b|"
             r"\b(\d{3,4})\s*marks\b|"
             r"\b(?:marks?\s*(?:are|is|=|:)\s*)(\d{3,4})\b",
-            low,
+            marks_low,
         )
         if raw_marks_m:
             raw_val = int(raw_marks_m.group(1) or raw_marks_m.group(2) or raw_marks_m.group(3))

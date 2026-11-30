@@ -794,7 +794,13 @@
       "amount": 20000
     }
   ],
-  "special_concession_note": "Annual, for all courses, subject to verification of credentials. The circular lists exactly these 20 categories. State-level sports is not listed (only National and International).",
+  "special_concession_rules": {
+    "max_concessions": 2,
+    "max_concessions_at_40_percent": 1,
+    "combined_discount_cap": 144000,
+    "cap_exempt_from_percent": 40
+  },
+  "special_concession_note": "Annual, for all courses, subject to verification of credentials. Students below 40% merit scholarship may avail up to 2 special concessions with a combined annual discount cap of ₹1,44,000 (merit scholarship + special concessions). Students with a 40% merit scholarship may avail only 1 special concession with no ₹1,44,000 cap. State-level sports is not listed (only National and International).",
   "terms": [
     "Yearly increase in tuition fee applies annually irrespective of scholarship status.",
     "Special category concessions apply per academic year subject to verification of credentials."
