@@ -119,6 +119,10 @@ def _apply_rounds_telemetry(telemetry: observability.PolicyTurnTelemetry, link: 
     telemetry.thoughts_tokens = sum(r.get("thoughts_token_count", 0) for r in rounds)
     telemetry.cached_tokens = sum(r.get("cached_content_token_count", 0) for r in rounds)
     telemetry.round_latencies_ms = [r.get("latency_ms", 0.0) for r in rounds]
+    errors = list((link or {}).get("errors") or [])
+    if errors:
+        telemetry.model_errors = errors[:12]
+        telemetry.recovered = True  # a round still answered after the errors
     telemetry.generation_latency_ms = round(sum(telemetry.round_latencies_ms), 2)
 
 FALLBACK_OPTIONS = [
@@ -232,6 +236,7 @@ def _remaining_budget(link: dict) -> float:
         return config.AGENT_CALL_TIMEOUT
     remaining = deadline - time.monotonic()
     if remaining <= 0:
+        link.setdefault("error_kind", "busy")  # v4.19 (P0-6): answered with the busy reply, not a bare error
         raise ModelUnavailable("agent request time budget exhausted")
     return min(config.AGENT_CALL_TIMEOUT, remaining)
 
@@ -339,6 +344,13 @@ async def _counsellor_connect(message, session_id, conversation_id, profile, ctx
                              cards=[{"type": "counsellor_connect", "data": existing}], resume=False):
             yield ev
         return
+    if not tools.lead_confirmed(ctx, "connect", phone):
+        await tools.ask_lead_confirmation(ctx, "connect", name, phone)
+        async for ev in _say(_confirm_text("connect", name, phone[-4:]), message, session_id, conversation_id,
+                             suggestions=CONFIRM_CHIPS, resume=False):
+            yield ev
+        return
+    ctx["lead_confirmed"] = True  # confirmed for "connect": the callback saved below is that same request
     result = await tools.run_tool("request_counsellor_callback", {
         "name": name, "phone": phone, "consent": True,
         "preferred_time": "as soon as possible (asked to talk to a counsellor)"}, ctx)
@@ -898,6 +910,18 @@ def _cancel_text(result: dict) -> str:
             f"Admissions Office at {config.ADMISSIONS_PHONE}, and they will remove it.")
 
 
+CONFIRM_CHIPS = ["Yes, send it", "Change my number", "No, not now"]
+
+
+def _confirm_text(kind: str, name: str | None, last4: str | None) -> str:
+    """v4.19 (P0-3): the one question asked before a callback or visit request is sent."""
+    first = _first_name(name) or "you"
+    what = ("about visiting the campus" if kind == "campus_visit"
+            else "to talk to a counsellor" if kind == "connect" else "about admissions")
+    return (f"Before I send this: shall the admissions team call **{first}** on the number ending **{last4}** "
+            f"{what}? Reply **Yes** to send it, or tell me what to change.")
+
+
 def _saved_text(kind: str, result: dict, preferred_time: str | None = None) -> str:
     status = result.get("status")
     if status == "saved":
@@ -916,6 +940,8 @@ def _saved_text(kind: str, result: dict, preferred_time: str | None = None) -> s
                 else f"Your callback request has been successfully submitted{who}.")
         return (f"{lead} Our admissions counsellor will contact you on the number ending {last4}{when}. "
                 f"To cancel it, say \"cancel the callback\"; if the number is wrong, say \"change my number\".")
+    if status == "needs_confirmation":
+        return _confirm_text(kind, result.get("name"), result.get("phone_last4"))
     if status == "invalid":
         return result.get("problem") or "Some details were not valid. Please check and send them again."
     return (f"Sorry, I could not save your request just now. Please call the Admissions Office at "
@@ -1796,7 +1822,7 @@ async def run_agent(
     except Exception:
         log.exception("marks sync failed for session %s", (session_id or "")[:8])
     ctx = {"session_id": session_id, "conversation_id": conversation_id, "profile": profile, "message": message,
-           "conv_state": conv_state, "history": history}   # conv_state / history: for the counsellor's case summary
+           "conv_state": conv_state, "history": history, "source": source}   # conv_state / history: for the counsellor's case summary
     natural_name = _natural_first_name(profile, history)
 
     if require_contact_details:
@@ -2109,7 +2135,21 @@ async def run_agent(
                 return
         # ---- "Talk to a counsellor / a person" (v4.12.0): a short real attempt to reach a counsellor (it rings in the
         # admin panel), then a callback on the number on file. "Call me" stays the callback flow below.
-        if not form and intents.is_connect_request(message) and not tools.find_phone(message):
+        # ---- v4.19 (P0-3): the answer to "shall I send this request?" ----------------------------------------
+        waiting = conv_state.get("confirm_lead") or {}
+        if waiting and not form and _DECLINE.match(message or "") and not tools.find_phone(message):
+            await set_state(confirm_lead=None, pending_action=None, pending_phone=None, pending_name=None,
+                            pending_turns=0)
+            async for ev in _say("Okay, I have not sent anything, so nobody will call you. If you change your mind, "
+                                 "just say \"call me\". Is there anything else about SR University I can help with?",
+                                 message, session_id, conversation_id, resume=False):
+                yield ev
+            return
+        connect_yes = waiting.get("type") == "connect" and bool(tools._CONFIRM_YES.match(message or ""))
+        if not form and (connect_yes or (intents.is_connect_request(message) and not tools.find_phone(message))):
+            if connect_yes:
+                ctx["lead_confirmed"] = True
+                await set_state(confirm_lead=None)
             async for ev in _counsellor_connect(message, session_id, conversation_id, profile, ctx):
                 yield ev
             return
@@ -3310,11 +3350,15 @@ async def run_agent(
         visit_words = intent in ("CAMPUS_VISIT_BOOKING", "CAMPUS_VISIT_BOOKING_WITH_DATE") or intents.is_visit_request(message)
 
         action = None
-        if pending == "campus_visit" and not visit_words and not phone and not bad_phone and not asked_for_call:
+        confirm_yes = bool(conv_state.get("confirm_lead")) and bool(tools._CONFIRM_YES.match(message or ""))
+        if pending == "campus_visit" and not visit_words and not phone and not bad_phone and not asked_for_call \
+                and not confirm_yes:
             await set_state(pending_action=None, active_topic=None)
             pending = None
 
-        if asked_for_call:
+        if confirm_yes and pending in ("callback", "campus_visit"):
+            action = pending  # v4.19 (P0-3): "Yes, send it" to the confirmation asked in the previous turn
+        elif asked_for_call:
             # "Ask counsellor to call me" / "Ask admissions to call me" right after visit guidance is a visit callback.
             action = "campus_visit" if (pending == "campus_visit" or visit_words) else "callback"
         elif visit_words and (phone or bad_phone or pending == "campus_visit"):
@@ -3364,6 +3408,17 @@ async def run_agent(
                 for ev in _tool_events(tool_name, result):
                     yield ev
                 text = _saved_text(action, result, args.get("preferred_time"))
+                if result.get("status") == "needs_confirmation":
+                    if _has_other_question(message, name):
+                        # Ask for the yes AND answer the rest of the message (the model writes both).
+                        action_note = (f"The student's {what} request is NOT sent yet. In one line ask them to confirm "
+                                       f"it: name {result.get('name')}, number ending {result.get('phone_last4')}, "
+                                       f"reply Yes to send it. Then answer their other question. Do not say it was "
+                                       f"sent and do not call the {tool_name} tool.")
+                    else:
+                        async for ev in _say(text, message, session_id, conversation_id, used, cards, CONFIRM_CHIPS):
+                            yield ev
+                        return
                 if result.get("status") == "saved":
                     await clear_pending()
                     await set_state(awaiting_date_confirmation=False, pending_visit_date=None, confirmed_visit_date=None, active_topic=None)
@@ -3777,7 +3832,12 @@ async def run_agent(
             for call in calls:
                 label = tools.TOOLS[call.name][1] if call.name in tools.TOOLS else "Working"
                 yield {"type": "tool", "name": call.name, "status": "running", "label": label}
+            tools_started = time.perf_counter()
             results = await tool_runner.execute_tool_calls(calls, ctx)
+            tools_ms = round((time.perf_counter() - tools_started) * 1000, 2)
+            for call in calls:  # calls in one batch run together; each records the batch time
+                turn_telemetry.tool_latency_ms[call.name] = round(
+                    turn_telemetry.tool_latency_ms.get(call.name, 0.0) + tools_ms, 2)
             result_parts = []
             for call, result in zip(calls, results):
                 error = result.pop("_error", None)
@@ -3919,6 +3979,7 @@ async def run_agent(
                          and isinstance(c.get("data"), dict)), None)
         evidence = [passages, fee_note or "", faculty_note or "", facts_note or "", cards, *turn_evidence]
         final, problems = answer_check.check(final, fee_result=fee_card or prefetched_fee, sources=evidence)
+        turn_telemetry.verification_failures += len(problems or [])
         final, people_problems = answer_check.check_people(final, evidence=evidence)
         problems += people_problems
         final, withdrawal_problems = answer_check.guard_faculty_withdrawal(final, history=history)
@@ -4070,5 +4131,6 @@ async def run_agent(
             last_tools=[t.get("name") for t in used if t.get("name") and not t.get("is_action")][:3])
     except Exception:
         log.exception("last tools not saved")
+    turn_telemetry.dropped_args = list(ctx.get("dropped_args") or [])[:12]
     yield _done(conversation_id, final, used, cards, suggestions, telemetry=turn_telemetry.to_dict(), profile=profile,
                 sources=sources)

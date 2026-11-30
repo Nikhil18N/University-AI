@@ -1,0 +1,8 @@
+{
+  "_note": "USD per 1 million tokens, Gemini API paid tier. 'verified': true only after checking https://ai.google.dev/gemini-api/docs/pricing for that model on the date in 'checked'. Unverified or null prices make the cost report say so; they are never presented as confirmed. The free tier has no per-token charge but has daily limits.",
+  "checked": null,
+  "models": {
+    "gemini-3.5-flash-lite": {"input": null, "cached_input": null, "output": null, "verified": false, "source": "not yet read from the official pricing page"},
+    "gemini-3.1-flash-lite": {"input": 0.25, "cached_input": 0.025, "output": null, "verified": false, "source": "input and cached rates seen in a search snippet of the pricing page and a Google developer-forum thread (Nov 2026); output price not seen"}
+  }
+}

@@ -144,8 +144,9 @@ def test_an_invalid_new_number_is_not_replaced_by_the_saved_one():
 
 def test_remember_tool_never_echoes_the_full_number():
     sid = "sec-ai-remember-01"
+    # v4.19 (P0-2): details are saved only when the student typed them, so the message carries them.
     result = asyncio.run(tools.tool_remember_student_details({"phone": "9876543210", "name": "Asha"},
-                                                             {"session_id": sid}))
+                                                             {"session_id": sid, "message": "I'm Asha, 9876543210"}))
     assert "9876543210" not in str(result) and "ending 3210" in result["profile"]["phone"]
 
 
