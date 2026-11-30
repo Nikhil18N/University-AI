@@ -49,6 +49,18 @@ async def _run(message, session, client=None, conversation_id=None):
     return events, events[-1]
 
 
+async def _run_confirmed(message, session, client=None, conversation_id=None):
+    """v4.19 (P0-3): a request turn only asks "shall I send this?" (nothing is saved yet); the student's
+    "Yes, send it" sends it. Returns all events and the final turn's done event."""
+    events, done = await _run(message, session, client, conversation_id)
+    state = await memory.get_conversation_state(session, conversation_id)
+    if (state or {}).get("confirm_lead"):
+        assert "Reply **Yes** to send it" in done["answer"] or "confirm" in done["answer"].lower(), done["answer"]
+        more, done = await _run("Yes, send it", session, ScriptedClient(), conversation_id)
+        events = events + more
+    return events, done
+
+
 def _next_weekday(days_ahead=3):
     d = date.today() + timedelta(days=days_ahead)
     return d + timedelta(days=1) if d.weekday() == 6 else d
@@ -98,7 +110,7 @@ async def test_callback_saved_when_details_arrive_in_a_later_message(leads):
 
     # Turn 2: name and number arrive. The agent saves the lead itself; the model is not needed.
     client = ScriptedClient()
-    events, done = await _run("Ravi Kumar 9876543210, tomorrow evening", sid, client)
+    events, done = await _run_confirmed("Ravi Kumar 9876543210, tomorrow evening", sid, client)
     assert client.requests == []
     assert len(leads["saved"]) == 1
     lead = leads["saved"][0]
@@ -114,7 +126,7 @@ async def test_callback_saved_when_details_arrive_in_a_later_message(leads):
 @pytest.mark.asyncio
 async def test_cancel_after_save_marks_the_lead_and_says_so(leads):
     sid = "act-cancel-saved"
-    await _run("please call me, my name is Sita Devi, 9123456780", sid)
+    await _run_confirmed("please call me, my name is Sita Devi, 9123456780", sid)
     assert len(leads["saved"]) == 1
 
     events, done = await _run("actually don't call me", sid)
@@ -132,7 +144,7 @@ async def test_cancel_after_save_marks_the_lead_and_says_so(leads):
 @pytest.mark.asyncio
 async def test_cancel_is_honest_when_cancelling_is_not_possible(leads):
     sid = "act-cancel-unwired"
-    await _run("call me please, I am Arjun Reddy 9988776655", sid)
+    await _run_confirmed("call me please, I am Arjun Reddy 9988776655", sid)
     tools.set_lead_canceller(None)
     _, done = await _run("cancel my callback", sid)
     assert done["tools_used"][0]["status"] == "not_available"
@@ -179,7 +191,7 @@ async def test_number_without_name_asks_for_the_name_then_saves(leads):
     _, done = await _run("call me on 9876501234", sid)
     assert leads["saved"] == [] and "full name" in done["answer"]
 
-    _, done = await _run("Mahesh Babu", sid)
+    _, done = await _run_confirmed("Mahesh Babu", sid)
     assert len(leads["saved"]) == 1
     assert (leads["saved"][0]["name"], leads["saved"][0]["phone"]) == ("Mahesh Babu", "9876501234")
     assert done["tools_used"][0]["status"] == "saved"
@@ -199,7 +211,7 @@ async def test_details_given_after_the_agent_asked_for_the_number(leads):
     sid = "act-offered"
     await memory.append_history(sid, "is the hostel safe?",
                                 "Yes. Would you like a counsellor to call you? Please share your name and mobile number.")
-    _, done = await _run("Lakshmi Narayana, 9000012345", sid)
+    _, done = await _run_confirmed("Lakshmi Narayana, 9000012345", sid)
     assert len(leads["saved"]) == 1 and leads["saved"][0]["name"] == "Lakshmi Narayana"
     assert done["tools_used"][0] == {"name": "request_counsellor_callback", "status": "saved", "is_action": True}
 
@@ -207,7 +219,7 @@ async def test_details_given_after_the_agent_asked_for_the_number(leads):
 @pytest.mark.asyncio
 async def test_same_request_is_not_saved_twice(leads):
     sid = "act-no-duplicates"
-    await _run("please call me. Kiran Rao 9012345678", sid)
+    await _run_confirmed("please call me. Kiran Rao 9012345678", sid)
     _, done = await _run("please call me. Kiran Rao 9012345678", sid)
     assert len(leads["saved"]) == 1
     assert "already with our admissions team" in done["answer"]
@@ -216,13 +228,17 @@ async def test_same_request_is_not_saved_twice(leads):
 @pytest.mark.asyncio
 async def test_other_question_in_the_same_message_is_still_answered(leads):
     sid = "act-and-question"
-    client = ScriptedClient([_text("Your callback is saved (reference lead0001). Yes, hostel is available for girls.")])
-    _, done = await _run("please call me, Priya Sharma 9876512345. also is hostel available for girls?", sid, client)
+    # v4.19 (P0-3): the model asks for the yes (as the action note tells it) and answers the other question
+    client = ScriptedClient([_text("Shall I ask the admissions team to call Priya on the number ending 2345? "
+                                   "Reply **Yes** to send it. Yes, hostel is available for girls.")])
+    events, done = await _run_confirmed("please call me, Priya Sharma 9876512345. also is hostel available for girls?",
+                                        sid, client)
+    first_answer = next(e for e in events if e["type"] == "done")["answer"]
+    assert "hostel is available" in first_answer
     assert len(leads["saved"]) == 1 and len(client.requests) == 1
-    assert "hostel is available" in done["answer"]
     # If the model is down, the saved request is still confirmed.
     client = ScriptedClient([RuntimeError("boom")])
-    _, done = await _run("please call me, Anil Kumar 9876512399. also what about transport?", "act-and-question-2", client)
+    _, done = await _run_confirmed("please call me, Anil Kumar 9876512399. also what about transport?", "act-and-question-2", client)
     assert done["type"] == "done" and "callback request has been successfully submitted" in done["answer"]
 
 
@@ -233,7 +249,7 @@ async def test_visit_with_all_details_is_passed_on_not_booked(leads):
     it passes the wish on as a callback request, and says plainly that it is not a booking."""
     visit = _next_weekday()
     client = ScriptedClient()
-    _, done = await _run(f"Book a campus visit on {visit.isoformat()} for 3 people. Ravi Kumar 9876543210",
+    _, done = await _run_confirmed(f"Book a campus visit on {visit.isoformat()} for 3 people. Ravi Kumar 9876543210",
                          "act-visit-one", client)
     assert client.requests == [] and len(leads["saved"]) == 1
     meta = leads["saved"][0]["metadata"]
@@ -247,7 +263,7 @@ async def test_visit_with_all_details_is_passed_on_not_booked(leads):
 @pytest.mark.asyncio
 async def test_visit_with_a_past_date_is_passed_on_without_the_date(leads):
     client = ScriptedClient()
-    _, done = await _run("I want to visit the campus on 2026-01-05. My name is Ravi Kumar, phone 9876543210",
+    _, done = await _run_confirmed("I want to visit the campus on 2026-01-05. My name is Ravi Kumar, phone 9876543210",
                          "act-visit-past", client)
     assert done["type"] == "done" and len(leads["saved"]) == 1
     assert "preferred_date" not in leads["saved"][0]["metadata"]
@@ -266,7 +282,7 @@ async def test_visit_request_gets_the_admissions_contacts_and_no_booking(leads):
     assert any(c.get("type") == "get_contact_and_apply_links" for c in done["cards"])
     assert "9:30" not in answer and "4:30" not in answer  # no visiting hours are quoted
     # The student types their details: the request is passed on, nothing is booked.
-    _, done = await _run("Sneha Reddy 9876500011", sid, conversation_id=conv)
+    _, done = await _run_confirmed("Sneha Reddy 9876500011", sid, conversation_id=conv)
     assert len(leads["saved"]) == 1 and leads["saved"][0]["metadata"]["request_type"] == "campus_visit"
     assert done["tools_used"][0]["status"] == "saved" and "not a booking" in done["answer"]
 
@@ -277,7 +293,7 @@ async def test_ask_admissions_to_call_me_after_visit_guidance(leads):
     await _run("I want to book a campus visit", sid, conversation_id=conv)
     _, done = await _run("Ask admissions to call me", sid, conversation_id=conv)
     assert "full name and 10-digit mobile number" in done["answer"] and leads["saved"] == []
-    _, done = await _run("Kiran Rao 9876500022", sid, conversation_id=conv)
+    _, done = await _run_confirmed("Kiran Rao 9876500022", sid, conversation_id=conv)
     assert leads["saved"][0]["metadata"]["request_type"] == "campus_visit"
 
 
@@ -541,7 +557,7 @@ async def test_name_first_then_number(leads):
     await _run("can a counsellor call me?", sid, client)
     _, done = await _run("Divya Teja", sid)
     assert leads["saved"] == [] and "10-digit mobile number" in done["answer"] and "Divya" in done["answer"]
-    _, done = await _run("9812345670", sid)
+    _, done = await _run_confirmed("9812345670", sid)
     assert (leads["saved"][0]["name"], leads["saved"][0]["phone"]) == ("Divya Teja", "9812345670")
     assert done["tools_used"][0]["status"] == "saved"
 
@@ -562,7 +578,7 @@ async def test_number_alone_after_the_agent_asked_for_it(leads):
     sid = "act-number-alone"
     await memory.update_profile(sid, name="Harika Rao")
     await memory.append_history(sid, "yes please", "Great. What is your 10-digit mobile number?")
-    _, done = await _run("9700012345", sid)
+    _, done = await _run_confirmed("9700012345", sid)
     assert len(leads["saved"]) == 1 and leads["saved"][0]["name"] == "Harika Rao"
 
 
