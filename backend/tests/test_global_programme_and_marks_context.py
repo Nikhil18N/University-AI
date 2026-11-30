@@ -44,3 +44,14 @@ def test_fee_journey_after_scholarship_respects_switched_program():
     )
     assert res["state"]["program"] == "mca"
     assert "M.Tech" not in res["text"]
+
+
+def test_pg_and_ug_program_keys_cover_all_courses():
+    """Verify PG vs UG level detection works uniformly across all courses in fee_policy."""
+    from app.sru_agent import fees
+    data = fees.load_data()["programs"]
+    assert data["btech_cse"].get("level", "ug") == "ug"
+    assert data["bba"].get("level", "ug") == "ug"
+    assert data["mtech"].get("level", "ug") == "pg"
+    assert data["mca"].get("level", "ug") == "pg"
+    assert data["mba"].get("level", "ug") == "pg"

@@ -2483,15 +2483,15 @@ async def run_agent(
                 current_intake = dict(conv_state.get("fee_intake") or {})
                 if current_intake:
                     current_intake["program"] = explicit_msg_prog
-                    if old_level != new_level:
-                        for k_clr in (
-                            "board", "board_label", "board_key", "academic_stage", "stage_label",
-                            "raw_marks", "max_marks", "percent", "is_projected", "admission_route",
-                            "route_label", "eapcet_rank", "jee_percentile", "ib_score"
-                        ):
-                            current_intake.pop(k_clr, None)
-                            if profile is not None:
-                                profile.pop(k_clr, None)
+                if old_level != new_level:
+                    for k_clr in (
+                        "board", "board_label", "board_key", "academic_stage", "stage_label",
+                        "raw_marks", "max_marks", "percent", "degree_percent", "is_projected",
+                        "admission_route", "route_label", "eapcet_rank", "jee_percentile", "ib_score",
+                    ):
+                        current_intake.pop(k_clr, None)
+                        if profile is not None:
+                            profile.pop(k_clr, None)
                 fj_state = conv_state.get(fee_journey.KEY)
                 updated_fj = None
                 if isinstance(fj_state, dict) and fj_state.get("program") != explicit_msg_prog:
