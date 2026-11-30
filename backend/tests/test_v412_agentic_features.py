@@ -212,7 +212,7 @@ async def test_self_check_runs_on_model_answers(model):
 # ------------------------------------------------------------------ 4. case summary and copilot
 async def test_callback_lead_carries_the_case_summary(leads):
     await _chat(STEPS + ['Apply the "Students from Andhra Pradesh" concession to my fee', "Yes, I have it",
-                         "please call me"])
+                         "please call me", "Yes, send it"])  # v4.19 (P0-3): sent after the student confirms
     case = leads[-1]["metadata"]["case"]
     assert case["program"] == "B.Tech CSE" and "25%" in case["scholarship"]
     assert "Students from Andhra Pradesh" in case["concession"] and "proof_ready" in case["signals"]
@@ -271,7 +271,7 @@ async def test_connect_in_office_hours_rings_then_times_out_to_a_callback(leads)
     _office(True)
     app_settings.set_for_tests(connect_wait_seconds=10)
     sid = f"v412-c-{uuid.uuid4().hex[:8]}"
-    done, = await _chat(["I want to talk to a counsellor"], sid)
+    _, done = await _chat(["I want to talk to a counsellor", "Yes, send it"], sid)  # v4.19 (P0-3): the student confirms
     req = _card(done, "counsellor_connect")
     assert done["answer"].startswith("Connecting you") and req["status"] == "waiting" and req["phone_last4"] == "3210"
     assert leads and leads[-1]["metadata"]["request_type"] == "callback"           # saved before the wait
@@ -290,7 +290,7 @@ async def test_connect_in_office_hours_rings_then_times_out_to_a_callback(leads)
 async def test_connect_accepted_by_a_counsellor(leads):
     _office(True)
     sid = f"v412-a-{uuid.uuid4().hex[:8]}"
-    done, = await _chat(["can I speak to a real person"], sid)
+    _, done = await _chat(["can I speak to a real person", "Yes, send it"], sid)  # v4.19 (P0-3): the student confirms
     rid = _card(done, "counsellor_connect")["request_id"]
     outcome, req = await live_connect.accept(rid, "Priya")
     assert outcome == "ok" and req["phone"] == "9876543210"
@@ -303,7 +303,7 @@ async def test_connect_accepted_by_a_counsellor(leads):
 
 async def test_connect_outside_office_hours_arranges_the_callback_without_a_timer(leads):
     _office(False)
-    done, = await _chat(["I want to talk to a counsellor"])
+    _, done = await _chat(["I want to talk to a counsellor", "Yes, send it"])  # v4.19 (P0-3): confirmed
     assert not _card(done, "counsellor_connect")
     assert "******3210" in done["answer"] and "call you back" in done["answer"] and leads
 
@@ -311,7 +311,7 @@ async def test_connect_outside_office_hours_arranges_the_callback_without_a_time
 async def test_connect_switched_off_in_the_admin_panel(leads):
     _office(True)
     app_settings.set_for_tests(connect_enabled=False)
-    done, = await _chat(["I want to talk to a counsellor"])
+    _, done = await _chat(["I want to talk to a counsellor", "Yes, send it"])  # v4.19 (P0-3): confirmed
     assert not _card(done, "counsellor_connect") and "******3210" in done["answer"] and leads
 
 
@@ -419,7 +419,8 @@ async def test_every_button_the_fee_agent_offers_gets_a_relevant_answer(setup, l
     base = (await _chat(setup))[-1]
     assert base["suggestions"]
     expect = {"Add hostel to my fee": "hostel", "Change hostel": "hostel", "Documents needed for the concession": "document",
-              "Talk to a counsellor": "******3210", "Explore special concessions": "category",
+              "Talk to a counsellor": "3210",  # v4.19 (P0-3): the confirmation names the number ending 3210
+                  "Explore special concessions": "category",
               "How do I apply for 2027-28?": "apply", "Show my final fee": "fee summary",
               "Yes, I have the proof": "proof", "Switch to Non-AC 4-sharing": "Non-AC, 4-sharing"}
     for chip in base["suggestions"]:
