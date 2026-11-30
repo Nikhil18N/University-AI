@@ -1,0 +1,23 @@
+# promptfoo view of the SRU Buddy golden set, run against a RUNNING backend (local or a preview deployment).
+# The Python runner (evals/run_eval.py) is the main harness: it also records tokens, tool arguments and cost.
+# Run:  cd evals && PROMPTFOO_DISABLE_TELEMETRY=1 SRU_API_BASE=http://127.0.0.1:8000 npx promptfoo eval -c promptfoo/promptfooconfig.yaml
+description: SRU Buddy golden set v1
+prompts:
+  - '{{question}}'
+providers:
+  - id: https
+    label: sru-buddy-agent
+    config:
+      url: '{{ env.SRU_API_BASE | default("http://127.0.0.1:8000") }}/api/v1/agent/stream'
+      method: POST
+      headers:
+        Content-Type: application/json
+      body:
+        message: '{{question}}'
+        session_id: '{{session}}'
+      transformResponse: file://transform.cjs
+tests: file://tests.cjs
+# one question at a time, 4 s apart, to respect the free Gemini quota
+evaluateOptions:
+  maxConcurrency: 1
+  delay: 4000

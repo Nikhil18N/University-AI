@@ -166,6 +166,7 @@ def _is_daily_limit(exc: Exception) -> bool:
 async def _handle_call_error(exc, link: dict, attempt: int, model: str, ring=None) -> float | None:
     ring = ring or _ring
     kind = link["error_kind"] = _error_kind(exc)
+    link.setdefault("errors", []).append(kind)  # telemetry: failed model calls in this turn
     err_str = str(exc).lower()
     if "name resolution" in err_str or "clientconnectordnserror" in type(exc).__name__.lower():
         raise exc

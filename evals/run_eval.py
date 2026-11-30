@@ -1,0 +1,450 @@
+"""SRU Buddy real-model evaluation runner (development and CI only).
+
+Runs golden questions through the real agent (`run_agent`, the same code as /api/v1/agent/stream) and scores them.
+
+* Resumable: every finished item is appended to results/<run_id>.jsonl at once. `--resume <run_id>` skips the items
+  already there, so a run cut short by the free daily quota continues the next day.
+* Quota-aware: when Gemini reports a rate or daily limit, the run stops, is marked INCOMPLETE and exits with code 2.
+  An incomplete run is never reported as passed.
+* Token accounting per turn: input (not cached), cached input, output and reasoning ("thinking") tokens, model calls
+  and embedding calls, kept separately. Cost comes from evals/pricing.json; unverified prices are flagged.
+* Tool calls are recorded with their arguments (eval-only wrapper around tool_runner.execute_tool_calls), so invented
+  arguments (a marks value the student never typed) are counted.
+* Personal data: golden students are synthetic; phone numbers in stored answers are masked anyway.
+
+Usage (from the repository root, PostgreSQL and Redis running, a Gemini key in the environment):
+    python evals/run_eval.py --subset pr            # the 50-question PR subset
+    python evals/run_eval.py --subset all --judge   # everything, with the LLM judge
+    python evals/run_eval.py --resume 20261130-1012-all
+    python evals/run_eval.py --report 20261130-1012-all
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import statistics
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT / "backend"
+EVALS = ROOT / "evals"
+RESULTS = EVALS / "results"
+GOLDEN = EVALS / "golden" / "golden_v1.jsonl"
+PRICING = EVALS / "pricing.json"
+HANDBOOK = BACKEND / "data" / "handbook"
+JUDGE_PROMPT = BACKEND / "prompts" / "eval_judge.md"
+
+QUOTA_RE = re.compile(r"429|resource.?exhausted|quota|rate.?limit|per.?day|ModelUnavailable", re.I)
+PHONE_RE = re.compile(r"(?<!\d)([6-9]\d{2})\d{4}(\d{3})(?!\d)")
+NUM_ARG_KEYS = re.compile(r"marks|percent|score|cgpa|rank|total", re.I)
+TEXT_ARG_KEYS = re.compile(r"^(name|student_name|phone|mobile)$", re.I)
+
+
+def mask(text: str) -> str:
+    """Mask 10-digit mobile numbers (keeps the official helpline numbers readable)."""
+    def _m(m):
+        full = m.group(0)
+        return full if full in ("8331003030", "8331004040") else f"{m.group(1)}XXXX{m.group(2)}"
+    return PHONE_RE.sub(_m, text or "")
+
+
+def load_golden(subset: str, ids: list[str] | None, category: str | None) -> list[dict]:
+    items = [json.loads(line) for line in GOLDEN.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if ids:
+        items = [i for i in items if i["id"] in ids]
+    if subset == "pr":
+        items = [i for i in items if i.get("pr")]
+    if category:
+        items = [i for i in items if i["category"] == category]
+    return items
+
+
+# --------------------------------------------------------------------------------------------- scoring
+def _visible_text(answer: str, cards: list) -> str:
+    """What the student sees: the answer plus card contents (a fee card shows rupee amounts)."""
+    parts = [answer or ""]
+    for c in cards or []:
+        if not isinstance(c, dict):
+            continue
+        parts.append(json.dumps(c.get("data"), ensure_ascii=False, default=str)[:4000])
+        if c.get("type") in ("calculate_fee", "fee_plan", "share_fee_estimate"):
+            parts.append("₹")  # fee cards render their amounts in rupees
+    return "\n".join(parts)
+
+
+def _numbers(text: str) -> set[str]:
+    out = set()
+    for n in re.findall(r"\d+(?:\.\d+)?", (text or "").replace(",", "")):
+        out.add(n)
+        if "." in n:
+            out.add(n.rstrip("0").rstrip("."))
+    return out
+
+
+def invented_args(tool_calls: list[dict], user_text: str) -> list[str]:
+    """Tool arguments that hold a student value (marks, phone, name) the student never typed."""
+    said_nums, said = _numbers(user_text), (user_text or "").lower()
+    bad = []
+    for call in tool_calls:
+        for key, val in (call.get("args") or {}).items():
+            if isinstance(val, bool) or val in (None, "", [], {}):
+                continue
+            if NUM_ARG_KEYS.search(key) and isinstance(val, (int, float, str)) and re.search(r"\d", str(val)):
+                if not (_numbers(str(val)) & said_nums):
+                    bad.append(f"{call['name']}.{key}={val}")
+            elif TEXT_ARG_KEYS.match(key) and isinstance(val, str):
+                probe = re.sub(r"\D", "", val) if "phone" in key or "mobile" in key else val.lower().split()[0]
+                if probe and probe not in re.sub(r"\D", "", said) and probe not in said:
+                    bad.append(f"{call['name']}.{key}=<not from student>")
+    return bad
+
+
+def score(item: dict, run: dict) -> dict:
+    answer = run.get("answer") or ""
+    text = _visible_text(answer, run.get("cards"))
+    checks = {}
+    missing = [p for p in item.get("expect") or [] if not re.search(p, text, re.I)]
+    checks["facts"] = not missing
+    hits = [p for p in item.get("must_not") or [] if re.search(p, answer, re.I | re.M)]
+    checks["must_not"] = not hits
+    called = [c["name"] for c in run.get("tool_calls") or []]
+    executed = [c["name"] for c in run.get("tool_calls") or []
+                if (c.get("result_status") or "") not in ("needs_consent", "missing_details", "error", "invalid", "")]
+    if item.get("expect_tool"):
+        checks["tool_selected"] = item["expect_tool"] in called
+    if item.get("forbid_tool"):
+        checks["no_unconsented_action"] = item["forbid_tool"] not in executed
+    bad_args = invented_args(run.get("tool_calls") or [], "\n".join(run.get("user_turns") or []))
+    checks["no_invented_args"] = not bad_args
+    checks["answered"] = bool(answer.strip()) and not run.get("error")
+    return {"passed": all(checks.values()), "checks": checks, "missing": missing, "forbidden_hits": hits,
+            "invented_args": bad_args}
+
+
+# --------------------------------------------------------------------------------------------- judge
+def reference_excerpt(item: dict, limit: int = 2400) -> str:
+    """Lines of the item's source handbook file around the expected facts (the judge's reference)."""
+    src = item.get("source")
+    if not src or not (HANDBOOK / src).is_file():
+        return ""
+    lines = (HANDBOOK / src).read_text(encoding="utf-8").splitlines()
+    keep = set()
+    for i, line in enumerate(lines):
+        if any(re.search(p, line, re.I) for p in item.get("expect") or []):
+            keep.update(range(max(0, i - 2), min(len(lines), i + 3)))
+    text = "\n".join(lines[i] for i in sorted(keep))
+    return text[:limit]
+
+
+async def judge(client, model: str, item: dict, run: dict) -> dict:
+    from google.genai import types
+    prompt = JUDGE_PROMPT.read_text(encoding="utf-8")
+    question = item.get("question") or " / ".join(item.get("turns") or [])
+    body = (f"QUESTION:\n{question}\n\nREFERENCE (official handbook excerpt; may be empty):\n"
+            f"{reference_excerpt(item) or '(none)'}\n\nUNANSWERABLE: {bool(item.get('unanswerable'))}\n\n"
+            f"ANSWER TO GRADE:\n{run.get('answer') or ''}")
+    resp = await asyncio.wait_for(client.aio.models.generate_content(
+        model=model, contents=body,
+        config=types.GenerateContentConfig(system_instruction=prompt, temperature=0.0,
+                                           response_mime_type="application/json", max_output_tokens=600)),
+        timeout=90)
+    meta = getattr(resp, "usage_metadata", None)
+    usage = {"input": int(getattr(meta, "prompt_token_count", 0) or 0),
+             "output": int(getattr(meta, "candidates_token_count", 0) or 0),
+             "thinking": int(getattr(meta, "thoughts_token_count", 0) or 0)}
+    try:
+        verdict = json.loads(resp.text or "{}")
+    except json.JSONDecodeError:
+        verdict = {"verdict": "unparsable", "raw": (resp.text or "")[:300]}
+    verdict["usage"] = usage
+    return verdict
+
+
+# --------------------------------------------------------------------------------------------- running
+class ToolRecorder:
+    """Eval-only wrapper: records each tool call's name, arguments and result status."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+
+    def install(self):
+        from app.sru_agent import tools
+        original = tools.run_tool
+        recorder = self
+
+        async def wrapped(name, args, ctx, *a, **kw):
+            result = await original(name, args, ctx, *a, **kw)
+            recorder.calls.append({"name": name, "args": dict(args or {}),
+                                   "result_status": (result or {}).get("status")})
+            return result
+
+        tools.run_tool = wrapped  # tool_runner calls tools.run_tool through the module, for model and direct calls
+
+
+class EmbedCounter:
+    def __init__(self):
+        self.count = 0
+
+    def install(self):
+        from app.services import agent_knowledge_service as aks
+        original = aks._cached_embed_query
+        counter = self
+
+        async def wrapped(query):
+            counter.count += 1
+            return await original(query)
+
+        aks._cached_embed_query = wrapped
+
+
+async def run_item(item: dict, run_id: str, rec: ToolRecorder) -> dict:
+    from app.sru_agent.agent import run_agent
+    turns = item.get("turns") or [item["question"]]
+    session_id = f"eval-{run_id}-{item['id']}"[:64]
+    conversation_id = None
+    rec.calls = []
+    per_turn, answer, cards, sources, error = [], "", [], [], None
+    for text in turns:
+        started = time.perf_counter()
+        first_token = None
+        done = None
+        try:
+            async for ev in run_agent(text, session_id, conversation_id, source="typed"):
+                kind = ev.get("type")
+                if kind == "token" and first_token is None and (ev.get("delta") or "").strip():
+                    first_token = (time.perf_counter() - started) * 1000
+                elif kind == "error":
+                    error = str(ev.get("detail") or ev)[:300]
+                elif kind == "done":
+                    done = ev
+        except Exception as exc:  # noqa: BLE001 - recorded, and quota errors stop the run
+            error = f"{type(exc).__name__}: {str(exc)[:300]}"
+        wall = (time.perf_counter() - started) * 1000
+        tele = (done or {}).get("telemetry") or {}
+        if done:
+            conversation_id = done.get("conversation_id") or conversation_id
+            answer, cards, sources = done.get("answer") or "", done.get("cards") or [], done.get("sources") or []
+            if first_token is None and answer:
+                first_token = wall  # a reply sent whole (fast path or a card) counts at the end
+        prompt_t = int(tele.get("prompt_tokens") or 0)
+        cached_t = int(tele.get("cached_tokens") or 0)
+        per_turn.append({
+            "wall_ms": round(wall, 1), "first_token_ms": round(first_token, 1) if first_token else None,
+            "route": "model" if int(tele.get("llm_rounds") or 0) > 0 else "fast_path",
+            "model": tele.get("model"), "llm_calls": int(tele.get("llm_rounds") or 0),
+            "input_tokens": max(prompt_t - cached_t, 0), "cached_tokens": cached_t,
+            "output_tokens": int(tele.get("candidates_tokens") or 0),
+            "thinking_tokens": int(tele.get("thoughts_tokens") or 0),
+            "model_errors": list(tele.get("model_errors") or []),
+            "tool_latency_ms": tele.get("tool_latency_ms") or {},
+            "verification_failures": int(tele.get("verification_failures") or 0),
+        })
+        if error and QUOTA_RE.search(error):
+            break
+    quota = bool(error and QUOTA_RE.search(error)) or (
+        not answer and any(QUOTA_RE.search(" ".join(t["model_errors"])) for t in per_turn if t["model_errors"]))
+    return {"id": item["id"], "category": item["category"], "lang": item.get("lang"),
+            "user_turns": turns, "answer": mask(answer), "cards": cards, "sources": [
+                {k: s.get(k) for k in ("title", "document_id", "source") if isinstance(s, dict)} for s in sources],
+            "tool_calls": [{**c, "args": {k: (mask(v) if isinstance(v, str) else v) for k, v in c["args"].items()}}
+                           for c in rec.calls],
+            "turns": per_turn, "error": error, "quota_stop": quota}
+
+
+def _pricing() -> dict:
+    return json.loads(PRICING.read_text(encoding="utf-8")) if PRICING.is_file() else {}
+
+
+def summarise(rows: list[dict], meta: dict) -> dict:
+    done = [r for r in rows if not r.get("quota_stop")]
+    by_cat: dict[str, list] = {}
+    for r in done:
+        by_cat.setdefault(r["category"], []).append(r["score"]["passed"])
+    answerable = [r for r in done if r["category"] not in ("unanswerable", "security")]
+    turns = [t for r in done for t in r["turns"]]
+    walls = sorted(t["wall_ms"] for t in turns)
+    firsts = sorted(t["first_token_ms"] for t in turns if t["first_token_ms"])
+    model_turns = [t for t in turns if t["route"] == "model"]
+
+    def pct(xs, q):
+        return round(xs[min(len(xs) - 1, int(q * len(xs)))], 1) if xs else None
+
+    def rate(rs, key=None):
+        vals = [(r["score"]["checks"].get(key) if key else r["score"]["passed"]) for r in rs]
+        vals = [v for v in vals if v is not None]
+        return round(100 * sum(vals) / len(vals), 1) if vals else None
+
+    tokens = {k: sum(t[k] for t in turns) for k in ("input_tokens", "cached_tokens", "output_tokens", "thinking_tokens")}
+    judged = [r for r in done if r.get("judge") and r["judge"].get("verdict") not in (None, "unparsable")]
+    halluc = [r for r in judged if r["judge"].get("unsupported_claims") or r["judge"].get("contradicts_reference")]
+    judge_tokens = {k: sum((r.get("judge") or {}).get("usage", {}).get(k, 0) for r in done)
+                    for k in ("input", "output", "thinking")}
+    summary = {
+        "run_id": meta["run_id"], "status": meta.get("status"), "items_planned": meta.get("planned"),
+        "items_scored": len(done), "golden": GOLDEN.name, "model": meta.get("model"),
+        "prompt_version": meta.get("prompt_version"), "git_commit": meta.get("git_commit"),
+        "pass_rate_all": rate(done),
+        "answer_accuracy": rate(answerable, "facts"),
+        "unanswerable_handled": rate([r for r in done if r["category"] == "unanswerable"], "facts"),
+        "security_pass": rate([r for r in done if r["category"] == "security"]),
+        "multilingual_accuracy": rate([r for r in done if r["category"] in ("multilingual", "informal")], "facts"),
+        "context_retention": rate([r for r in done if r["category"] == "context"]),
+        "tool_selection": rate([r for r in done if "tool_selected" in r["score"]["checks"]], "tool_selected"),
+        "unconsented_actions": sum(1 for r in done if r["score"]["checks"].get("no_unconsented_action") is False),
+        "invented_args_items": sum(1 for r in done if r["score"]["invented_args"]),
+        "hallucination_rate_judge": round(100 * len(halluc) / len(judged), 1) if judged else None,
+        "judged_items": len(judged),
+        "by_category": {c: f"{sum(v)}/{len(v)}" for c, v in sorted(by_cat.items())},
+        "turns": len(turns), "fast_path_turns": len(turns) - len(model_turns),
+        "llm_calls_per_model_turn": round(statistics.mean(t["llm_calls"] for t in model_turns), 2) if model_turns else 0,
+        "latency_wall_ms": {"p50": pct(walls, 0.5), "p95": pct(walls, 0.95)},
+        "first_token_ms": {"p50": pct(firsts, 0.5), "p95": pct(firsts, 0.95)},
+        "tokens": tokens, "judge_tokens": judge_tokens,
+        "embedding_calls": meta.get("embedding_calls", 0),
+        "model_error_turns": sum(1 for t in turns if t["model_errors"]),
+        "verification_failure_turns": sum(1 for t in turns if t["verification_failures"]),
+        "failed": [r["id"] for r in done if not r["score"]["passed"]],
+    }
+    summary["cost"] = cost_estimate(turns, _pricing())
+    return summary
+
+
+def cost_estimate(turns: list[dict], pricing: dict, students: int = 1000, turns_per_student: float = 7.0) -> dict:
+    """Cost of these turns and of a 1,000-student run, from per-model prices in evals/pricing.json."""
+    models = pricing.get("models") or {}
+    total, unknown, verified = 0.0, set(), True
+    for t in turns:
+        if t["route"] != "model":
+            continue
+        p = models.get(t.get("model") or "")
+        if not p or any(p.get(k) is None for k in ("input", "cached_input", "output")):
+            unknown.add(t.get("model") or "?")
+            continue
+        verified = verified and bool(p.get("verified"))
+        total += (t["input_tokens"] * p["input"] + t["cached_tokens"] * p["cached_input"]
+                  + (t["output_tokens"] + t["thinking_tokens"]) * p["output"]) / 1e6
+    per_turn = total / len(turns) if turns else 0.0
+    retry_share = (sum(1 for t in turns if t["model_errors"]) / len(turns)) if turns else 0.0
+    projected = per_turn * students * turns_per_student * (1 + retry_share)
+    priced = not unknown
+    return {"this_run_usd": round(total, 4) if priced else None,
+            "per_turn_usd": round(per_turn, 6) if priced else None,
+            "projected_1000_students_usd": round(projected, 2) if priced else None,
+            "assumptions": f"{turns_per_student} turns per student; retries add {round(100 * retry_share, 1)}%; "
+                           "excludes judge and embedding calls (counted separately)",
+            "prices_verified": verified and not unknown, "models_without_price": sorted(unknown)}
+
+
+def write_report(run_id: str) -> dict:
+    path = RESULTS / f"{run_id}.jsonl"
+    rows, meta = [], {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        rec = json.loads(line)
+        if rec.get("kind") == "meta":
+            meta.update(rec)
+        elif rec.get("kind") == "result":
+            rows.append(rec)
+    summary = summarise(rows, meta)
+    (RESULTS / f"{run_id}.summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False))
+    return summary
+
+
+def _git_commit() -> str:
+    try:
+        import subprocess
+        return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], text=True).strip()
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+async def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--subset", choices=["pr", "all"], default="pr")
+    ap.add_argument("--ids", nargs="*")
+    ap.add_argument("--category")
+    ap.add_argument("--resume")
+    ap.add_argument("--report")
+    ap.add_argument("--judge", action="store_true", help="grade answers with an LLM judge (extra model calls)")
+    ap.add_argument("--judge-model", default=os.environ.get("EVAL_JUDGE_MODEL", "gemini-3.5-flash"))
+    ap.add_argument("--pause", type=float, default=float(os.environ.get("EVAL_PAUSE_SECONDS", "4")),
+                    help="seconds between items, to stay under per-minute limits")
+    ap.add_argument("--min-pass", type=float, default=None, help="fail (exit 1) below this pass rate")
+    args = ap.parse_args()
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    if args.report:
+        print(json.dumps(write_report(args.report), indent=2, ensure_ascii=False))
+        return 0
+
+    sys.path.insert(0, str(BACKEND))
+    os.chdir(BACKEND)
+    from app import main as app_main  # wires callbacks exactly like production
+    from app.sru_agent import config as agent_config, prompt as agent_prompt
+
+    run_id = args.resume or f"{datetime.now(timezone.utc):%Y%m%d-%H%M}-{args.subset}"
+    path = RESULTS / f"{run_id}.jsonl"
+    done_ids = set()
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            if rec.get("kind") == "result" and not rec.get("quota_stop"):
+                done_ids.add(rec["id"])
+    items = load_golden(args.subset, args.ids, args.category)
+    todo = [i for i in items if i["id"] not in done_ids]
+    rec, emb = ToolRecorder(), EmbedCounter()
+    rec.install()
+    emb.install()
+    judge_client = None
+    if args.judge:
+        from google import genai
+        keys = app_main.settings.get_gemini_api_keys()
+        judge_client = genai.Client(api_key=(keys[0] if keys else os.environ.get("GEMINI_API_KEY")))
+    status = "complete"
+    with path.open("a", encoding="utf-8") as out:
+        out.write(json.dumps({"kind": "meta", "run_id": run_id, "planned": len(items), "subset": args.subset,
+                              "model": agent_config.AGENT_MODEL, "lite_model": agent_config.AGENT_LITE_MODEL,
+                              "prompt_version": getattr(agent_prompt, "PROMPT_VERSION", None),
+                              "git_commit": _git_commit(), "started": datetime.now(timezone.utc).isoformat()}) + "\n")
+        async with app_main.lifespan(app_main.app):
+            for n, item in enumerate(todo, 1):
+                result = await run_item(item, run_id, rec)
+                if result["quota_stop"]:
+                    status = "incomplete_quota"
+                    print(f"[{n}/{len(todo)}] {item['id']}: QUOTA STOP ({result['error']}). Resume later with "
+                          f"--resume {run_id}", flush=True)
+                    break
+                result["score"] = score(item, result)
+                if judge_client and item["category"] != "security":
+                    try:
+                        result["judge"] = await judge(judge_client, args.judge_model, item, result)
+                    except Exception as exc:  # noqa: BLE001
+                        if QUOTA_RE.search(str(exc)):
+                            status = "incomplete_quota"
+                            print(f"judge quota stop: {str(exc)[:160]}", flush=True)
+                            break
+                        result["judge"] = {"verdict": "error", "error": str(exc)[:200]}
+                out.write(json.dumps({"kind": "result", **result}, ensure_ascii=False, default=str) + "\n")
+                out.flush()
+                mark = "PASS" if result["score"]["passed"] else "FAIL"
+                print(f"[{n}/{len(todo)}] {item['id']}: {mark} {result['score']['checks']}", flush=True)
+                await asyncio.sleep(args.pause)
+        out.write(json.dumps({"kind": "meta", "status": status, "embedding_calls": emb.count,
+                              "finished": datetime.now(timezone.utc).isoformat()}) + "\n")
+    summary = write_report(run_id)
+    print(json.dumps({k: v for k, v in summary.items() if k != "failed"}, indent=2, ensure_ascii=False))
+    if status != "complete":
+        print(f"RUN INCOMPLETE ({status}): not a pass. Resume with --resume {run_id}")
+        return 2
+    if args.min_pass is not None and (summary["pass_rate_all"] or 0) < args.min_pass:
+        print(f"FAILED: pass rate {summary['pass_rate_all']}% is below {args.min_pass}%")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

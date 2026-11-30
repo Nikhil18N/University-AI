@@ -47,6 +47,11 @@ class PolicyTurnTelemetry:
     suggestions: List[str] = field(default_factory=list)
     sources_count: int = 0
     tools_used: List[str] = field(default_factory=list)
+    # v4.19 (P0-1): where the time went and what failed, kept in turn_telemetry.response_meta (no schema change).
+    tool_latency_ms: Dict[str, float] = field(default_factory=dict)
+    model_errors: List[str] = field(default_factory=list)
+    recovered: bool = False
+    verification_failures: int = 0
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> Dict[str, Any]:
@@ -125,6 +130,12 @@ def build_turn_telemetry_row(telemetry: PolicyTurnTelemetry | Dict[str, Any]):
             "suggestions": list(d.get("suggestions") or []),
             "sources_count": int(d.get("sources_count") or 0),
             "tools_used": list(d.get("tools_used") or []),
+            "llm_calls": int(d.get("llm_rounds") or 0),
+            "round_latencies_ms": [float(x) for x in (d.get("round_latencies_ms") or [])][:12],
+            "tool_latency_ms": {str(k)[:48]: float(v) for k, v in (d.get("tool_latency_ms") or {}).items()},
+            "model_errors": [str(e)[:16] for e in (d.get("model_errors") or [])][:12],
+            "recovered": bool(d.get("recovered") or False),
+            "verification_failures": int(d.get("verification_failures") or 0),
         },
     )
 

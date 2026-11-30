@@ -1,0 +1,132 @@
+name: Live model eval
+
+# Runs the 50-question golden subset (evals/golden/golden_v1.jsonl, "pr": true) against the REAL Gemini model.
+# Separate from the deterministic "CI" workflow, which never calls a model.
+#
+# Secret: GEMINI_EVAL_API_KEY - a dedicated TESTING key (not the production key), with its own quota limits.
+# Pull requests from forks never receive secrets: this job does not run for them.
+# A run that is missing the key, or that stops on quota, FAILS. It is never reported as passed.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/**"
+      - "backend/prompts/**"
+      - "backend/data/handbook/**"
+      - "backend/chroma_data/**"
+      - "evals/**"
+      - ".github/workflows/live-eval.yml"
+  workflow_dispatch:
+    inputs:
+      subset:
+        description: "pr (50 questions) or all"
+        default: "pr"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-eval-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-eval:
+    name: Live model eval (golden subset)
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: university_ai
+          POSTGRES_PASSWORD: university_ai_dev
+          POSTGRES_DB: university_ai
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U university_ai"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://university_ai:university_ai_dev@localhost:5433/university_ai
+      REDIS_URL: redis://localhost:6379/0
+      ADMIN_API_KEY: ci-admin-key-not-for-production
+      AUTO_CREATE_SCHEMA: "true"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_EVAL_API_KEY }}
+      EVAL_MIN_PASS: ${{ vars.EVAL_MIN_PASS || '0' }}
+
+    steps:
+      - name: Require the dedicated testing key
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_EVAL_API_KEY is not configured, so the live model eval did NOT run. This is not a pass."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+
+      - name: Initialize database schema
+        working-directory: backend
+        run: python -m alembic upgrade head
+
+      - name: Run the golden subset on the real model
+        id: eval
+        run: |
+          set +e
+          python evals/run_eval.py --subset "${{ github.event.inputs.subset || 'pr' }}" --pause 4 --min-pass "$EVAL_MIN_PASS" 2>&1 | grep -v -E "^(INFO|DEBUG)| INFO | DEBUG " | tail -200
+          code=${PIPESTATUS[0]}
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - name: Summary
+        if: always()
+        run: |
+          f=$(ls -t evals/results/*.summary.json 2>/dev/null | head -1)
+          if [ -n "$f" ]; then
+            python - "$f" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          s = json.load(open(sys.argv[1]))
+          print(f"### Live model eval: {s['status']} ({s['items_scored']}/{s['items_planned']} scored)")
+          for k in ("pass_rate_all", "answer_accuracy", "unanswerable_handled", "security_pass", "multilingual_accuracy",
+                    "context_retention", "tool_selection", "unconsented_actions", "invented_args_items"):
+              print(f"- {k}: {s.get(k)}")
+          print(f"- latency p50/p95 (ms): {s['latency_wall_ms']}")
+          print(f"- tokens: {s['tokens']}")
+          print(f"- failed: {', '.join(s['failed']) or 'none'}")
+          PY
+          fi
+          if [ "${{ steps.eval.outputs.code }}" = "2" ]; then
+            echo "Run stopped on quota: INCOMPLETE, not passed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-eval-results
+          path: evals/results/
+          retention-days: 14

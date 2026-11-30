@@ -119,6 +119,10 @@ def _apply_rounds_telemetry(telemetry: observability.PolicyTurnTelemetry, link: 
     telemetry.thoughts_tokens = sum(r.get("thoughts_token_count", 0) for r in rounds)
     telemetry.cached_tokens = sum(r.get("cached_content_token_count", 0) for r in rounds)
     telemetry.round_latencies_ms = [r.get("latency_ms", 0.0) for r in rounds]
+    errors = list((link or {}).get("errors") or [])
+    if errors:
+        telemetry.model_errors = errors[:12]
+        telemetry.recovered = True  # a round still answered after the errors
     telemetry.generation_latency_ms = round(sum(telemetry.round_latencies_ms), 2)
 
 FALLBACK_OPTIONS = [
@@ -3777,7 +3781,12 @@ async def run_agent(
             for call in calls:
                 label = tools.TOOLS[call.name][1] if call.name in tools.TOOLS else "Working"
                 yield {"type": "tool", "name": call.name, "status": "running", "label": label}
+            tools_started = time.perf_counter()
             results = await tool_runner.execute_tool_calls(calls, ctx)
+            tools_ms = round((time.perf_counter() - tools_started) * 1000, 2)
+            for call in calls:  # calls in one batch run together; each records the batch time
+                turn_telemetry.tool_latency_ms[call.name] = round(
+                    turn_telemetry.tool_latency_ms.get(call.name, 0.0) + tools_ms, 2)
             result_parts = []
             for call, result in zip(calls, results):
                 error = result.pop("_error", None)
@@ -3919,6 +3928,7 @@ async def run_agent(
                          and isinstance(c.get("data"), dict)), None)
         evidence = [passages, fee_note or "", faculty_note or "", facts_note or "", cards, *turn_evidence]
         final, problems = answer_check.check(final, fee_result=fee_card or prefetched_fee, sources=evidence)
+        turn_telemetry.verification_failures += len(problems or [])
         final, people_problems = answer_check.check_people(final, evidence=evidence)
         problems += people_problems
         final, withdrawal_problems = answer_check.guard_faculty_withdrawal(final, history=history)
