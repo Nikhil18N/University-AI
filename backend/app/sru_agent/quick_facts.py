@@ -18,6 +18,9 @@ class QuickAnswer:
     text: str
     chips: list[str] = field(default_factory=list)
     cards: list = field(default_factory=list)
+    # v4.19 (P0-5): True for answers chosen because the question NAMES something (the Ph.D., the Vice-Chancellor),
+    # not because it asks for this fact. Such an answer is used only when it covers the question's own words.
+    entity_rule: bool = False
 
 
 def _phone() -> str:
@@ -296,12 +299,13 @@ def _pg_research(message: str) -> QuickAnswer | None:
     if "phd" in low or "ph.d" in low or "doctor" in low:
         return QuickAnswer(f"Yes, SR University offers the **Ph.D.**; the 2027-28 fee circular lists **{fees.inr(d['charges']['phd_fee']['amount'])} "
                            "a year**. Admission dates and the entrance process aren't on the fee circular; the Admissions "
-                           f"Office confirms them ({_phone()}).", ["Research at SRU", "Talk to a counsellor"])
+                           f"Office confirms them ({_phone()}).", ["Research at SRU", "Talk to a counsellor"],
+                           entity_rule=True)
     p = d["programs"]["mtech"]
     specs = re.search(r"\(([^)]+)\)", p["name"])
     return QuickAnswer(f"Yes. **M.Tech** (2 years) is offered in {specs.group(1) if specs else 'several specialisations'}. "
                        f"2027-28 tuition: {fees.inr(p['tuition_per_year'])} a year. Eligibility: {p.get('eligibility_note')}.",
-                       ["M.Tech fees", "Eligibility", "Talk to a counsellor"])
+                       ["M.Tech fees", "Eligibility", "Talk to a counsellor"], entity_rule=True)
 
 
 def _after_stream(message: str) -> QuickAnswer:
@@ -436,7 +440,7 @@ def _leadership(message: str) -> QuickAnswer | None:
     others = [p for p in people if not (lead and p.split(":**", 1)[-1].strip() in lead)]
     text = lead + ("The rest of the leadership team:" if lead else "Here's who leads SRU:") + "\n\n• " + \
         "\n• ".join(others)
-    return QuickAnswer(text, ["Why choose SRU?", "Rankings", "Programmes offered"])
+    return QuickAnswer(text, ["Why choose SRU?", "Rankings", "Programmes offered"], entity_rule=True)
 
 
 def _history(message: str) -> QuickAnswer | None:
@@ -916,9 +920,62 @@ def _scholarship_for_score(message: str) -> QuickAnswer | None:
     return QuickAnswer(text, ["Calculate my fee", "Special concessions"])
 
 
+# v4.19 (P0-5): a quick answer is used only when it covers what the question asks. "What fellowship do Ph.D. scholars
+# get?" matched the Ph.D. rule and got the Ph.D. FEE; "What is the VC's salary?" got the VC's name. Every content word
+# of the question (5+ letters, not a question or filler word) must appear in the answer, else the model answers with
+# the knowledge base. This is one general check, not a list of exceptions per topic.
+_FILLER = frozenset("""
+about above after again against along also among another answer anyone anything around asked asking available
+because before being below between campus could course courses details does doing during every explain first
+follow found from give given going hello help here information infos interested into know known later least
+let's like likely looking maybe might more most much need needs please provide question really right should since
+someone something sorry still students student suggest tell thank thanks their there these thing things think
+those through today under university until using very want wants what when where whether which while whose would
+yours offer offers offered college colleges admission admissions program programs programme programmes study
+apply join joining there's what's where's who's sir madam okay
+""".split())
+_EQUIV = {  # words a question uses and the words the answers use for the same thing
+    "timing": ("hour", "time", "open", "am ", "pm"), "timings": ("hour", "time", "open", "am ", "pm"),
+    "hours": ("time", "am ", "pm"), "open": ("hour", "time", "am ", "pm"), "close": ("hour", "time", "pm"),
+    "price": ("fee", "₹"), "cost": ("fee", "₹"), "costs": ("fee", "₹"), "charges": ("fee", "₹"),
+    "much": ("₹",), "fees": ("fee", "₹"), "tuition": ("fee", "₹"), "money": ("₹", "fee"),
+    "valid": ("recogni", "ugc", "accept"), "recognised": ("recogni", "ugc"), "recognized": ("recogni", "ugc"),
+    "abroad": ("abroad", "outside india", "foreign", "countr"), "naac": ("naac",),
+    "founded": ("started", "1976"), "founder": ("started", "1976"), "owner": ("started", "group"),
+    "leads": ("lead", "chancellor"), "heads": ("lead", "chancellor"), "leader": ("lead", "chancellor"),
+    "leaders": ("lead", "chancellor"), "leadership": ("lead", "chancellor"), "principal": ("vice-chancellor",),
+    "doctorate": ("ph.d",), "research": ("ph.d", "research"), "masters": ("m.tech",), "master": ("m.tech",),
+}
+
+
+def _stem5(word: str) -> str:
+    return word[:5]
+
+
+def _covers_question(message: str, text: str) -> bool:
+    words = re.findall(r"[a-z][a-z'-]+", (message or "").lower())
+    have = (text or "").lower()
+    for w in words:
+        w = w.strip("'-")
+        if len(w) < 5 or w in _FILLER:
+            continue
+        if _stem5(w) in have or any(e in have for e in _EQUIV.get(w, ())):
+            continue
+        return False
+    return True
+
+
 def answer(message: str, profile: dict | None = None) -> QuickAnswer | None:
     """profile: the student's saved details. When marks or a programme are on file, a "what scholarship for this
-    score?" question is left to the full calculation (which uses everything known), not answered for one score."""
+    score?" question is left to the full calculation (which uses everything known), not answered for one score.
+    v4.19: an answer that does not cover the question's own words is not used (the model answers instead)."""
+    got = _answer(message, profile)
+    if got is not None and got.entity_rule and not _covers_question(message, got.text):
+        return None
+    return got
+
+
+def _answer(message: str, profile: dict | None = None) -> QuickAnswer | None:
     na = _not_offered(message) if re.search(r"\b(?:do\s+you|is\s+there|does\s+sru|offer|available|have|course|"
                                              r"programme|program|admission)\b", message or "", re.I) else None
     if na:

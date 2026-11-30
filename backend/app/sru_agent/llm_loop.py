@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
 import weakref
 from collections.abc import AsyncIterator
@@ -154,6 +155,10 @@ def _remaining_budget(link: dict) -> float:
         return config.AGENT_CALL_TIMEOUT
     remaining = deadline - time.monotonic()
     if remaining <= 0:
+        # v4.19 (P0-6): an exhausted time budget is a busy model, so the student gets the "busy" reply with buttons
+        # that work without the model, not a bare connection error.
+        link.setdefault("error_kind", "busy")
+        link.setdefault("errors", []).append("timeout")
         raise ModelUnavailable("agent request time budget exhausted")
     return min(config.AGENT_CALL_TIMEOUT, remaining)
 
@@ -166,6 +171,7 @@ def _is_daily_limit(exc: Exception) -> bool:
 async def _handle_call_error(exc, link: dict, attempt: int, model: str, ring=None) -> float | None:
     ring = ring or _ring
     kind = link["error_kind"] = _error_kind(exc)
+    link.setdefault("errors", []).append(kind)  # telemetry: failed model calls in this turn
     err_str = str(exc).lower()
     if "name resolution" in err_str or "clientconnectordnserror" in type(exc).__name__.lower():
         raise exc
@@ -179,7 +185,8 @@ async def _handle_call_error(exc, link: dict, attempt: int, model: str, ring=Non
         return None
     if kind in ("fatal", "model", "config") or attempt >= len(config.AGENT_RETRY_DELAYS):
         raise exc
-    wait = config.AGENT_RETRY_DELAYS[attempt]
+    # v4.19 (P0-6): +-25% jitter, so students who hit a limit together do not all retry at the same instant.
+    wait = config.AGENT_RETRY_DELAYS[attempt] * random.uniform(0.75, 1.25)
     if kind == "rate" and not link["fixed"]:
         daily = _is_daily_limit(exc)
         new_key = ring.rate_limited(link["key"], config.AGENT_DAILY_LIMIT_COOLDOWN if daily else None)
@@ -428,6 +435,7 @@ async def _generate(contents, cfg, link: dict, ring=None):
                 continue
             attempt += 1
             if link.get("deadline") is not None and time.monotonic() + wait >= link["deadline"]:
+                link.setdefault("error_kind", "busy")
                 raise ModelUnavailable("agent request time budget exhausted") from exc
             await asyncio.sleep(wait)
 
@@ -510,5 +518,6 @@ async def _generate_stream(contents, cfg, link: dict, ring=None):
                 continue
             attempt += 1
             if link.get("deadline") is not None and time.monotonic() + wait >= link["deadline"]:
+                link.setdefault("error_kind", "busy")
                 raise ModelUnavailable("agent request time budget exhausted") from exc
             await asyncio.sleep(wait)

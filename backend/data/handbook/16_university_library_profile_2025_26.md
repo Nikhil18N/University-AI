@@ -57,8 +57,10 @@ described below; for login help, ask at the library circulation counter.
 * **National Digital Library of India (NDLI)** — free full-text access to over 14.5 crore digital resources (as of
   March 2026); the University is registered institutionally and most staff and students are registered.
   Website: https://ndl.iitkgp.ac.in
-* **Plagiarism detection software** — Drill Bit Extreme, provided through INFLIBNET (ShodhShuddhi programme, UGC),
-  used to check Ph.D. theses and research articles for similarity. Access through the library and the Dean, R&D.
+* **Plagiarism detection software available through the library** — Drill Bit Extreme, provided through INFLIBNET
+  (ShodhShuddhi programme, UGC), for similarity checks of research documents. Access through the library and the
+  Dean, R&D. This is what the library provides; it does not settle which tool is mandatory for Ph.D. thesis
+  verification (the Ph.D. regulations name Turnitin / iThenticate). Check with the Dean, R&D.
 * **Shodhganga / Shodhgangotri (INFLIBNET)** — SR University has an MOU with INFLIBNET to upload awarded Ph.D. theses
   to Shodhganga.
 * **Institutional Repository (IR)** — awarded Ph.D. theses are also kept in the University's own repository, built

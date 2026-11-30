@@ -103,6 +103,11 @@ async def test_scenario_3_callback_with_consent():
             _text("I have requested a callback from our admissions team (Ref: #SRU-LEAD). A counselor will call you shortly.")
         ])
         events = await _run(client, "my name is Ananya Rao, phone 9849012345, yes please contact me", session)
+        # v4.19 (P0-3): the details turn asks "shall I send this to the number ending 2345?"; the yes sends it
+        assert saved_leads == [] and "2345" in events[-1]["answer"]
+        events = await _run(ScriptedClient([
+            _call("request_counsellor_callback", name="Ananya Rao", phone="9849012345", consent=True),
+            _text("Done.")]), "yes", session)
 
         assert len(saved_leads) == 1
         assert saved_leads[0]["name"] == "Ananya Rao"

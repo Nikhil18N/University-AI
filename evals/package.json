@@ -1,0 +1,12 @@
+{
+  "name": "sru-buddy-evals",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Development-only evaluation tooling for SRU Buddy. Not part of the production build.",
+  "scripts": {
+    "promptfoo": "promptfoo"
+  },
+  "devDependencies": {
+    "promptfoo": "0.125.1"
+  }
+}

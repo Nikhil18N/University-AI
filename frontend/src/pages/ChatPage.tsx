@@ -28,7 +28,7 @@ import {
   type ChatResponse,
 } from "../services/api";
 import { playChime, triggerConfetti, isEligibleResponse, claimEligibilityCelebration } from "../utils/effects";
-import { APP_VERSION } from "../version";
+import { APP_VERSION, APP_VERSION_BASE, APP_VERSION_LABEL, IS_BETA } from "../version";
 import "./ChatPage.css";
 
 const ScholarshipCalculatorModal = lazy(() => import("../components/ScholarshipCalculatorModal"));
@@ -1192,7 +1192,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               <div className="sru-widget-title-col">
                 <div className="sru-widget-title-row">
                   <span className="sru-widget-title">SRU Buddy</span>
-                  <span className="sru-version-pill" title={`SR University AI Companion v${APP_VERSION}`}>v{APP_VERSION}</span>
+                  <span className="sru-version-pill" title={`SR University AI Companion v${APP_VERSION}`} aria-label={APP_VERSION_LABEL}><span className="sru-version-pill-number">v{APP_VERSION_BASE}</span>{IS_BETA && <span className="sru-version-pill-tag">Beta</span>}</span>
                 </div>
                 <span className="sru-widget-status">
                   <span className={`sru-widget-status-dot ${currentStatus.type}`} />
@@ -1438,7 +1438,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               May contain inaccuracies. Verify with official university sources.
             </div>
             <div className="sru-widget-watermark">
-              <span className="sru-watermark-version">v{APP_VERSION}</span>
+              <span className="sru-watermark-version">{APP_VERSION_LABEL}</span>
               <span className="sru-watermark-dot">•</span>
               <span className="sru-watermark-text">powered by</span>
               <span className="sru-watermark-badge" title="SR University Student Ambassadors">
@@ -1505,7 +1505,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       <div className="sru-top-ribbon">
         <div className="sru-ribbon-left">
           <span className="sru-ribbon-tag">Admissions 2027-28</span>
-          <span className="sru-ribbon-version-pill" title={`Release v${APP_VERSION}`}>v{APP_VERSION}</span>
+          <span className="sru-ribbon-version-pill" title={`Release v${APP_VERSION}`}>{APP_VERSION_LABEL}</span>
           <span className="sru-ribbon-text">
             Applications Open for Academic Session 2027-28
           </span>
@@ -1699,7 +1699,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               <div className="sru-widget-title-col">
                 <div className="sru-widget-title-row">
                   <span className="sru-widget-title">SRU Buddy</span>
-                  <span className="sru-version-pill" title={`SR University AI Companion v${APP_VERSION}`}>v{APP_VERSION}</span>
+                  <span className="sru-version-pill" title={`SR University AI Companion v${APP_VERSION}`} aria-label={APP_VERSION_LABEL}><span className="sru-version-pill-number">v{APP_VERSION_BASE}</span>{IS_BETA && <span className="sru-version-pill-tag">Beta</span>}</span>
                 </div>
                 <span className="sru-widget-status">
                   <span className={`sru-widget-status-dot ${currentStatus.type}`} />
@@ -1964,7 +1964,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               May contain inaccuracies. Verify with official university sources.
             </div>
             <div className="sru-widget-watermark">
-                  <span className="sru-watermark-version">v{APP_VERSION}</span>
+                  <span className="sru-watermark-version">{APP_VERSION_LABEL}</span>
                   <span className="sru-watermark-dot">•</span>
                   <span className="sru-watermark-text">powered by</span>
                   <span className="sru-watermark-badge" title="SR University Student Ambassadors">

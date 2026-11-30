@@ -125,6 +125,11 @@ async def lifespan(fastapi_app: FastAPI):
             "documents) is %s. Set ADMIN_API_KEY to a long random value in the server environment.",
             "locked until you do" if security.is_production() else "usable on this development machine only",
         )
+    keys = settings.get_gemini_api_keys()
+    if len(keys) > 1:
+        # v4.19 (P0-6): Gemini rate limits apply per Google Cloud project, not per key.
+        logger.info("Gemini key pool: %d keys. Limits are per Google Cloud project: keys from one project share "
+                    "one quota, so only keys from different projects add capacity.", len(keys))
     for warning in security.startup_warnings():
         logger.warning("SECURITY CONFIGURATION: %s", warning)
 
@@ -229,7 +234,7 @@ async def lifespan(fastapi_app: FastAPI):
 app = FastAPI(
     title="University AI Companion",
     description="Conversational AI with RAG and Function-Calling Agent for university knowledge",
-    version="4.18.1",
+    version="4.19.0-beta.1",
     lifespan=lifespan,
     docs_url="/docs" if security.docs_enabled() else None,
     redoc_url="/redoc" if security.docs_enabled() else None,

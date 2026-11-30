@@ -39,3 +39,6 @@ backend/chroma_data/*/
 !backend/chroma_data/handbook.sha256
 .DS_Store
 internship_deliverables/
+
+# Claude Code: personal settings stay local
+.claude/settings.local.json

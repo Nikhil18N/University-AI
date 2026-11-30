@@ -106,9 +106,12 @@ async def test_callback_needs_consent_then_saves():
                                    consent=True, preferred_time="evening"),
                              _text("Done. A counsellor will call you.")])
         events = await _run(client, "yes", "s-lead")
-        assert events[-1]["tools_used"][0] == {"name": "request_counsellor_callback", "status": "saved", "is_action": True}
-        assert saved[0]["phone"] == "9876543210" and saved[0]["source"] == "chat_inquiry"
-        assert saved[0]["metadata"]["request_type"] == "callback" and saved[0]["metadata"]["consent"] is True
+        # v4.19 (P0-2): the student never typed a name or number in this chat; the ones the model passed are its own
+        # invention, so nothing is saved and the student is asked for them. (Saving with details the student typed
+        # is covered in test_v419_tool_arg_grounding.py and, with the confirmation step, test_v419_action_consent.py.)
+        done = [e for e in events if e["type"] == "tool" and e["status"] == "done"]
+        assert done and done[0]["result_status"] == "invalid"
+        assert saved == []
     finally:
         tools.set_lead_saver(None)
 
