@@ -122,6 +122,7 @@ def test_callback_with_the_typed_name_and_number_is_saved(monkeypatch):
 
     monkeypatch.setattr(tools, "_lead_saver", saver)
     ctx = _ctx("yes please call me. Kiran Kumar, 9123456789")
+    ctx["lead_confirmed"] = True  # P0-3: the student confirmed this request (see test_v419_action_consent.py)
     result = run(tools.run_tool("request_counsellor_callback",
                                 {"name": "Kiran Kumar", "phone": "9123456789", "consent": True}, ctx))
     assert result["status"] == "saved" and saved and saved[0]["phone"] == "9123456789"

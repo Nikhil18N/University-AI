@@ -254,6 +254,7 @@ def lead_store():
 async def test_new_number_in_chat_updates_profile_and_saved_request(lead_store):
     sid = "r2-number"
     await _run("please call me, I am Dinesh Kumar 7075545685", sid)
+    await _run("Yes, send it", sid)  # v4.19 (P0-3): the request is sent after the student confirms it
     assert (await memory.get_profile(sid))["phone"] == "7075545685"
 
     client = Recorder()

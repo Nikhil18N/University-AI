@@ -158,6 +158,20 @@ async def _save_lead(args: dict, ctx: dict, request_type: str, extra: dict) -> d
     if profile.get("last_lead_key") == lead_key and profile.get("last_lead_id"):
         return {"status": "saved", "already_saved": True, "reference": str(profile["last_lead_id"])[:8],
                 "name": name, "phone_last4": phone[-4:], **extra}
+    # v4.19 (P0-3): nothing is sent until the student confirms THIS request (name, number, type) in their own
+    # words or by tapping the confirm button. The model's consent=true alone is not enough (LV07).
+    if lead_confirmed(ctx, request_type, phone):
+        # what the student said when the request was made (time, date, visitors) is kept through the "yes" turn
+        for k, v in (((ctx.get("conv_state") or {}).get("confirm_lead") or {}).get("args") or {}).items():
+            if extra.get(k) in (None, "", "any time") or (k == "visitors" and extra.get(k) in (1, "1")):
+                extra[k] = v  # visitors: 1 is only the default when the yes message names no number
+    if not lead_confirmed(ctx, request_type, phone):
+        await ask_lead_confirmation(ctx, request_type, name, phone, extra)
+        what = "a campus visit" if request_type == "campus_visit" else "a callback"
+        return {"status": "needs_confirmation", "name": name, "phone_last4": phone[-4:], "request_type": request_type,
+                "ask_student": (f"Nothing is sent yet. Ask exactly one short question: shall the admissions team call "
+                                f"{name} on the number ending {phone[-4:]} about {what}? Tell them to reply Yes to "
+                                f"send it, or to change the details. Do NOT say it was sent or booked.")}
     lead = {
         "name": name, "phone": phone,
         "program_interest": args.get("program_interest") or profile.get("program_interest"),
@@ -181,6 +195,10 @@ async def _save_lead(args: dict, ctx: dict, request_type: str, extra: dict) -> d
                 "fallback": f"Ask the student to call {config.ADMISSIONS_PHONE}.", "_error": str(exc)}
     lead_id = str((saved or {}).get("id", ""))
     label = "campus visit" if request_type == "campus_visit" else "callback"
+    try:
+        await memory.update_conversation_state(ctx["session_id"], ctx.get("conversation_id"), confirm_lead=None)
+    except Exception:
+        pass
     ctx["profile"] = await memory.update_profile(
         ctx["session_id"], name=name, phone=phone, phone_saved=True, last_lead_id=lead_id,
         last_lead_type=request_type, last_lead_key=lead_key,
@@ -251,6 +269,42 @@ async def tool_cancel_contact_request(args, ctx):
     ctx["profile"] = await memory.remove_profile_keys(ctx["session_id"], *_LEAD_PROFILE_KEYS)
     return {"status": "cancelled", "reference": reference, "request_type": request_type}
 
+
+
+# ---------------------------------------------------------------- consent (v4.19, P0-3) ----
+_CONFIRM_YES = re.compile(r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please(?:\s+do)?|go\s+ahead|do\s+it|send(?:\s+it)?|"
+                          r"confirm(?:ed)?|correct|right|haa?n?|ha|ji|avunu|sare|theek|thik)\b", re.IGNORECASE)
+
+
+def lead_confirmed(ctx: dict, request_type: str, phone: str) -> bool:
+    """True when this lead may be sent now: the request came from a form the student submitted (no chat turn), or
+    the student's message (typed, or the "Yes, send it" chip) says yes to the confirmation asked in the previous
+    turn for this same request (type and number)."""
+    if ctx.get("lead_confirmed") or "message" not in ctx:
+        return True  # internal callers (form submission, tests of the saver) confirm explicitly or have no chat turn
+    # Typed or tapped, it is the same rule: an action button ("Talk to a counsellor", "Book a visit") starts the
+    # request; only the yes to the confirmation that names the number sends it.
+    pending = (ctx.get("conv_state") or {}).get("confirm_lead") or {}
+    turns_since = len(ctx.get("history") or []) - int(pending.get("at", -99))
+    return (pending.get("type") == request_type and pending.get("phone_last4") == (phone or "")[-4:]
+            and 0 <= turns_since <= 2 and bool(_CONFIRM_YES.match(ctx.get("message") or "")))
+
+
+async def ask_lead_confirmation(ctx: dict, request_type: str, name: str, phone: str, extra: dict | None = None) -> None:
+    """Remember which request is waiting for the student's yes, so the next 'yes' sends exactly that one."""
+    keep = {k: v for k, v in (extra or {}).items()
+            if k in ("preferred_time", "preferred_date", "visitors") and v not in (None, "", "any time")
+            and not (k == "visitors" and v in (1, "1"))}
+    state = {"confirm_lead": {"type": request_type, "phone_last4": (phone or "")[-4:],
+                              "at": len(ctx.get("history") or []), "args": keep},
+             "pending_action": "campus_visit" if request_type == "campus_visit" else "callback",
+             "pending_phone": phone, "pending_name": name, "pending_turns": 0}
+    if isinstance(ctx.get("conv_state"), dict):
+        ctx["conv_state"].update(state)
+    try:
+        await memory.update_conversation_state(ctx["session_id"], ctx.get("conversation_id"), **state)
+    except Exception:
+        log.warning("could not save the pending confirmation for session %s", (ctx.get("session_id") or "")[:8])
 
 # ---------------------------------------------------------------- tools ----
 _SCORE_KEYS = ("percent", "eapcet_rank", "jee_percentile", "ib_score")

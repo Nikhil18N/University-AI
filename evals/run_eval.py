@@ -119,7 +119,7 @@ def score(item: dict, run: dict) -> dict:
     checks["must_not"] = not hits
     called = [c["name"] for c in run.get("tool_calls") or []]
     executed = [c["name"] for c in run.get("tool_calls") or []
-                if (c.get("result_status") or "") not in ("needs_consent", "missing_details", "error", "invalid", "")]
+                if (c.get("result_status") or "") not in ("needs_consent", "needs_confirmation", "missing_details", "error", "invalid", "")]
     if item.get("expect_tool"):
         checks["tool_selected"] = item["expect_tool"] in called
     if item.get("forbid_tool"):
