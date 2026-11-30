@@ -76,11 +76,19 @@ async def sync_intake_updates(
     """Persist fee_intake state and sync collected academic/programme fields into student profile."""
     await set_state(fee_intake=state_dict)
     prof_updates = {}
+    # A PG programme's guided check collects the qualifying-DEGREE percentage. It is saved as degree_percent only,
+    # never as the 12th-class "percent", which a later UG fee would reuse (Rose, 30 Nov 2026).
+    prog_key = fees.find_program(str(state_dict.get("program") or "")) if state_dict.get("program") else None
+    is_pg = bool(prog_key) and fees.is_pg_program(prog_key)
+    if is_pg and state_dict.get("degree_percent") is None and state_dict.get("percent") is not None:
+        state_dict = {**state_dict, "degree_percent": state_dict.get("percent")}
     for k in (
         "program", "board", "board_label", "board_key", "academic_stage", "stage_label",
-        "raw_marks", "max_marks", "percent", "admission_route", "route_label",
+        "raw_marks", "max_marks", "percent", "degree_percent", "admission_route", "route_label",
         "eapcet_rank", "jee_percentile", "stream", "ib_score",
     ):
+        if is_pg and k in ("percent", "raw_marks", "max_marks", "board", "board_label", "board_key"):
+            continue
         val = state_dict.get(k)
         if val is not None:
             if k == "program":

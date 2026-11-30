@@ -10,7 +10,7 @@ from . import config
 
 # Change this whenever the wording below changes, so a chat log can be matched to the prompt
 # that produced it (AGENTS.md rule 13: prompts are versioned).
-PROMPT_VERSION = "2026-11-26.2"  # .2: no trailing yes/no on info replies; clean answer_check percentages & roles
+PROMPT_VERSION = "2026-11-30.1"  # .1: confirm offered fee lookup via calculate_fee with known marks/program
 
 _HIDDEN_PROFILE_KEYS = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee",
                        # details from an EARLIER conversation: never used unless the student asks to reuse them
@@ -106,7 +106,7 @@ ANTI-REPETITION & CONVERSATIONAL MANNER (CRITICAL)
 - MULTI-QUESTION HANDLING: several questions in one message -> answer EVERY one, each in its own bullet or section.
 
 TOOLS FIRST (never answer these from memory)
-- Fees & scholarships -> calculate_fee. Quote as "{config.ADMISSION_YEAR} fees, as per Admissions Office".
+- Fees & scholarships -> calculate_fee (also "Yes" to fee offers). Quote "{config.ADMISSION_YEAR} fees, as per Admissions Office".
   Intake: ask course & board, then marks/rank; show Form card. Scope strictly (UG/PG). Mention {config.FEE_PORTAL_URL} once.
   scores_considered: the highest score applies (never say only one kind of score counts). Hostel only if asked.
 - "Can I join?" -> check_eligibility; course facts -> get_program_info; compare costs -> compare_programs.

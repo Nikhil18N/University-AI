@@ -346,7 +346,7 @@ def _note_dropped(ctx: dict, tool: str, key: str, value) -> None:
              (ctx.get("session_id") or "")[:8])
 
 
-def _student_scores(args: dict, ctx: dict, tool: str = "calculate_fee") -> dict:
+def _student_scores(args: dict, ctx: dict, tool: str = "calculate_fee", *, program_key: str | None = None) -> dict:
     """The scores for a fee calculation, each one the student actually gave (v4.17.0).
 
     A score the model passes is used only when it is on the student's saved details or appears as a number in
@@ -355,9 +355,11 @@ def _student_scores(args: dict, ctx: dict, tool: str = "calculate_fee") -> dict:
     or the saved details. Dropped scores are listed in ctx["ignored_values"] for the tool result."""
     p = ctx.get("profile") or {}
     numbers = _said_numbers(_student_words(ctx))
+    is_pg = fees.is_pg_program(program_key)
     out = {}
     for key in _SCORE_KEYS:
-        given, saved = args.get(key), p.get(key)
+        given = args.get(key)
+        saved = fees.pg_degree_percent(p) if (key == "percent" and is_pg) else p.get(key)
         try:
             ok = given is not None and (
                 (saved not in (None, "") and abs(float(given) - float(saved)) < 0.01)
@@ -385,12 +387,16 @@ def _attach_ignored(result: dict, ctx: dict) -> dict:
 
 async def tool_calculate_fee(args, ctx):
     p = ctx.get("profile") or {}
+    st = ctx.get("conv_state") or {}
+    prog_arg = args.get("program") or st.get("active_program") or p.get("program_interest") or ""
+    prog_key = fees.find_program(str(prog_arg))
     # "standard fee of CSE": the fee before any scholarship, even when the student's marks are on file
-    scores = dict.fromkeys(_SCORE_KEYS) if args.get("standard_fee") else _student_scores(args, ctx)
+    scores = dict.fromkeys(_SCORE_KEYS) if args.get("standard_fee") else _student_scores(args, ctx, program_key=prog_key)
+    is_pg = fees.is_pg_program(prog_key)
     result = fees.calculate_fee(
-        program=args.get("program") or p.get("program_interest") or "",
+        program=prog_arg,
         percent=scores["percent"],
-        board=args.get("board") or p.get("board") or "state_board",
+        board=args.get("board") or ("state_board" if is_pg else (p.get("board") or "state_board")),
         eapcet_rank=scores["eapcet_rank"],
         jee_percentile=scores["jee_percentile"],
         hostel=args.get("hostel") or "none",
@@ -399,14 +405,25 @@ async def tool_calculate_fee(args, ctx):
         transport=bool(args.get("transport", False)),
     )
     if result.get("status") == "ok":
+        res_prog = result.get("program_key") or prog_key
+        res_is_pg = fees.is_pg_program(res_prog)
         summary = _fee_summary(result)
         ctx["last_fee"] = summary
         # Remember what the student told us, so "and with hostel?" works without asking again.
-        told = {} if args.get("standard_fee") else {k: scores[k] for k in _SCORE_KEYS if scores[k] is not None}
-        if args.get("board"):
+        if args.get("standard_fee"):
+            told = {}
+        else:
+            told = {
+                k: scores[k]
+                for k in _SCORE_KEYS
+                if scores[k] is not None and not (k == "percent" and res_is_pg)
+            }
+            if res_is_pg and scores.get("percent") is not None:
+                told["degree_percent"] = float(scores["percent"])
+        if args.get("board") and not res_is_pg:
             told["board"] = args["board"]
-        if args.get("program"):
-            told["program_interest"] = result.get("program_key") or args["program"]
+        if res_prog or args.get("program"):
+            told["program_interest"] = res_prog or args["program"]
         try:
             ctx["profile"] = await memory.update_profile(ctx["session_id"], last_fee=summary, **told)
         except Exception:
@@ -414,10 +431,17 @@ async def tool_calculate_fee(args, ctx):
         # This conversation's latest fee choices, so "prepare my full fee chart" uses the same programme,
         # hostel room and transport the student just asked about.
         try:
-            await memory.update_conversation_state(
-                ctx["session_id"], ctx.get("conversation_id"),
-                last_fee_args={"program": result.get("program_key"), "hostel": args.get("hostel") or "none",
-                               "transport": bool(args.get("transport", False))})
+            state_updates = {
+                "active_program": res_prog,
+                "last_fee_args": {"program": res_prog, "hostel": args.get("hostel") or "none",
+                                  "transport": bool(args.get("transport", False))},
+            }
+            ev_state = st.get("fee_eval") or {}
+            if ev_state.get("final_shown") and ev_state.get("program") and ev_state.get("program") != res_prog:
+                state_updates["fee_eval"] = None
+            if ctx.get("conv_state") is not None:
+                ctx["conv_state"].update(state_updates)
+            await memory.update_conversation_state(ctx["session_id"], ctx.get("conversation_id"), **state_updates)
         except Exception:
             pass
     return result
@@ -442,11 +466,45 @@ def _fee_summary(fee: dict) -> dict:
 
 async def tool_check_eligibility(args, ctx):
     p = ctx.get("profile") or {}
+    st = ctx.get("conv_state") or {}
+    prog_arg = args.get("program") or st.get("active_program") or p.get("program_interest") or ""
+    prog_key = fees.find_program(str(prog_arg))
     # marks the student gave (saved, or typed in their messages); never a made-up or assumed value (v4.17.0)
-    percent = _student_scores({"percent": args.get("percent") if args.get("percent") not in (None, "") else None},
-                              ctx, "check_eligibility")["percent"]
-    return fees.check_eligibility(args.get("program") or p.get("program_interest") or "", percent,
-                                  stream=p.get("stream"))
+    percent = _student_scores(
+        {"percent": args.get("percent") if args.get("percent") not in (None, "") else None},
+        ctx,
+        "check_eligibility",
+        program_key=prog_key,
+    )["percent"]
+    res = fees.check_eligibility(prog_arg, percent, stream=p.get("stream"))
+    if res.get("status") == "ok":
+        res_prog = fees.find_program(str(res.get("program") or "")) or prog_key
+        upd = {}
+        if res_prog:
+            upd["program_interest"] = res_prog
+        if percent is not None:
+            if fees.is_pg_program(res_prog):
+                upd["degree_percent"] = float(percent)
+            else:
+                upd["percent"] = float(percent)
+        if upd:
+            try:
+                ctx["profile"] = await memory.update_profile(ctx["session_id"], **upd)
+            except Exception:
+                pass
+        if res_prog:
+            try:
+                state_updates = {"active_program": res_prog}
+                ev_state = st.get("fee_eval") or {}
+                if ev_state.get("final_shown") and ev_state.get("program") and ev_state.get("program") != res_prog:
+                    state_updates["fee_eval"] = None
+                    state_updates["last_fee_args"] = None
+                if ctx.get("conv_state") is not None:
+                    ctx["conv_state"].update(state_updates)
+                await memory.update_conversation_state(ctx["session_id"], ctx.get("conversation_id"), **state_updates)
+            except Exception:
+                pass
+    return res
 
 
 async def tool_start_guided_check(args, ctx):
@@ -534,7 +592,7 @@ async def tool_search_university_info(args, ctx):
 
 
 async def tool_remember_student_details(args, ctx):
-    allowed = ("name", "program_interest", "percent", "board", "eapcet_rank", "jee_percentile",
+    allowed = ("name", "program_interest", "percent", "degree_percent", "board", "eapcet_rank", "jee_percentile",
                "ib_score", "city", "is_parent", "language")
     # v4.19 (P0-2): in a chat turn, save only what the student actually said. A score, name or phone the model
     # inferred or made up is dropped (and the model is told), so it can never become a "saved" value that later
@@ -543,10 +601,20 @@ async def tool_remember_student_details(args, ctx):
     said = _student_words(ctx)
     said_lower, said_digits = said.lower(), re.sub(r"\D", "", said)
     args = dict(args or {})
+    target_prog = fees.find_program(
+        str(args.get("program_interest") or (ctx.get("profile") or {}).get("program_interest") or "")
+    )
     if in_chat:
-        grounded = _student_scores({k: args.get(k) for k in _SCORE_KEYS}, ctx, "remember_student_details")
+        grounded = _student_scores(
+            {k: args.get(k) for k in _SCORE_KEYS}, ctx, "remember_student_details", program_key=target_prog
+        )
         for key in _SCORE_KEYS:
             args[key] = grounded[key] if args.get(key) not in (None, "") and grounded[key] == args.get(key) else None
+        if args.get("degree_percent") not in (None, ""):
+            deg_ok = _student_scores(
+                {"percent": args.get("degree_percent")}, ctx, "remember_student_details", program_key=target_prog
+            )["percent"]
+            args["degree_percent"] = deg_ok if deg_ok == args.get("degree_percent") else None
     name = (args.get("name") or "").strip()
     if in_chat and name and not all(part.lower() in said_lower for part in name.split()[:2]):
         _note_dropped(ctx, "remember_student_details", "name", name)
@@ -559,7 +627,10 @@ async def tool_remember_student_details(args, ctx):
         phone = ""
     if phone:
         await memory.update_profile(ctx["session_id"], phone=phone)
-    profile = await memory.update_profile(ctx["session_id"], **{k: args.get(k) for k in allowed})
+    updates = {k: args.get(k) for k in allowed}
+    if fees.is_pg_program(target_prog) and updates.get("degree_percent") is None and updates.get("percent") is not None:
+        updates["degree_percent"] = updates.pop("percent")
+    profile = await memory.update_profile(ctx["session_id"], **updates)
     ctx["profile"] = profile
     hidden = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee")
     shown = {k: v for k, v in profile.items() if k not in hidden}
@@ -1035,11 +1106,18 @@ _RE_REMEMBER = re.compile(
 )
 
 
+_AFFIRM_SHORT = re.compile(
+    r"^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|go\s+ahead|tell\s+me|show\s+me|do\s+it|haan|ha+)\W*$",
+    re.I,
+)
+
+
 def select_tools_for_message(
     message: str,
     conv_state: dict | None = None,
     profile: dict | None = None,
     *,
+    history: list | None = None,
     max_tools: int = 4,
 ) -> list[str]:
     """Return 0-4 relevant tool names for this turn instead of injecting all 16 schemas."""
@@ -1057,6 +1135,24 @@ def select_tools_for_message(
         add("request_counsellor_callback")
     elif pending == "campus_visit":
         add("request_campus_visit_callback")
+
+    if not pending and _AFFIRM_SHORT.match(text):
+        last_bot = ""
+        for item in reversed(history or []):
+            if item.get("role") in ("assistant", "model") and (item.get("text") or "").strip():
+                last_bot = item.get("text") or ""
+                break
+        if re.search(r"\b(?:tuition|annual\s+(?:tuition\s+)?fee|fee\s+structure|fees?|scholarship|cost)\b",
+                     last_bot, re.I):
+            add("calculate_fee")
+            add("get_program_info")
+        elif re.search(r"\b(?:eligib|qualif(?:y|ying)|minimum\s+marks)\b", last_bot, re.I):
+            add("check_eligibility")
+            add("get_program_info")
+        elif re.search(r"\b(?:concession|special\s+categor|waiver)\b", last_bot, re.I):
+            add("get_special_concessions")
+        elif re.search(r"\b(?:call\s*back|counsellor\s+to\s+(?:call|contact)|call\s+you)\b", last_bot, re.I):
+            add("request_counsellor_callback")
 
     if _RE_CANCEL.search(text):
         add("cancel_contact_request")
