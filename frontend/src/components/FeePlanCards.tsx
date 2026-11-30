@@ -37,24 +37,61 @@ export function ConcessionsCard({ card, onSelect }: { card: any; onSelect?: Sele
   return <ConcessionsTableCard card={card} onSelect={onSelect} />;
 }
 
+function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString("en-IN")}`;
+}
+
+function buildConcessionSelectionMessage(picked: string[]): string {
+  if (picked.length === 1) return `Apply the "${picked[0]}" concession to my fee`;
+  return `Apply the ${picked.map((p) => `"${p}"`).join(" and ")} concessions to my fee`;
+}
+
 /**
  * Grouped picker (v4.12.0): five folded groups, one open at a time, so a student reads only the group that
- * may apply. "None of these apply" (during a fee evaluation) is one tap. The "Other circumstances" group holds
- * the personal categories: never asked about, chosen privately.
+ * may apply. "None of these apply" (during a fee evaluation) is one tap. Supports multi-select per policy rules:
+ * max 2 (combined cap ₹1,44,000) below 40% scholarship, or max 1 (uncapped) at 40% scholarship.
  */
 export function GroupedConcessionsCard({ card, onSelect }: { card: any; onSelect?: Select }) {
   const data = card.data || card;
   const groups: { key: string; title: string; hint: string; private?: boolean; items: { category: string; per_year: string }[] }[] =
     data.groups || [];
+  const scholarshipPct = Number(data.scholarship_percent || 0);
+  const scholarshipAmt = Number(data.scholarship_amount || 0);
+  const maxAllowed = Math.max(1, Number(data.max_concessions ?? (scholarshipPct >= 40 ? 1 : 2)));
+  const combinedCap: number | null =
+    data.combined_cap !== undefined ? data.combined_cap : scholarshipPct >= 40 ? null : 144000;
+
   const [open, setOpen] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
   const [done, setDone] = useState<"" | "picked" | "none">("");
   const locked = done !== "";
 
+  const amountByCategory = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const g of groups) {
+      for (const it of g.items) map.set(it.category, amountValue(it.per_year));
+    }
+    return map;
+  }, [groups]);
+
+  const selectedTotal = picked.reduce((sum, cat) => sum + (amountByCategory.get(cat) || 0), 0);
+  const overCap = combinedCap !== null && scholarshipAmt + selectedTotal > combinedCap;
+
+  const toggle = (category: string) => {
+    if (locked) return;
+    setPicked((prev) => {
+      if (prev.includes(category)) return prev.filter((c) => c !== category);
+      if (prev.length >= maxAllowed) {
+        return maxAllowed === 1 ? [category] : prev;
+      }
+      return [...prev, category];
+    });
+  };
+
   const apply = () => {
-    if (!picked || locked || !onSelect) return;
+    if (picked.length === 0 || locked || !onSelect) return;
     setDone("picked");
-    onSelect(`Apply the "${picked}" concession to my fee`);
+    onSelect(buildConcessionSelectionMessage(picked));
   };
   const none = () => {
     if (locked || !onSelect) return;
@@ -72,7 +109,10 @@ export function GroupedConcessionsCard({ card, onSelect }: { card: any; onSelect
       </div>
       <p className="fp-hint">
         Open a group to see its categories ({data.academic_year || "2027-28"}, per year). Each one is approved only
-        after your proof is verified.
+        after your proof is verified.{" "}
+        {maxAllowed === 1
+          ? "With a 40% merit scholarship, you may select 1 special concession (no ₹1,44,000 cap)."
+          : `You may select up to ${maxAllowed} special concessions (combined merit scholarship + concessions capped at ${formatInr(combinedCap ?? 144000)}/yr).`}
       </p>
       <div className="fp-groups">
         {groups.map((g) => {
@@ -90,7 +130,7 @@ export function GroupedConcessionsCard({ card, onSelect }: { card: any; onSelect
                 className="fp-group-head"
                 aria-expanded={isOpen}
                 onClick={() => setOpen(isOpen ? null : g.key)}
-                disabled={locked && !g.items.some((i) => i.category === picked)}
+                disabled={locked && !g.items.some((i) => picked.includes(i.category))}
               >
                 <span className="fp-group-title">
                   {g.title}
@@ -104,21 +144,22 @@ export function GroupedConcessionsCard({ card, onSelect }: { card: any; onSelect
                 </span>
               </button>
               {isOpen && (
-                <div className="fp-group-body" role="radiogroup" aria-label={g.title}>
+                <div className="fp-group-body" role="group" aria-label={g.title}>
                   {g.private && (
-                    <p className="fp-private-note">Private: pick one only if it applies. You won't be asked about it.</p>
+                    <p className="fp-private-note">Private: pick only if it applies. You won't be asked about it.</p>
                   )}
                   {g.items.map((it) => {
-                    const on = picked === it.category;
+                    const on = picked.includes(it.category);
+                    const limitReached = !on && maxAllowed > 1 && picked.length >= maxAllowed;
                     return (
                       <button
                         type="button"
                         key={it.category}
-                        role="radio"
+                        role="checkbox"
                         aria-checked={on}
                         className={`fp-option${on ? " is-on" : ""}`}
-                        onClick={() => !locked && setPicked(it.category)}
-                        disabled={locked && !on}
+                        onClick={() => toggle(it.category)}
+                        disabled={(locked && !on) || limitReached}
                       >
                         <span className="fp-pick">
                           <span className="fp-radio" aria-hidden="true">
@@ -136,6 +177,14 @@ export function GroupedConcessionsCard({ card, onSelect }: { card: any; onSelect
           );
         })}
       </div>
+      {picked.length > 0 && (
+        <p className="fp-hint" style={{ marginTop: "8px" }}>
+          Selected ({picked.length}/{maxAllowed}): {picked.join(", ")}
+          {overCap && combinedCap !== null
+            ? ` — combined merit + concessions will be capped at ${formatInr(combinedCap)}/yr.`
+            : ""}
+        </p>
+      )}
       {(data.all_categories || []).some((r: any) => r.selectable === false) && (
         <p className="fp-hint fp-hint-muted">
           Also on the circular, by recommendation only:{" "}
@@ -147,14 +196,14 @@ export function GroupedConcessionsCard({ card, onSelect }: { card: any; onSelect
         </p>
       )}
       <div className="agent-card-footer fp-footer">
-        {picked && (
+        {picked.length > 0 && (
           <button type="button" className="agent-card-map-btn fp-apply" onClick={apply} disabled={locked || !onSelect}>
             {done === "picked" ? (
               <>
                 <CheckIcon size={14} /> Selected
               </>
             ) : (
-              "Check my fee with this"
+              `Check my fee with ${picked.length === 1 ? "this" : `${picked.length} selected`}`
             )}
           </button>
         )}
@@ -187,13 +236,26 @@ export function ConcessionsTableCard({ card, onSelect }: { card: any; onSelect?:
   const byRecommendation: { category: string; per_year: string }[] = (data.all_categories || []).filter(
     (r: any) => r.selectable === false
   );
-  const [picked, setPicked] = useState<string | null>(null);
+  const scholarshipPct = Number(data.scholarship_percent || 0);
+  const maxAllowed = Math.max(1, Number(data.max_concessions ?? (scholarshipPct >= 40 ? 1 : 2)));
+  const [picked, setPicked] = useState<string[]>([]);
   const [applied, setApplied] = useState(false);
 
+  const toggle = (category: string) => {
+    if (applied) return;
+    setPicked((prev) => {
+      if (prev.includes(category)) return prev.filter((c) => c !== category);
+      if (prev.length >= maxAllowed) {
+        return maxAllowed === 1 ? [category] : prev;
+      }
+      return [...prev, category];
+    });
+  };
+
   const apply = () => {
-    if (!picked || applied || !onSelect) return;
+    if (picked.length === 0 || applied || !onSelect) return;
     setApplied(true);
-    onSelect(`Apply the "${picked}" concession to my fee`);
+    onSelect(buildConcessionSelectionMessage(picked));
   };
 
   return (
@@ -206,7 +268,11 @@ export function ConcessionsTableCard({ card, onSelect }: { card: any; onSelect?:
           {rows.length} categories · per year · {data.academic_year || "2027-28"}
         </h4>
       </div>
-      <p className="fp-hint">Pick the one that applies to you. It is approved only after your proof is verified.</p>
+      <p className="fp-hint">
+        {maxAllowed === 1
+          ? "With a 40% merit scholarship, you may select 1 special concession (no ₹1,44,000 cap)."
+          : `Select up to ${maxAllowed} that apply to you (combined merit + concessions capped at ₹1,44,000/yr).`}
+      </p>
       <div className="fp-table-wrap">
         <table className="fp-table fp-select-table">
           <thead>
@@ -215,22 +281,23 @@ export function ConcessionsTableCard({ card, onSelect }: { card: any; onSelect?:
               <th scope="col" className="fp-num">Per year</th>
             </tr>
           </thead>
-          <tbody role="radiogroup" aria-label="Special concession categories">
+          <tbody role="group" aria-label="Special concession categories">
             {rows.map((r) => {
-              const on = picked === r.category;
+              const on = picked.includes(r.category);
+              const limitReached = !on && maxAllowed > 1 && picked.length >= maxAllowed;
               return (
                 <tr
                   key={r.category}
-                  role="radio"
+                  role="checkbox"
                   aria-checked={on}
-                  tabIndex={applied ? -1 : 0}
-                  className={`fp-select-row${on ? " is-on" : ""}${applied ? " is-locked" : ""}`}
-                  onClick={() => !applied && setPicked(r.category)}
+                  tabIndex={applied || limitReached ? -1 : 0}
+                  className={`fp-select-row${on ? " is-on" : ""}${applied || limitReached ? " is-locked" : ""}`}
+                  onClick={() => !limitReached && toggle(r.category)}
                   onKeyDown={(e) => {
-                    if (applied) return;
+                    if (applied || limitReached) return;
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      setPicked(r.category);
+                      toggle(r.category);
                     }
                   }}
                 >
@@ -260,14 +327,14 @@ export function ConcessionsTableCard({ card, onSelect }: { card: any; onSelect?:
           type="button"
           className="agent-card-map-btn fp-apply"
           onClick={apply}
-          disabled={!picked || applied || !onSelect}
+          disabled={picked.length === 0 || applied || !onSelect}
         >
           {applied ? (
             <>
               <CheckIcon size={14} /> Selected
             </>
-          ) : picked ? (
-            "Check my fee with this"
+          ) : picked.length > 0 ? (
+            `Check my fee with ${picked.length === 1 ? "this" : `${picked.length} selected`}`
           ) : (
             "Select a category"
           )}

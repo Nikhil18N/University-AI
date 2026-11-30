@@ -448,8 +448,24 @@ def _ask(state: dict, awaiting: str, text: str, chips: list[str], cards: list | 
     return {"kind": "reply", "text": text, "chips": chips, "cards": cards or [], "state": state}
 
 
-def _concession_card(program: str | None) -> dict:
-    return fee_plan.concession_card(program, in_evaluation=True)
+def _concession_card(program: str | None, profile: dict | None = None, state: dict | None = None) -> dict:
+    pct_now, sch_amt = 0, 0
+    if program and profile and has_marks(profile, program=program) and (state or {}).get("scholarship") != "no":
+        merit_now = _merit(profile, program=program)
+        res_now = fees.calculate_fee(
+            program,
+            **{k: v for k, v in merit_now.items() if k != "board"},
+            board=merit_now.get("board") or "state_board",
+        )
+        if res_now.get("status") == "ok":
+            pct_now = int(res_now.get("scholarship_percent") or 0)
+            sch_amt = fee_plan._num(res_now.get("saving_first_year")) if pct_now else 0
+    return fee_plan.concession_card(
+        program,
+        in_evaluation=True,
+        scholarship_percent=pct_now,
+        scholarship_amount=sch_amt,
+    )
 
 
 def _concession_chips() -> list[str]:
@@ -493,7 +509,7 @@ def next_step(state: dict, profile: dict, lead: str = "", seed: str = "") -> dic
         else:
             ask = ("Pick the category that applies to you, and I'll check what it means for your fee. Only "
                    "choose one you can prove with a document.")
-        return _ask(state, "concession", lead + ask, _concession_chips(), [_concession_card(program)])
+        return _ask(state, "concession", lead + ask, _concession_chips(), [_concession_card(program, profile, state)])
     if not program:
         return _ask(state, "program", lead + "Which programme should I work out the fee for?", PROGRAM_CHIPS)
     conc = state.get("concession")
@@ -672,7 +688,10 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
     st = dict(state) if state else None
     active = bool(st and st.get("active"))
     aw0 = (st or {}).get("awaiting") if active else None
-    picked = fee_plan.find_concession(msg) or ctx.get("fuzzy_concession")
+    picked_list = fee_plan.find_concessions(msg)
+    picked = picked_list[-1] if picked_list else (fee_plan.find_concession(msg) or ctx.get("fuzzy_concession"))
+    if picked and not picked_list:
+        picked_list = [picked]
 
     # ---- entry points (work whether or not an evaluation is running) ---------------------------------------
     if _SPECIAL.search(msg) and not picked:
@@ -703,18 +722,27 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
         if named:
             _set_program(st, named, named_text)
         existing = _selected_concessions(st)
-        if any(c["label"] == picked["label"] for c in existing):
+        pct_now = 0
+        if st.get("program") and has_marks(profile, program=st["program"]) and st.get("scholarship") != "no":
+            merit_now = _merit(profile, program=st["program"])
+            res_now = fees.calculate_fee(st["program"], **{k: v for k, v in merit_now.items() if k != "board"},
+                                         board=merit_now.get("board") or "state_board")
+            pct_now = int(res_now.get("scholarship_percent") or 0)
+        rules = fees.load_data().get("special_concession_rules", {})
+        max_allowed = int(rules.get("max_concessions_at_40_percent", 1) if pct_now >= float(rules.get("cap_exempt_from_percent", 40))
+                          else rules.get("max_concessions", 2))
+
+        if len(picked_list) > 1:
+            new_list = picked_list[:max_allowed]
+            st.update(concession=new_list[-1], concessions=new_list, concession_decided=True, proof=None)
+            names = " and ".join(f"**{c['label']}** ({fees.inr(c['amount'])}/yr)" for c in new_list)
+            extra = (f" (With 40% merit scholarship, only {max_allowed} special concession applies.)"
+                     if len(picked_list) > max_allowed else "")
+            lead = (f"Noted: {names}{extra}. These aren't applied yet: the Admissions Office evaluates them once "
+                    "you submit proof, so I'll show them separately from your confirmed fee.")
+        elif any(c["label"] == picked["label"] for c in existing):
             lead = f"**{picked['label']}** is already in your evaluation; it's counted once."
         else:
-            pct_now = 0
-            if st.get("program") and has_marks(profile, program=st["program"]) and st.get("scholarship") != "no":
-                merit_now = _merit(profile, program=st["program"])
-                res_now = fees.calculate_fee(st["program"], **{k: v for k, v in merit_now.items() if k != "board"},
-                                             board=merit_now.get("board") or "state_board")
-                pct_now = int(res_now.get("scholarship_percent") or 0)
-            rules = fees.load_data().get("special_concession_rules", {})
-            max_allowed = int(rules.get("max_concessions_at_40_percent", 1) if pct_now >= float(rules.get("cap_exempt_from_percent", 40))
-                              else rules.get("max_concessions", 2))
             if max_allowed == 1 and existing:
                 replaced = f" (it replaces {existing[0]['label']}; with 40% merit scholarship, only 1 special concession applies)"
                 new_list = [picked]

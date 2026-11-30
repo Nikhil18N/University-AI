@@ -49,6 +49,29 @@ def find_concession(text: str) -> dict | None:
     return _item(best) if best else None
 
 
+def find_concessions(text: str) -> list[dict]:
+    """All distinct selectable concessions whose labels appear in text, ordered by position."""
+    low = (text or "").lower()
+    if not low:
+        return []
+    matches: list[tuple[int, dict]] = []
+    for c in fees.load_data().get("special_concessions", []):
+        if c.get("selectable", True) is False:
+            continue
+        label = c["label"].lower()
+        pos = low.find(label)
+        if pos >= 0:
+            matches.append((pos, _item(c)))
+    matches.sort(key=lambda pair: pair[0])
+    seen: set[str] = set()
+    out: list[dict] = []
+    for _, item in matches:
+        if item["key"] not in seen:
+            seen.add(item["key"])
+            out.append(item)
+    return out
+
+
 def _item(c: dict) -> dict:
     return {"key": c["key"], "label": c["label"], "amount": int(c["amount"])}
 
@@ -252,12 +275,41 @@ def concession_groups() -> list[dict]:
     return out
 
 
-def concession_card(program: str | None = None, in_evaluation: bool = False) -> dict:
+def concession_card(
+    program: str | None = None,
+    in_evaluation: bool = False,
+    *,
+    max_concessions: int | None = None,
+    scholarship_percent: int = 0,
+    scholarship_amount: int = 0,
+    combined_cap: int | None = 144000,
+) -> dict:
     """The special concessions card, in the form the admin panel has chosen (grouped or the full table)."""
     from app.services import app_settings
 
+    rules = fees.load_data().get("special_concession_rules", {})
+    exempt_pct = float(rules.get("cap_exempt_from_percent", 40))
+    if max_concessions is None:
+        max_concessions = int(
+            rules.get("max_concessions_at_40_percent", 1)
+            if float(scholarship_percent) >= exempt_pct
+            else rules.get("max_concessions", 2)
+        )
+    effective_cap = None if float(scholarship_percent) >= exempt_pct else (
+        combined_cap if combined_cap is not None else int(rules.get("combined_discount_cap", 144000))
+    )
+
     mode = app_settings.get("concession_picker")
-    data = {**fees.special_concessions(), "program": program, "mode": mode, "allow_none": in_evaluation}
+    data = {
+        **fees.special_concessions(),
+        "program": program,
+        "mode": mode,
+        "allow_none": in_evaluation,
+        "max_concessions": max_concessions,
+        "scholarship_percent": scholarship_percent,
+        "scholarship_amount": scholarship_amount,
+        "combined_cap": effective_cap,
+    }
     if mode == "grouped":
         data["groups"] = concession_groups()
     return {"type": "get_special_concessions", "data": data}

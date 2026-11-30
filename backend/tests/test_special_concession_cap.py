@@ -63,3 +63,37 @@ def test_fee_journey_allows_two_below_40_and_one_at_40():
     r4 = fee_journey.decide("Apply concession", r3["state"], {"percent": 98.0}, {"fuzzy_concession": c2})
     assert len(r4["state"]["concessions"]) == 1
     assert "only 1 special concession" in r4["text"].lower()
+
+
+def test_multiselect_concession_card_and_submission():
+    # Card metadata reflects <40% (max 2, cap 1,44,000) vs 40% (max 1, no cap)
+    card_30 = fee_journey._concession_card("btech_cse", {"percent": 95.0}, {"scholarship": "yes"})
+    assert card_30["data"]["max_concessions"] == 2
+    assert card_30["data"]["combined_cap"] == 144000
+
+    card_40 = fee_journey._concession_card("btech_cse", {"percent": 98.0}, {"scholarship": "yes"})
+    assert card_40["data"]["max_concessions"] == 1
+    assert card_40["data"]["combined_cap"] is None
+
+    # Multi-select message applies both concessions below 40%
+    st_30 = fee_journey.new_state("btech_cse", "scholarship", scholarship="yes")
+    r_multi = fee_journey.decide(
+        'Apply the "Sports — International" and "More than 50% Disability" concessions to my fee',
+        st_30,
+        {"percent": 95.0},
+        {},
+    )
+    assert r_multi is not None
+    assert len(r_multi["state"]["concessions"]) == 2
+
+    # Same multi-select message at 40% keeps only 1
+    st_40 = fee_journey.new_state("btech_cse", "scholarship", scholarship="yes")
+    r_multi_40 = fee_journey.decide(
+        'Apply the "Sports — International" and "More than 50% Disability" concessions to my fee',
+        st_40,
+        {"percent": 98.0},
+        {},
+    )
+    assert r_multi_40 is not None
+    assert len(r_multi_40["state"]["concessions"]) == 1
+    assert "only 1 special concession" in r_multi_40["text"].lower()
