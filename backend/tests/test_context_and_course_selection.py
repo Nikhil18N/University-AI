@@ -72,11 +72,10 @@ async def test_scenario_a_general_fee_and_scholarship():
     suggestions = done_ev.get("suggestions", [])
     cards = done_ev.get("cards", [])
 
-    assert any(w in answer.lower() for w in ("which course", "which programme", "considering"))
-    assert any("B.Tech" in s for s in suggestions)
-    assert any("MBA" in s for s in suggestions)
-    assert any("BBA" in s for s in suggestions)
-    assert any(c.get("type") == "counsellor_program_selection" for c in cards)
+    # v4.19.1: the study level first (UG or PG), then only that level's programmes
+    assert "undergraduate" in answer.lower() and "postgraduate" in answer.lower()
+    assert "Undergraduate (UG)" in suggestions and "Postgraduate (PG)" in suggestions
+    assert any(c.get("type") == "counsellor_choice" for c in cards)
 
 
 # ---- Scenario B: Maintain Course Context Once Selected ----
@@ -118,7 +117,7 @@ async def test_scenario_c_select_course_after_general_enquiry():
 
     # Turn 1: General enquiry
     events1 = await _run("I want to know about fees and scholarships", session_id, conv_id)
-    assert any(c.get("type") == "counsellor_program_selection" for c in events1[-1].get("cards", []))
+    assert any(c.get("type") == "counsellor_choice" for c in events1[-1].get("cards", []))   # UG or PG first
 
     # Turn 2: User specifies course
     events2 = await _run("B.Tech CSE", session_id, conv_id)

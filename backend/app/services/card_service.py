@@ -1461,22 +1461,65 @@ def build_counsellor_route_card(selected_route: str | None = None, program_title
     }
 
 
-def build_counsellor_program_card(selected_program: str | None = None, step_label: str = "Step 1: Preferred Programme") -> dict:
-    """Builds interactive programme selection card across disciplines."""
+# v4.19.1: the programme step asks the study level first, then lists only that level's programmes (a mixed list
+# put MBA between B.Tech and BBA). (key, name sent when clicked, short label)
+_LEVEL_PROGRAMS = {
+    "ug": [
+        ("btech_cse", "B.Tech Computer Science & Engineering (CSE)", "B.Tech CSE"),
+        ("btech_ai_robotics", "B.Tech AI & Robotics (Artificial Intelligence & Robotics)", "AI & Robotics"),
+        ("btech_ece", "B.Tech ECE (AIML, VLSI, Robotics)", "B.Tech ECE"),
+        ("btech_mech", "B.Tech Mechanical / Civil / EEE", "Core Engineering"),
+        ("bsc_agri", "B.Sc (Hons.) Agriculture (ICAR Accredited)", "B.Sc Agriculture"),
+        ("bba", "Bachelor of Business Administration (BBA)", "BBA"),
+        ("bca", "BCA (Bachelor of Computer Applications)", "BCA"),
+        ("bdes", "B.Des (Bachelor of Design)", "B.Des"),
+    ],
+    "pg": [
+        ("mba", "Master of Business Administration (MBA)", "MBA"),
+        ("mba_agri", "MBA in Agri Business Management", "MBA Agri-Business"),
+        ("mca", "MCA (Master of Computer Applications)", "MCA"),
+        ("mtech", "M.Tech (all specialisations)", "M.Tech"),
+        ("msc", "M.Sc (all specialisations)", "M.Sc"),
+    ],
+}
+LEVEL_UG_LABEL, LEVEL_PG_LABEL = "Undergraduate (UG)", "Postgraduate (PG)"
+
+
+def build_counsellor_level_card(step_label: str = "Preferred Programme") -> dict:
+    """First half of the programme step: Undergraduate or Postgraduate (the click sends the option's label)."""
+    return {
+        "type": "counsellor_choice",
+        "step_label": step_label,
+        "title": "Which study level are you looking for?",
+        "subtitle": "Choose Undergraduate (UG) or Postgraduate (PG) to see only the matching programmes.",
+        "options": [
+            {"key": "ug", "label": LEVEL_UG_LABEL,
+             "desc": "After 10+2 / Intermediate: B.Tech, B.Sc Agriculture, BBA, BCA, B.Des"},
+            {"key": "pg", "label": LEVEL_PG_LABEL, "desc": "After graduation: MBA, MCA, M.Tech, M.Sc"},
+        ],
+    }
+
+
+def build_counsellor_program_card(selected_program: str | None = None, step_label: str = "Step 1: Preferred Programme",
+                                  level: str | None = None) -> dict:
+    """Programme selection card. With `level` ("ug" / "pg") only that level's programmes are listed."""
+    if level in _LEVEL_PROGRAMS:
+        rows = _LEVEL_PROGRAMS[level]
+        subtitle = ("Undergraduate programmes. Choose one to view your exact fee and scholarship breakdown."
+                    if level == "ug" else
+                    "Postgraduate programmes. Choose one to view your exact fee and scholarship breakdown.")
+    else:
+        rows = [r for r in _LEVEL_PROGRAMS["ug"] if r[0] in ("btech_cse", "btech_ai_robotics", "btech_ece", "btech_mech")]
+        rows += [_LEVEL_PROGRAMS["pg"][0]] + [r for r in _LEVEL_PROGRAMS["ug"] if r[0] in ("bba", "bsc_agri")]
+        subtitle = "Choose a programme or degree to view your exact fee and scholarship breakdown."
     return {
         "type": "counsellor_program_selection",
         "title": "Which course are you considering?",
-        "subtitle": "Choose a programme or degree to view your exact fee and scholarship breakdown.",
+        "subtitle": subtitle,
         "step_label": step_label,
+        "level": level if level in _LEVEL_PROGRAMS else None,
         "selected_program": selected_program or None,
-        "programs": [
-            {"key": "btech_cse", "name": "B.Tech Computer Science & Engineering (CSE)", "short": "B.Tech CSE", "annual_tuition": _fees().inr(_TUITION("btech_cse"))},
-            {"key": "btech_ai_robotics", "name": "B.Tech in Artificial Intelligence & Robotics", "short": "AI & Robotics", "annual_tuition": _fees().inr(_TUITION("btech_ai_robotics"))},
-            {"key": "btech_ece", "name": "B.Tech ECE (AIML, VLSI, Robotics)", "short": "B.Tech ECE", "annual_tuition": _fees().inr(_TUITION("btech_ece"))},
-            {"key": "btech_mech", "name": "B.Tech Mechanical / Civil / EEE", "short": "Core Engineering", "annual_tuition": _fees().inr(_TUITION("btech_mech"))},
-            {"key": "mba", "name": "Master of Business Administration (MBA)", "short": "MBA", "annual_tuition": _fees().inr(_TUITION("mba"))},
-            {"key": "bba", "name": "Bachelor of Business Administration (BBA)", "short": "BBA", "annual_tuition": _fees().inr(_TUITION("bba"))},
-            {"key": "bsc_agri", "name": "B.Sc (Hons.) Agriculture (ICAR Accredited)", "short": "B.Sc Agriculture", "annual_tuition": _fees().inr(_TUITION("bsc_agri"))},
-        ],
+        "programs": [{"key": k, "name": name, "short": short, "annual_tuition": _fees().inr(_TUITION(k))}
+                     for k, name, short in rows],
     }
 

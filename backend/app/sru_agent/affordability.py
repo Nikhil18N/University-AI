@@ -17,7 +17,7 @@ When a student mentions financial difficulty or high fees (e.g. "i can't afford 
 from __future__ import annotations
 
 import re
-from app.services.card_service import build_counsellor_program_card
+from app.services.card_service import build_counsellor_level_card
 from typing import Any
 
 from . import fees
@@ -240,7 +240,7 @@ def process_affordability_flow(
             f"1. Which **course / programme** are you planning to study (e.g. B.Tech CSE, BBA, BCA, MBA)?\n"
             f"2. What are your **10+2 marks (%)** or entrance rank (JEE / EAPCET)?"
         )
-        chips = ["B.Tech CSE", "B.Tech AI & Robotics", "B.Tech ECE", "BBA", "B.Sc Agriculture"] if level != "pg" else ["MBA", "MCA", "M.Tech CSE"]
+        chips = ["B.Tech CSE", "B.Tech AI & Robotics", "B.Tech ECE", "BBA", "B.Sc Agriculture"] if level != "pg" else ["MBA", "MCA", "M.Tech"]
 
         new_affordability = {
             "step": "awaiting_academics",
@@ -250,7 +250,7 @@ def process_affordability_flow(
         return {
             "text": reply_text,
             # v4.13.0: the programme's step card (the older consolidated form is no longer shown)
-            "cards": [] if prog_key else [build_counsellor_program_card(step_label="Preferred Programme")],
+            "cards": [] if prog_key else [build_counsellor_level_card(step_label="Preferred Programme")],
             "suggestions": chips,
             "new_state": {**conv_state, "affordability_flow": new_affordability},
         }

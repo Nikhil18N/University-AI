@@ -18,7 +18,7 @@ def test_counsellor_entry_asks_programme_first():
     res = fee_intake.decide("Calculate my scholarship", profile={}, intake={})
     assert res["action"] == "ask" and res["state"]["waiting_for"] == "program"
     assert res["state"]["counsellor_mode"] is True
-    assert "Which programme would you like the scholarship details for?" in res["text"]
+    assert "Undergraduate (UG)" in res["text"] and "Postgraduate (PG)" in res["text"]   # level first (v4.19.1)
     generic = fee_intake.decide("Tell me about scholarships for B.Tech", profile={}, intake={})
     assert generic["state"]["waiting_for"] == "program"
     assert "Which B.Tech branch" in generic["text"]

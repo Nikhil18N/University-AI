@@ -20,7 +20,7 @@ def test_scholarship_query_starts_with_programme():
     assert res["action"] == "ask"
     assert res["state"]["waiting_for"] == "program"
     assert res["state"]["counsellor_mode"] is True
-    assert res["cards"][0]["type"] == "counsellor_program_selection"
+    assert res["cards"][0]["type"] == "counsellor_choice"            # UG or PG first (v4.19.1)
     nxt = fee_intake.decide("B.Tech CSE", profile={}, intake=res["state"])
     assert nxt["state"]["waiting_for"] == "board"                    # then one small step at a time
     assert nxt["cards"][0]["type"] == "counsellor_board_selection"
