@@ -1913,7 +1913,7 @@ async def run_agent(
                 reply = "May I have your full name first? Then I'll take care of that right away."
             else:
                 reply = "May I have your 10-digit mobile number first? Then I'll take care of that right away."
-            async for ev in _say(reply, message, session_id, conversation_id):
+            async for ev in _say(reply, message, session_id, conversation_id, plain=True):
                 yield ev
             return
 
@@ -4177,7 +4177,10 @@ async def run_agent(
             # second, different set of numbers for the same question.
             cards[:] = [c for c in cards if not (isinstance(c, dict) and c.get("type") == "fee_breakdown")]
         has_video_card = any(c.get("type") in ("get_university_videos", "video_recommendations") for c in cards)
+        declined_hostel = bool(re.search(r"\b(?:no\s+hostel|day\s*scholar|without\s+hostel)\b", message or "", re.I))
         for c in contextual_cards:
+            if declined_hostel and c.get("type") in ("hostel_facilities", "video_recommendations", "get_university_videos"):
+                continue
             if personalised and c.get("type") == "fee_breakdown":
                 continue  # the student already has their own numbers; no generic table underneath
             if has_video_card and c.get("type") in ("get_university_videos", "video_recommendations"):

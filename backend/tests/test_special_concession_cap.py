@@ -97,3 +97,11 @@ def test_multiselect_concession_card_and_submission():
     assert r_multi_40 is not None
     assert len(r_multi_40["state"]["concessions"]) == 1
     assert "only 1 special concession" in r_multi_40["text"].lower()
+
+
+def test_parse_details_ignores_50_percent_inside_disability_concession():
+    from app.sru_agent import fee_intake
+    parsed = fee_intake.parse_details(
+        'Apply the "Sports — International" and "More than 50% Disability" concessions to my fee'
+    )
+    assert parsed.get("percent") is None
