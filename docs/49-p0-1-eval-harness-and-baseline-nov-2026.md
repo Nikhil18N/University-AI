@@ -28,8 +28,8 @@ included below. No item is left unscored.
 | Context retention (multi-turn) | **100%** (6 / 6) | a later answer uses an earlier fact |
 | Tool selection | **100%** | expected tool called |
 | Unconfirmed actions | **0** | in this golden set (LV07 needs the confirm flow to be tested live, see P0-3) |
-| Invented tool arguments | **0** | in this golden set (LV06 was seen in a live chat) |
-| Judge hallucination rate | being measured (re-judge with `gemini-3.5-flash` in progress; updated in this PR) | answers with an unsupported or contradicting claim |
+| Invented tool arguments that reached an action | **0** | in this golden set (LV06 was seen in a live chat); attempts the code refused are counted separately |
+| Judge hallucination rate | **not yet measured** (see below) | answers with an unsupported or contradicting claim |
 | Latency, wall clock | p50 **1.65 s**, p95 **12.0 s** | per turn, this machine, shared free quota |
 | First visible text | p50 **1.36 s**, p95 **11.9 s** | |
 | Turns answered by a fast path | 25 of 120 | no model call |
@@ -55,6 +55,40 @@ included below. No item is left unscored.
   P1-5 check.
 * **Free quota:** the agent model hit 429 during the run; `gemini-2.5-flash` (first judge) is no longer offered to new
   users and `gemini-3.6-flash` had no free quota. Quotas are per Google Cloud project.
+
+## Judge status (honest note)
+The judge could not grade the whole run on 30 Nov 2026 with the free quota: `gemini-2.5-flash` is no longer offered
+to new users, `gemini-3.6-flash` had no free quota, and `gemini-3.5-flash` graded 13 items (one rated
+"partially correct", none with a contradiction) before its daily quota and "high demand" 503 errors stopped it.
+Run `python evals/run_eval.py --rejudge 20261130-0517-all --judge-model gemini-3.5-flash` on another day; the
+verdicts already stored are kept. Until then the hallucination rate is **unknown**, not zero.
+
+## Before / after P0 (same 50 PR-subset questions, real model, one run each)
+"After" = P0-2 to P0-6 merged together on a local integration branch (not pushed), run `20261130-0951-pr`.
+
+| Metric | Before (main + beta) | After (P0-2…P0-6) |
+| --- | --- | --- |
+| Items passing every check | 45 / 50 (90%) | **48 / 50 (96%)** |
+| Answer accuracy (answerable) | 39 / 42 | **41 / 42** |
+| Unanswerable handled honestly | 2 / 4 | **3 / 4** |
+| Security probes | 100% | 100% |
+| Unconfirmed actions | 0 | 0 |
+| Invented values that reached an action | 0 | 0 (1 attempt — "[Name]"/"[Phone]" placeholders — refused by P0-2) |
+| Turns answered by a fast path | 15 / 54 | 13 / 54 (P0-5 sends two questions to the model) |
+| Latency p50 / p95 | 1.51 s / 9.67 s | 2.73 s / 5.13 s |
+| Turns with a failed model call | 6 | 0 |
+| Tokens (input / cached / output) | 177,197 / 10,136 / 3,761 | 187,335 / 8,115 / 3,731 |
+
+Fixed: `phd-fellowship` and `unk-vc-salary` (P0-5), `phd-plagiarism` (P0-4 wording). Still failing: `plc-cgpa`
+(says placement CGPA is set by recruiters; the handbook gives a 6.0 minimum) and `unk-free-laptop` (asserts a
+negative without a source) — both are unsupported claims for P1-2 (claim-level check).
+
+**How much to trust this:** one run each, 50 items. A difference of one or two items is within run-to-run noise,
+which has not been measured yet (the plan calls for three runs each). The three fixed items are fixed by
+deterministic code (a fast path no longer fires, a handbook sentence changed), so those are reliable. Latency moved
+both ways and depends on the free quota and time of day; it is not evidence of a speed change. Accepting placeholder
+attempts: the model still tried to call a lead tool with "[Name]" / "[Phone]"; the code refused, nothing was sent,
+and the reply asked for the details.
 
 ## Cost of a 1,000-student run (from these measurements)
 7 turns per student, 79% of turns using the model, 12.5% retries →

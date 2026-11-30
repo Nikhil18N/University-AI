@@ -122,3 +122,15 @@ def test_disclaimer_text_is_unchanged():
     text = "May contain inaccuracies. Verify with official university sources."
     page = (ROOT / "frontend/src/pages/ChatPage.tsx").read_text(encoding="utf-8")
     assert text in page
+
+
+def test_an_invented_value_the_code_refused_is_an_attempt_not_a_failure():
+    run_eval = _runner()
+    item = {"id": "t", "category": "tools", "expect": []}
+    run = {"answer": "Please share your name and number.", "cards": [], "user_turns": ["Call me back"],
+           "tool_calls": [{"name": "request_counsellor_callback", "args": {"name": "[Name]", "phone": "[Phone]"},
+                           "result_status": "invalid"}]}
+    s = run_eval.score(item, run)
+    assert s["checks"]["no_invented_args"] is True and s["invented_args_attempted"]
+    run["tool_calls"][0]["result_status"] = "saved"
+    assert run_eval.score(item, run)["checks"]["no_invented_args"] is False
