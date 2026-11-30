@@ -236,6 +236,7 @@ def _remaining_budget(link: dict) -> float:
         return config.AGENT_CALL_TIMEOUT
     remaining = deadline - time.monotonic()
     if remaining <= 0:
+        link.setdefault("error_kind", "busy")  # v4.19 (P0-6): answered with the busy reply, not a bare error
         raise ModelUnavailable("agent request time budget exhausted")
     return min(config.AGENT_CALL_TIMEOUT, remaining)
 
