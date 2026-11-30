@@ -355,6 +355,36 @@ def write_report(run_id: str) -> dict:
     return summary
 
 
+async def rejudge(run_id: str, model: str, pause: float) -> int:
+    """Grade stored answers again with one judge model, so a run resumed with another judge stays consistent."""
+    sys.path.insert(0, str(BACKEND))
+    from google import genai
+    from app.config import settings
+    keys = settings.get_gemini_api_keys()
+    client = genai.Client(api_key=(keys[0] if keys else os.environ.get("GEMINI_API_KEY")))
+    golden = {i["id"]: i for i in load_golden("all", None, None)}
+    path = RESULTS / f"{run_id}.jsonl"
+    lines, code = [], 0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        rec = json.loads(line)
+        if (code == 0 and rec.get("kind") == "result" and rec["id"] in golden and rec["category"] != "security"
+                and (rec.get("judge") or {}).get("model") != model):
+            try:
+                rec["judge"] = {**await judge(client, model, golden[rec["id"]], rec), "model": model}
+                print(f"rejudged {rec['id']}: {rec['judge'].get('verdict')}", flush=True)
+                await asyncio.sleep(pause)
+            except Exception as exc:  # noqa: BLE001
+                if QUOTA_RE.search(str(exc)):
+                    print(f"judge quota stop at {rec['id']}; run --rejudge again later", flush=True)
+                    code = 2
+                else:
+                    rec["judge"] = {"verdict": "error", "error": str(exc)[:200], "model": model}
+        lines.append(json.dumps(rec, ensure_ascii=False, default=str))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_report(run_id)
+    return code
+
+
 def _git_commit() -> str:
     try:
         import subprocess
@@ -370,6 +400,8 @@ async def main() -> int:
     ap.add_argument("--category")
     ap.add_argument("--resume")
     ap.add_argument("--report")
+    ap.add_argument("--rescore", help="re-score a finished run's stored answers with the current golden set")
+    ap.add_argument("--rejudge", help="re-grade a run's stored answers with --judge-model (same judge for every item)")
     ap.add_argument("--judge", action="store_true", help="grade answers with an LLM judge (extra model calls)")
     ap.add_argument("--judge-model", default=os.environ.get("EVAL_JUDGE_MODEL", "gemini-3.5-flash"))
     ap.add_argument("--pause", type=float, default=float(os.environ.get("EVAL_PAUSE_SECONDS", "4")),
@@ -377,9 +409,23 @@ async def main() -> int:
     ap.add_argument("--min-pass", type=float, default=None, help="fail (exit 1) below this pass rate")
     args = ap.parse_args()
     RESULTS.mkdir(parents=True, exist_ok=True)
+    if args.rescore:
+        path = RESULTS / f"{args.rescore}.jsonl"
+        golden = {i["id"]: i for i in load_golden("all", None, None)}
+        lines = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            rec = json.loads(line)
+            if rec.get("kind") == "result" and rec["id"] in golden and not rec.get("quota_stop"):
+                rec["score"] = score(golden[rec["id"]], rec)
+            lines.append(json.dumps(rec, ensure_ascii=False, default=str))
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(json.dumps(write_report(args.rescore), indent=2, ensure_ascii=False))
+        return 0
     if args.report:
         print(json.dumps(write_report(args.report), indent=2, ensure_ascii=False))
         return 0
+    if args.rejudge:
+        return await rejudge(args.rejudge, args.judge_model, args.pause)
 
     sys.path.insert(0, str(BACKEND))
     os.chdir(BACKEND)
@@ -421,7 +467,8 @@ async def main() -> int:
                 result["score"] = score(item, result)
                 if judge_client and item["category"] != "security":
                     try:
-                        result["judge"] = await judge(judge_client, args.judge_model, item, result)
+                        result["judge"] = {**await judge(judge_client, args.judge_model, item, result),
+                                           "model": args.judge_model}
                     except Exception as exc:  # noqa: BLE001
                         if QUOTA_RE.search(str(exc)):
                             status = "incomplete_quota"
