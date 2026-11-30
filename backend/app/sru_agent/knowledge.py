@@ -11,6 +11,8 @@ has its knowledge: on a cold start, in a brand-new chat, and when the AI quota i
 
 To add knowledge: put a .md file in backend/data/handbook/ and restart (or call knowledge.reload()).
 """
+import difflib
+import functools
 import math
 import os
 import re
@@ -40,6 +42,8 @@ _SYNONYMS = {
     "owner": ["chancellor", "founder", "society"], "founder": ["chancellor", "society", "established"],
     "chairman": ["chancellor"], "vc": ["vice", "chancellor"], "head": ["chancellor"],
     "bus": ["transport"], "buses": ["transport"], "transportation": ["transport"],
+    "big": ["acres", "area"], "size": ["acres", "area"], "large": ["acres", "area"],
+    "area": ["acres"], "spread": ["acres"], "acre": ["acres"],
     "ragging": ["anti-ragging", "discipline"], "safe": ["security", "safety"], "safety": ["security"],
     "food": ["dining", "mess"], "mess": ["dining"], "canteen": ["dining", "cafeteria"],
     "documents": ["certificates", "document"], "docs": ["certificates", "documents"],
@@ -187,6 +191,7 @@ def reload(directory=None) -> int:
         for tok in counts:
             doc_freq[tok] = doc_freq.get(tok, 0) + 1
     _chunks, _doc_freq = chunks, doc_freq
+    _closest_known.cache_clear()
     _avg_len = (sum(c["length"] for c in chunks) / len(chunks)) if chunks else 1.0
     _loaded_from = directory
     return len(chunks)
@@ -197,8 +202,20 @@ def _ensure_loaded():
         reload()
 
 
+@functools.lru_cache(maxsize=4096)
+def _closest_known(term: str) -> str | None:
+    """v4.19 (P0-4): a misspelt word ("higest", "pakage", "librery") mapped to the closest word the handbook uses.
+    Only words the handbook does not contain at all, of 4+ letters, with a close match (similarity >= 0.8)."""
+    if len(term) < 4 or not term.isalpha() or term in _doc_freq or not _doc_freq:
+        return None
+    close = difflib.get_close_matches(term, [t for t in _doc_freq if t[:1] == term[:1] and t.isalpha()], n=1,
+                                      cutoff=0.8)
+    return close[0] if close else None
+
+
 def query_terms(question: str) -> list:
-    """The question's keywords plus the handbook's words for them."""
+    """The question's keywords plus the handbook's words for them (and, for a misspelt word, the closest one)."""
+    _ensure_loaded()
     terms = []
     for word in _WORD.findall((question or "").lower()):
         base = _stem(word)
@@ -206,6 +223,9 @@ def query_terms(question: str) -> list:
             continue
         if base not in _STOP:
             terms.append(base)
+            fixed = None if (word in _SYNONYMS or base in _SYNONYMS) else _closest_known(base)
+            if fixed:
+                terms.append((fixed, 0.9))
         for extra in _SYNONYMS.get(word, []) + _SYNONYMS.get(base, []):
             terms += [(_stem(t), 0.6) for t in _WORD.findall(extra)]
     weighted = {}
