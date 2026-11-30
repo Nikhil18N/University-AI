@@ -61,7 +61,7 @@ SR University provides competitive monthly financial assistantships for full-tim
 ---
 
 ## 7. Anti-Plagiarism Policy & Penalties (Turnitin)
-All academic documents, conference papers, journal papers, and Ph.D. theses are verified using Turnitin / iThenticate. Note: the University Library Profile 2025-26 lists **Drill Bit Extreme**, provided through INFLIBNET's ShodhShuddhi programme (UGC), as the plagiarism-detection software currently available through the library and the Dean, R&D; check with the Dean, R&D which tool applies to a submission.
+These Ph.D. regulations state that all academic documents, conference papers, journal papers, and Ph.D. theses are verified using Turnitin / iThenticate. Separately, the University Library Profile 2025-26 lists **Drill Bit Extreme** (INFLIBNET ShodhShuddhi programme, UGC) as plagiarism-detection software **available through the library**. The two official documents differ, and the University has not yet confirmed which tool is **mandatory for Ph.D. thesis verification**. Until the Dean, R&D confirms it, scholars should check with the Dean, R&D before submitting.
 * **Level 0 (Similarity up to 10%)**: No penalty; passed as per regulations.
 * **Level 1 (Similarity 10% to 40%)**: Scholar is instructed to revise and resubmit within 30 days.
 * **Level 2 (Similarity 40% to 60%)**: Debarred from submitting revised thesis for 1 year; show-cause notice issued.
