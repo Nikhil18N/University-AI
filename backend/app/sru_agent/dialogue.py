@@ -1141,7 +1141,9 @@ def _decide(message: str, conv_state: dict, profile: dict, name: str | None = No
         return _resolve_special("__journey_process__", {**state, "program": key} if key else state, profile, message)
 
     if wants_join or asks_eligibility:
-        key = program_now or (state.get("program") if asks_eligibility else None)
+        key = program_now or ((state.get("program") or profile.get("program_interest")) if asks_eligibility else None)
+        if key and key not in fees.load_data()["programs"]:
+            key = None
         marks = _read_marks(message, state)
         if key:
             if asks_eligibility or marks:

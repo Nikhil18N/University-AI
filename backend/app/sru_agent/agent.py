@@ -443,7 +443,11 @@ async def _counsellor_result(fee_result, details, c_text, chips, message, sessio
             yield ev
         return
     profile_now = ctx.get("profile") or {}
-    fj = fee_journey.after_scholarship(conv_state.get(fee_journey.KEY), profile_now, c_text,
+    fj_state = conv_state.get(fee_journey.KEY)
+    calc_prog = details.get("program")
+    if isinstance(fj_state, dict) and calc_prog and fj_state.get("program") != calc_prog:
+        fj_state = {**fj_state, "program": calc_prog, "program_label": None, "final_shown": False, "blocked": None}
+    fj = fee_journey.after_scholarship(fj_state, profile_now, c_text,
                                        verdict.get("eligible"), seed=f"{session_id}{message}",
                                        specialization=details.get("specialization"))
     fields = {fee_journey.KEY: fj["state"], "offer": None}
@@ -2519,20 +2523,32 @@ async def run_agent(
                 current_intake = dict(conv_state.get("fee_intake") or {})
                 if current_intake:
                     current_intake["program"] = explicit_msg_prog
-                    if old_level != new_level:
-                        for k_clr in (
-                            "board", "board_label", "board_key", "academic_stage", "stage_label",
-                            "raw_marks", "max_marks", "percent", "is_projected", "admission_route",
-                            "route_label", "eapcet_rank", "jee_percentile", "ib_score"
-                        ):
-                            current_intake.pop(k_clr, None)
-                            if profile is not None:
-                                profile.pop(k_clr, None)
+                if old_level != new_level:
+                    for k_clr in (
+                        "board", "board_label", "board_key", "academic_stage", "stage_label",
+                        "raw_marks", "max_marks", "percent", "degree_percent", "is_projected",
+                        "admission_route", "route_label", "eapcet_rank", "jee_percentile", "ib_score",
+                    ):
+                        current_intake.pop(k_clr, None)
+                        if profile is not None:
+                            profile.pop(k_clr, None)
+                fj_state = conv_state.get(fee_journey.KEY)
+                updated_fj = None
+                if isinstance(fj_state, dict) and fj_state.get("program") != explicit_msg_prog:
+                    updated_fj = {
+                        **fj_state,
+                        "program": explicit_msg_prog,
+                        "program_label": None,
+                        "final_shown": False,
+                        "blocked": None,
+                    }
+                    conv_state[fee_journey.KEY] = updated_fj
                 await set_state(
                     active_program=explicit_msg_prog,
                     fee_flow_prog=explicit_msg_prog,
                     fee_tree_step=None,
                     fee_intake=current_intake if current_intake.get("waiting_for") else None,
+                    **({fee_journey.KEY: updated_fj} if updated_fj is not None else {}),
                 )
             else:
                 current_intake = dict(conv_state.get("fee_intake") or {})
