@@ -60,7 +60,7 @@ async def test_just_show_the_fee_gives_the_standard_fee_at_once():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("message, question", [("fees?", "Which programme are you interested in?"),
+@pytest.mark.parametrize("message, question", [("fees?", "**Undergraduate (UG)** or a **Postgraduate (PG)**"),   # level first
                                                ("B.Tech fee", "Which B.Tech branch are you interested in?")])
 async def test_no_programme_yet_asks_it_first(message, question):
     [done] = await _chat([message])

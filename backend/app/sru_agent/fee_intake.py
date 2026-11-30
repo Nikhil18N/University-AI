@@ -20,6 +20,9 @@ from app.services.card_service import (
     build_counsellor_marks_card,
     build_counsellor_route_card,
     build_counsellor_program_card,
+    build_counsellor_level_card,
+    LEVEL_UG_LABEL,
+    LEVEL_PG_LABEL,
 )
 from . import config, fees
 
@@ -154,6 +157,17 @@ def _program_level(prog_key: str | None) -> str | None:
     if not prog_key:
         return None
     return fees.load_data()["programs"].get(prog_key, {}).get("level", "ug")
+
+
+_LEVEL_UG = re.compile(r"\b(?:ug|under\s*-?\s*grad\w*|bachelor'?s?)\b", re.IGNORECASE)
+_LEVEL_PG = re.compile(r"\b(?:pg|post\s*-?\s*grad\w*|master'?s?)\b", re.IGNORECASE)
+_LEVEL_CHIPS = {"ug": ("B.Tech", "BBA", "BCA", "B.Sc Agriculture"), "pg": ("MBA", "MCA", "M.Tech", "M.Sc")}
+
+
+def said_level(message: str | None) -> str | None:
+    """"ug" / "pg" when the message names exactly one study level ("Undergraduate (UG)", "PG courses")."""
+    ug, pg = bool(_LEVEL_UG.search(message or "")), bool(_LEVEL_PG.search(message or ""))
+    return "ug" if ug and not pg else "pg" if pg and not ug else None
 
 
 def _uses_entrance(prog_key: str | None) -> bool:
@@ -817,7 +831,8 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
     if not is_fee_enquiry(message):
         # Only a reply to our own question continues the intake (a number, a board, "no JEE"...).
         reply_like = (bool(said.keys() - {"generic_btech"}) or number is not None
-                      or intake.get("waiting_for") == "confirm_details")
+                      or intake.get("waiting_for") == "confirm_details"
+                      or (intake.get("waiting_for") == "program" and said_level(message) is not None))
         if intake.get("waiting_for") == "marks_max" and re.search(
             r"\b(?:1000|thousand|yes|correct|right|inter|intermediate|600|out\s+of)\b", (message or "").lower()
         ):
@@ -880,11 +895,13 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
             new_level = data.get("programs", {}).get(new_prog_key, {}).get("level", "ug")
             known["program"] = said["program"]
             if old_level != new_level:
+                # To a PG programme the 12th-class details are not used (the degree percentage is). Back to a UG
+                # programme they are the student's own and are reused, never asked again (v4.19.1).
                 for k_clr in (
                     "percent", "board", "board_label", "board_key", "academic_stage", "stage_label",
                     "raw_marks", "max_marks", "is_projected", "admission_route", "route_label",
                     "eapcet_rank", "jee_percentile", "ib_score", "pending_raw_marks"
-                ):
+                ) if new_level == "pg" else ("pending_raw_marks",):
                     known.pop(k_clr, None)
                     intake.pop(k_clr, None)
                 intake.pop("waiting_for", None)
@@ -1165,10 +1182,23 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
                 text = (f"Sure{name_bit}! Which B.Tech branch would you like the scholarship details for? For example, "
                         f"Computer Science, AI & Robotics, Electronics or Mechanical Engineering.")
                 chips = ["B.Tech CSE", "B.Tech AI & Robotics", "B.Tech ECE", "B.Tech Mechanical"]
+                card = build_counsellor_program_card(selected_program=known.get("program"),
+                                                     step_label="Preferred Programme", level="ug")
             else:
-                text = f"Sure{name_bit}! Which programme would you like the scholarship details for?"
-                chips = ["B.Tech", "BBA", "MBA", "B.Sc Agriculture"]
-            card = build_counsellor_program_card(selected_program=known.get("program"), step_label="Preferred Programme")
+                # v4.19.1: the study level first (UG or PG), then only that level's programmes.
+                level = said_level(message) or intake.get("level_choice")
+                if level:
+                    state["level_choice"] = level
+                    text = (f"Sure{name_bit}! Which **{'undergraduate' if level == 'ug' else 'postgraduate'}** "
+                            f"programme would you like the scholarship details for?")
+                    chips = list(_LEVEL_CHIPS[level])
+                    card = build_counsellor_program_card(selected_program=known.get("program"),
+                                                         step_label="Preferred Programme", level=level)
+                else:
+                    text = (f"Sure{name_bit}! Are you looking for an **Undergraduate (UG)** or a **Postgraduate (PG)** "
+                            f"programme?")
+                    chips = [LEVEL_UG_LABEL, LEVEL_PG_LABEL]
+                    card = build_counsellor_level_card(step_label="Preferred Programme")
             return {"action": "ask", "text": text, "chips": chips, "cards": [card], "state": state}
 
         short = fees.short_name(prog_key)
@@ -1438,7 +1468,7 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
                     "To calculate your fee and check eligible merit scholarships, please select or tell me your **intended PG programme**.\n"
                     "In the next step, you can enter your qualifying degree percentage."
                 )
-                chips = ["MBA", "MCA", "M.Tech CSE", "MBA in Agri-Business"]
+                chips = ["MBA", "MCA", "M.Tech", "MBA in Agri-Business"]
             else:
                 text = (
                     "Which programme are you asking about? We offer B.Tech, BBA, BCA, B.Sc Agriculture, MBA, MCA, M.Tech and Ph.D. "

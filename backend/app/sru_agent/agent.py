@@ -1234,9 +1234,11 @@ def _open_guided_check(fee_prog, message: str, profile: dict, first_name: str | 
     if not step or step.get("action") != "ask":
         return None
     body = _FEE_STEP_OPENER.sub("", step["text"]).strip()
-    if not fee_prog:
-        body = ("Which B.Tech branch are you interested in?" if "branch" in step["text"]
-                else "Which programme are you interested in?")
+    if not fee_prog and "branch" in step["text"]:
+        body = "Which B.Tech branch are you interested in?"
+    elif not fee_prog and not body:
+        body = "Which programme are you interested in?"
+    # otherwise the step's own question stays (v4.19.1: "UG or PG?" first, then that level's list)
     short = fees.short_name(fee_prog) if fee_prog else ""
     lead = (f"Let's check your eligibility and scholarship for **{short}** step by step."
             if fee_prog else "Let's check your eligibility and scholarship step by step.")
@@ -2081,6 +2083,9 @@ async def run_agent(
             if named_prog != active_program:
                 active_program = named_prog
                 st_upd["active_program"] = named_prog
+            dlg_prog = (conv_state.get("dialogue") or {}).get("program")
+            if dlg_prog and dlg_prog != named_prog:
+                st_upd["dialogue"] = {**(conv_state.get("dialogue") or {}), "program": named_prog}
             ev_state = conv_state.get(fee_journey.KEY) or {}
             if ev_state.get("final_shown") and ev_state.get("program") and ev_state.get("program") != named_prog:
                 st_upd[fee_journey.KEY] = None
@@ -2117,6 +2122,16 @@ async def run_agent(
         else:
             picked = fact_service.retrieve(message, k=6, exclude=shown_facts)
         facts_note = fact_service.format_facts_for_prompt(picked) if picked else None
+        specs = fees.unnamed_specialisations(named_prog, message)
+        if specs:
+            # "M.Tech" alone: the official specialisations, so the model asks which one instead of assuming one
+            # (v4.19.1: it answered as "M.Tech Computer Science & Engineering").
+            short = fees.short_name(named_prog)
+            spec_note = (f"- {short} specialisations (official 2027-28 fee circular): {', '.join(specs)}. The fee "
+                         f"circular gives one tuition and one eligibility rule for all of them. The student said "
+                         f"{short} without a specialisation: do not assume one; name these specialisations and ask "
+                         f"which one interests them.")
+            facts_note = spec_note + ("\n" + facts_note if facts_note else "")
         turn_telemetry = observability.PolicyTurnTelemetry(
             session_id=session_id, conversation_id=conversation_id, message=message,
             detected_intent="MODEL_FIRST", response_mode="model",
@@ -2245,8 +2260,10 @@ async def run_agent(
         # marks and eligibility, the merit scholarship, special concessions, hostel, then the FINAL fee, step by step
         # (fee_intake's counsellor steps -> fee_journey). "Just show the ... fee" gives the standard fee at once.
         if not form and not dlg_busy and _starts_fee_evaluation(message, conv_state):
-            fee_prog = fees.find_program(message) or (conv_state.get("dialogue") or {}).get("program") \
-                or conv_state.get("active_program") or profile.get("program_interest")
+            # The programme the student named last (active_program) wins over the one an earlier eligibility
+            # check left in the dialogue (v4.19.1: "M.Tech" typed, then this chip used B.Tech CSE again).
+            fee_prog = fees.find_program(message) or conv_state.get("active_program") \
+                or (conv_state.get("dialogue") or {}).get("program") or profile.get("program_interest")
             if fee_prog not in fees.load_data()["programs"]:
                 fee_prog = None
             if fee_prog:
@@ -2269,9 +2286,11 @@ async def run_agent(
                         "Before I give you the fee, let's check your eligibility and scholarship, so any merit "
                         "scholarship or special concession you qualify for is included in your final fee.")
                 body = _FEE_STEP_OPENER.sub("", step["text"]).strip()
-                if not fee_prog:
-                    body = ("Which B.Tech branch are you interested in?" if "branch" in step["text"]
-                            else "Which programme are you interested in?")
+                if not fee_prog and "branch" in step["text"]:
+                    body = "Which B.Tech branch are you interested in?"
+                elif not fee_prog and not body:
+                    body = "Which programme are you interested in?"
+                # otherwise the step's own question stays (v4.19.1: "UG or PG?" first, then that level's list)
                 chips = list(step.get("chips") or [])
                 if fee_prog:
                     chips.append(f"Just show the {short} fee")
@@ -2582,14 +2601,16 @@ async def run_agent(
                 if current_intake:
                     current_intake["program"] = explicit_msg_prog
                 if old_level != new_level:
+                    # Only the open intake step is reset. The student's 12th-class record and degree percentage
+                    # stay in the profile: a PG fee never uses 12th marks (fees.pg_degree_percent), and switching
+                    # back to a UG programme must not ask the board and marks again (v4.19.1).
                     for k_clr in (
                         "board", "board_label", "board_key", "academic_stage", "stage_label",
                         "raw_marks", "max_marks", "percent", "degree_percent", "is_projected",
                         "admission_route", "route_label", "eapcet_rank", "jee_percentile", "ib_score",
+                        "waiting_for",
                     ):
                         current_intake.pop(k_clr, None)
-                        if profile is not None:
-                            profile.pop(k_clr, None)
                 fj_state = conv_state.get(fee_journey.KEY)
                 fj_update = None
                 if isinstance(fj_state, dict) and fj_state.get("program") != explicit_msg_prog:

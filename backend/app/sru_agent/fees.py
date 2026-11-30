@@ -105,6 +105,53 @@ def short_name(key: str) -> str:
     return _SHORT_NAMES.get(key) or clean_program_name(key)
 
 
+# Programmes whose fee-circular name lists several specialisations under one fee (the specialisations are read
+# from that name). The words a student may use for a specialisation, where they differ from its official name:
+_MULTI_SPEC_GENERIC = {"mtech": "M.Tech", "msc": "M.Sc"}
+_SPEC_WORDS = {
+    "CSE": r"cse|computer\s+science",
+    "Computer Science": r"cse|computer\s+science|\bcs\b",
+    "Data Science": r"data\s*science|\bds\b",
+    "AIML": r"aiml|ai\s*(?:&|and|/)?\s*ml|artificial\s+intelligence|machine\s+learning",
+    "Electronic Design Technology": r"electronic\s+design|\bedt\b",
+    "Embedded Systems": r"embedded",
+    "Advanced Manufacturing Systems": r"(?:advanced\s+)?manufacturing",
+    "Thermal Engineering": r"thermal",
+    "Construction Technology & Management": r"construction",
+    "Power Electronics": r"power\s+electronics",
+    "Genetics & Plant Breeding": r"genetics|plant\s+breeding",
+    "Agriculture Extension Education": r"extension",
+    "Agriculture Economics": r"agri\w*\s+economics",
+}
+
+
+def specialisations(key: str | None) -> list[str]:
+    """The specialisations the fee circular lists in a programme's name ("M.Tech (CSE, Data Science, ...)")."""
+    name = (load_data().get("programs", {}).get(key or "", {}) or {}).get("name") or ""
+    m = re.search(r"\(([^()]*,[^()]*)\)", name)
+    return [s.strip() for s in m.group(1).split(",") if s.strip()] if m else []
+
+
+def named_specialisation(key: str | None, text: str | None) -> str | None:
+    """The specialisation of `key` that `text` names, or None ("M.Tech" alone names none)."""
+    low = (text or "").lower()
+    if not low:
+        return None
+    for spec in specialisations(key):
+        pat = _SPEC_WORDS.get(spec) or re.escape(spec.lower())
+        if re.search(rf"(?<![a-z])(?:{pat})(?![a-z])", low):
+            return spec
+    return None
+
+
+def unnamed_specialisations(key: str | None, text: str | None) -> list[str]:
+    """The specialisations to offer when `text` names a one-fee, many-specialisation programme (M.Tech, M.Sc)
+    without saying which one; [] otherwise."""
+    if key not in _MULTI_SPEC_GENERIC or named_specialisation(key, text):
+        return []
+    return specialisations(key)
+
+
 def _is_generic_btech(text: str) -> bool:
     t = _normalise(text)
     return " btech " in t or " engineering " in t
@@ -168,8 +215,11 @@ def clean_program_name(key: str, specialization: str | bool | None = None, user_
     if key == "mca":
         return "MCA (Master of Computer Applications)"
 
-    if key == "mtech":
-        return "M.Tech Computer Science & Engineering"
+    if key in _MULTI_SPEC_GENERIC:
+        # One fee and one eligibility rule for every specialisation: "M.Tech" unless the student named one
+        # (v4.19.1: "M.Tech" was shown as "M.Tech Computer Science & Engineering").
+        spec_named = named_specialisation(key, " ".join(x for x in (spec, low_text) if x))
+        return f"{_MULTI_SPEC_GENERIC[key]} ({spec_named})" if spec_named else _MULTI_SPEC_GENERIC[key]
 
     try:
         data = load_data()

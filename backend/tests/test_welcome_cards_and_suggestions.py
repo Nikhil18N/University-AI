@@ -108,9 +108,8 @@ async def test_personal_welcome_shown_once_without_repeating_the_tiles():
     done_t2 = next(e for e in events_t2 if e["type"] == "done")
     assert "Welcome to SR University, **Rahul**" not in done_t2.get("answer", "")
     assert not any(c.get("type") == "welcome_actions" for c in done_t2.get("cards", []))
-    assert len(done_t2.get("suggestions", [])) == 4
-    # Mid-question (programme step): chips are answers to that question only, no general chips
+    # Mid-question (programme step, v4.19.1: the study level first): chips answer that question, no general chips
+    assert done_t2["suggestions"][:2] == ["Undergraduate (UG)", "Postgraduate (PG)"]
     assert followups.FIXED_ADMISSION_CHIP not in done_t2["suggestions"]
     assert followups.FIXED_UNIVERSITY_CHIP not in done_t2["suggestions"]
-    assert "B.Tech" in done_t2["suggestions"]
-    assert any(c.get("type") == "counsellor_program_selection" for c in done_t2.get("cards", []))
+    assert any(c.get("type") == "counsellor_choice" for c in done_t2.get("cards", []))
