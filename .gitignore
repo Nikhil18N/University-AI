@@ -45,3 +45,6 @@ internship_deliverables/
 
 # output of backend/scripts/stress_test_bot.py (regenerated, never committed)
 backend/data/stress_test_results.json
+
+# Playwright MCP working output (page snapshots, console logs, screenshots)
+.playwright-mcp/
