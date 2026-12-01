@@ -178,7 +178,10 @@
     // web-share: "Share fee card" can open the phone's share sheet from inside the widget; allow-downloads: the
     // "Download fee card" fallback works too (v4.17.1)
     frame.allow = "microphone; clipboard-write; web-share";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads");
+    // allow-popups-to-escape-sandbox: a link the student opens (a YouTube video, the apply page) opens as a normal
+    // tab. Without it the new tab inherits this sandbox, and sites that send Cross-Origin-Opener-Policy (YouTube)
+    // refuse to load in it: Chrome shows "www.youtube.com is blocked".
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads");
     frame.setAttribute("loading", "eager");
     panel.appendChild(frame);
   }

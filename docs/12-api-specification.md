@@ -314,7 +314,7 @@ GET  /ping                                              # keep-awake: {"status":
 GET  /api/v1/agent/connect/{request_id}?session_id=…    # "talk to a counsellor" status, the student's own request only
 GET  /api/v1/admin/settings                             # chat settings (admin key)
 PUT  /api/v1/admin/settings                             # change some settings (admin key; audited)
-GET  /api/v1/admin/live-requests                        # students waiting for a counsellor now
+GET  /api/v1/admin/live-requests                        # students waiting now; also in_office_hours, rings_now (bool)
 POST /api/v1/admin/live-requests/{request_id}/accept?counsellor=Name   # first counsellor wins; 409 if too late
 GET  /api/v1/admin/copilot/priorities?limit=20          # who to call first: ranked open leads with reasons
 GET  /api/v1/admin/copilot/draft/{lead_id}              # a draft follow-up message (nothing is sent)
@@ -323,7 +323,7 @@ GET  /api/v1/admin/copilot/draft/{lead_id}              # a draft follow-up mess
 | Shape | Fields |
 |---|---|
 | Connect status | `request_id`, `status` (`waiting` \| `accepted` \| `busy`), `seconds_left`, `wait_seconds`, `phone_last4`, `counsellor` |
-| Settings (`PUT` body: any subset) | `concession_picker` (`grouped` \| `table`), `connect_enabled` (bool), `connect_wait_seconds` (10–120), `office_hours_start` / `office_hours_end` ("HH:MM", India time), `office_days` (0 = Monday … 6 = Sunday). 422 on an invalid value |
+| Settings (`PUT` body: any subset) | `concession_picker` (`grouped` \| `table`), `connect_enabled` (bool), `connect_any_time` (bool, default true: ring every time, 24×7; false: only during the office hours), `connect_wait_seconds` (10–120), `office_hours_start` / `office_hours_end` ("HH:MM", India time), `office_days` (0 = Monday … 6 = Sunday). 422 on an invalid value |
 
 New cards in `done.cards`:
 - `agent_plan`: `{title, steps: [{title, status: done | now | todo | skipped, detail}]}`

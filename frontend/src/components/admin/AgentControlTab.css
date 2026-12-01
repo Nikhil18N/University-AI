@@ -400,3 +400,9 @@
   .agc-tile-fields { grid-template-columns: 1fr; }
   .agc-tile-fields .agc-tile-wide { grid-column: auto; }
 }
+
+/* "Ring every time" has no effect while "Talk to a counsellor rings this panel" is off */
+.agc-setting.is-disabled .agc-setting-title,
+.agc-setting.is-disabled .agc-muted {
+  opacity: 0.55;
+}

@@ -1500,6 +1500,27 @@ def build_counsellor_level_card(step_label: str = "Preferred Programme") -> dict
     }
 
 
+def build_specialisation_card(program_key: str, step_label: str = "Choose a Specialisation") -> dict | None:
+    """The specialisations of a one-fee programme (M.Tech, M.Sc) as a selection card, like the programme card.
+    The click sends "M.Tech VLSI", which names the programme and the specialisation. None when there are none."""
+    f = _fees()
+    specs = f.specialisations(program_key)
+    if not specs:
+        return None
+    short = f.short_name(program_key)
+    tuition = f.inr(_TUITION(program_key))
+    return {
+        "type": "counsellor_program_selection",
+        "title": f"Which {short} specialisation are you interested in?",
+        "subtitle": f"The 2027-28 fee circular lists one tuition fee for every {short} specialisation.",
+        "step_label": step_label,
+        "level": None,
+        "selected_program": None,
+        "programs": [{"key": f"{program_key}:{i}", "name": f"{short} {spec}", "short": spec, "annual_tuition": tuition}
+                     for i, spec in enumerate(specs)],
+    }
+
+
 def build_counsellor_program_card(selected_program: str | None = None, step_label: str = "Step 1: Preferred Programme",
                                   level: str | None = None) -> dict:
     """Programme selection card. With `level` ("ug" / "pg") only that level's programmes are listed."""

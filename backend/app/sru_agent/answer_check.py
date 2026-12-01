@@ -25,10 +25,17 @@ NOTE = ("\n\n_I couldn't verify every amount above against the official fee data
         "Admissions Office ({phone})._")
 
 
+# The first figure of a range whose last figure is a salary / funding figure ("₹6 to ₹6.5 LPA", "₹6–6.5 LPA").
+_RANGE_TO = re.compile(r"\s*(?:to|-|–|—)\s*(?:₹|rs\.?|inr)?\s?\d[\d,]*(?:\.\d+)?", re.IGNORECASE)
+
+
 def _amounts(text: str) -> set[int]:
     out = set()
     for m in _RUPEES.finditer(text or ""):
         if _NOT_A_FEE.match(text, m.end()):
+            continue
+        rng = _RANGE_TO.match(text, m.end())
+        if rng and _NOT_A_FEE.match(text, rng.end()):
             continue
         digits = m.group(1).replace(",", "").split(".")[0]
         if digits.isdigit():

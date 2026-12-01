@@ -77,6 +77,7 @@ STEPS = ["Calculate my scholarship", "B.Tech CSE", "Telangana State Board", "Com
 def test_settings_defaults_and_validation():
     s = app_settings.current()
     assert s["concession_picker"] == "grouped" and s["connect_enabled"] is True and s["connect_wait_seconds"] == 30
+    assert s["connect_any_time"] is True
     for bad in ({"concession_picker": "list"}, {"office_hours_start": "9am"}, {"connect_wait_seconds": 5},
                 {"office_days": [9]}):
         with pytest.raises(Exception):
@@ -303,9 +304,20 @@ async def test_connect_accepted_by_a_counsellor(leads):
 
 async def test_connect_outside_office_hours_arranges_the_callback_without_a_timer(leads):
     _office(False)
+    app_settings.set_for_tests(connect_any_time=False)   # v4.19.2: "Ring every time" off -> office hours apply
     _, done = await _chat(["I want to talk to a counsellor", "Yes, send it"])  # v4.19 (P0-3): confirmed
     assert not _card(done, "counsellor_connect")
     assert "******3210" in done["answer"] and "call you back" in done["answer"] and leads
+
+
+async def test_connect_rings_every_time_outside_office_hours_by_default(leads):
+    """v4.19.2 admin "Ring every time (24x7)", on by default: the panel rings whatever the office hours."""
+    _office(False)
+    app_settings.set_for_tests(connect_any_time=True)
+    assert live_connect.rings_now() and not live_connect.in_office_hours()
+    _, done = await _chat(["I want to talk to a counsellor", "Yes, send it"])
+    req = _card(done, "counsellor_connect")
+    assert req and req["status"] == "waiting" and done["answer"].startswith("Connecting you") and leads
 
 
 async def test_connect_switched_off_in_the_admin_panel(leads):
@@ -416,6 +428,7 @@ async def test_every_button_the_fee_agent_offers_gets_a_relevant_answer(setup, l
     # Outside office hours "Talk to a counsellor" arranges the callback at once (inside, it rings the admin panel
     # first): fixed here so the result does not depend on the time the test runs.
     monkeypatch.setattr(live_connect, "in_office_hours", lambda *a, **k: False)
+    monkeypatch.setattr(live_connect, "rings_now", lambda *a, **k: False)    # v4.19.2: not ringing (24x7 off)
     base = (await _chat(setup))[-1]
     assert base["suggestions"]
     expect = {"Add hostel to my fee": "hostel", "Change hostel": "hostel", "Documents needed for the concession": "document",

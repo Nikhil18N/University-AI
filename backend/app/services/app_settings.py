@@ -280,6 +280,9 @@ class ChatSettings(BaseModel):
                     "or 'table' (all 19 rows).")
     connect_enabled: bool = Field(
         True, description="'Talk to a counsellor' rings the admin panel and waits before arranging a callback.")
+    connect_any_time: bool = Field(
+        True, description="Ring every time a student asks to talk to a counsellor, at any hour (24x7). Off: only "
+                          "during the office hours below; outside them the callback is arranged straight away.")
     fee_questions: Literal["evaluate_first", "fee_card"] = Field(
         "evaluate_first",
         description="A fee question ('B.Tech CSE fees'): 'evaluate_first' checks the student's marks and eligibility, "

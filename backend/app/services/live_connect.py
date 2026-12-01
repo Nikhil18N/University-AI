@@ -38,6 +38,14 @@ def in_office_hours(now: datetime | None = None) -> bool:
     return start <= hhmm < end
 
 
+def rings_now(now: datetime | None = None) -> bool:
+    """True when "Talk to a counsellor" rings the admin panel now: the switch is on, and either "ring every time"
+    is on (24x7, the default) or it is within the office hours."""
+    if not app_settings.get("connect_enabled"):
+        return False
+    return bool(app_settings.get("connect_any_time")) or in_office_hours(now)
+
+
 def next_opening(now: datetime | None = None) -> str:
     """'tomorrow morning at 09:00', 'Monday at 09:00', or 'today at 09:00'."""
     now = (now or datetime.now(IST)).astimezone(IST)

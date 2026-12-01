@@ -10,7 +10,7 @@ export function useLiveRequests(adminKey: string, everyMs = 4000) {
     try {
       const r = await fetchLiveRequests(adminKey);
       setRequests(r.requests);
-      setInHours(r.in_office_hours);
+      setInHours(r.rings_now ?? r.in_office_hours);   // ringing now (24x7 or office hours)
     } catch {
       /* keep the last list; try again on the next tick */
     }

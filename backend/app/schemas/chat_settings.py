@@ -17,6 +17,7 @@ class ChatSettingsUpdate(BaseModel):
 
     concession_picker: Optional[Literal["grouped", "table"]] = None
     connect_enabled: Optional[bool] = None
+    connect_any_time: Optional[bool] = None
     ai_answers: Optional[bool] = None
     suggestion_chips: Optional[Literal["questions_only", "always"]] = None
     fee_questions: Optional[Literal["evaluate_first", "fee_card"]] = None
