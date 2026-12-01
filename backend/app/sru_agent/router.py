@@ -112,6 +112,11 @@ def _save_turn_later(session_id, conv_id, message, event, started_at, channel=No
         _turn_queues.pop(key, None)
 
 
+async def _undo_edit(session_id, conv_id, undo: dict) -> None:
+    await memory.restore_turn_snapshot(session_id, conv_id, undo["live"])
+    await memory.save_turn_snapshot(session_id, conv_id, undo["snapshot"])
+
+
 def set_conversation_resolver(fn):
     """Optional. fn: async (session_id, conversation_id, message) -> str
     Use it to resolve or create a persistent conversation before the agent stream begins."""
@@ -205,12 +210,15 @@ async def agent_stream(req: AgentRequest, request: Request = None):
             user_message_id, message_id = str(uuid.uuid4()), str(uuid.uuid4())
             user_metadata: dict = {"source": req.source}
             reply_ctx = None
+            edit_undo: dict | None = None   # what to put back if the edited answer is never completed
             try:
                 if req.edit_of:
                     if not conv_id:
                         raise message_actions.MessageActionError("Only your latest message can be edited.")
-                    snap = await message_actions.prepare_edit(req.session_id, conv_id, req.edit_of,
-                                                              await memory.get_turn_snapshot(req.session_id, conv_id))
+                    snap = await message_actions.check_edit(req.session_id, conv_id, req.edit_of,
+                                                            await memory.get_turn_snapshot(req.session_id, conv_id))
+                    # Dec 2026 audit (finding 7): the original turn stays as it is until the replacement is saved
+                    edit_undo = {"live": await memory.capture_turn_state(req.session_id, conv_id), "snapshot": snap}
                     await memory.restore_turn_snapshot(req.session_id, conv_id, snap)
                     user_metadata.update(edited=True, edited_from=req.edit_of)
                 if req.reply_to:
@@ -225,69 +233,83 @@ async def agent_stream(req: AgentRequest, request: Request = None):
             started_at = datetime.now(timezone.utc)
             started_perf = time.perf_counter()
             first_token_perf = None
-            async for event in run_agent(
-                req.message,
-                req.session_id,
-                conv_id,
-                require_contact_details=True,
-                form=req.form.model_dump() if req.form else None,
-                source=req.source,
-                reply_context=reply_ctx,
-                turn_id=user_message_id,
-            ):
-                # Before the answer is complete a gone client stops the turn; a completed turn ("done") is always
-                # saved below, even if the student already left: its callback, profile and state are applied
-                # (v4.19.3 audit).
-                if event["type"] != "done" and await _client_disconnected(request):
-                    return
-                if event["type"] == "token" and first_token_perf is None:
-                    first_token_perf = time.perf_counter()
-                if event["type"] == "done":
-                    first_token_ms = (
-                        round((first_token_perf - started_perf) * 1000, 1)
-                        if first_token_perf is not None
-                        else None
-                    )
-                    total_ms = round((time.perf_counter() - started_perf) * 1000, 1)
-                    event["timings"] = {
-                        "first_token_ms": first_token_ms,
-                        "total_ms": total_ms,
-                    }
-                    if isinstance(event.get("telemetry"), dict) and event["telemetry"].get("first_token_ms") is None and first_token_ms is not None:
-                        event["telemetry"]["first_token_ms"] = first_token_ms
-                    log.info(
-                        "AGENT_SSE_TIMING: session=%s conv=%s first_token_ms=%s total_ms=%.1f",
-                        (req.session_id or "")[:8],
-                        str(conv_id or "")[:8],
-                        first_token_ms,
-                        total_ms,
-                    )
-                    # What the chat now knows about the student, so Settings > My details stays in step.
-                    try:
-                        event["profile"] = memory.public_profile(await memory.get_profile(req.session_id))
-                    except Exception:
-                        event["profile"] = {}
-                if event["type"] == "done":
-                    event.update(message_id=message_id, user_message_id=user_message_id, user_metadata=user_metadata)
-                    # a turn that completed an external action (callback / visit request) cannot be edited later
-                    try:
-                        profile_now = await memory.get_profile(req.session_id)
-                        snap = await memory.get_turn_snapshot(req.session_id, conv_id) or {}
-                        acted = any(t.get("is_action") and t.get("status") in ("saved", "ok", "cancelled")
-                                    for t in event.get("tools_used") or [])
-                        if acted or (profile_now.get("last_lead_id") or None) != (snap.get("lead_id") or None):
-                            await memory.mark_turn_snapshot(req.session_id, conv_id, action_done=True)
-                            user_metadata["action_done"] = True   # saved with the message: no Edit after a refresh
-                    except Exception:
-                        log.exception("turn snapshot not updated")
-                if event["type"] == "done" and _on_turn_complete:
-                    # Saved after the student has the answer (it used to hold the cards back by about
-                    # 1.5 seconds). In order per conversation, and a reopened chat still shows it.
-                    _save_turn_later(req.session_id, conv_id, req.message, event, started_at,
-                                     req.channel if req.channel in ("web", "widget") else None)
-                    if await _client_disconnected(request):
+            completed = False
+            try:
+                async for event in run_agent(
+                    req.message,
+                    req.session_id,
+                    conv_id,
+                    require_contact_details=True,
+                    form=req.form.model_dump() if req.form else None,
+                    source=req.source,
+                    reply_context=reply_ctx,
+                    turn_id=user_message_id,
+                ):
+                    # Before the answer is complete a gone client stops the turn; a completed turn ("done") is always
+                    # saved below, even if the student already left: its callback, profile and state are applied
+                    # (v4.19.3 audit).
+                    if event["type"] != "done" and await _client_disconnected(request):
                         return
-                yield _sse(event)
+                    if event["type"] == "token" and first_token_perf is None:
+                        first_token_perf = time.perf_counter()
+                    if event["type"] == "done":
+                        first_token_ms = (
+                            round((first_token_perf - started_perf) * 1000, 1)
+                            if first_token_perf is not None
+                            else None
+                        )
+                        total_ms = round((time.perf_counter() - started_perf) * 1000, 1)
+                        event["timings"] = {
+                            "first_token_ms": first_token_ms,
+                            "total_ms": total_ms,
+                        }
+                        if isinstance(event.get("telemetry"), dict) and event["telemetry"].get("first_token_ms") is None and first_token_ms is not None:
+                            event["telemetry"]["first_token_ms"] = first_token_ms
+                        log.info(
+                            "AGENT_SSE_TIMING: session=%s conv=%s first_token_ms=%s total_ms=%.1f",
+                            (req.session_id or "")[:8],
+                            str(conv_id or "")[:8],
+                            first_token_ms,
+                            total_ms,
+                        )
+                        # What the chat now knows about the student, so Settings > My details stays in step.
+                        try:
+                            event["profile"] = memory.public_profile(await memory.get_profile(req.session_id))
+                        except Exception:
+                            event["profile"] = {}
+                    if event["type"] == "done":
+                        event.update(message_id=message_id, user_message_id=user_message_id, user_metadata=user_metadata)
+                        # a turn that completed an external action (callback / visit request) cannot be edited later
+                        try:
+                            profile_now = await memory.get_profile(req.session_id)
+                            snap = await memory.get_turn_snapshot(req.session_id, conv_id) or {}
+                            acted = any(t.get("is_action") and t.get("status") in ("saved", "ok", "cancelled")
+                                        for t in event.get("tools_used") or [])
+                            if acted or (profile_now.get("last_lead_id") or None) != (snap.get("lead_id") or None):
+                                await memory.mark_turn_snapshot(req.session_id, conv_id, action_done=True)
+                                user_metadata["action_done"] = True   # saved with the message: no Edit after a refresh
+                        except Exception:
+                            log.exception("turn snapshot not updated")
+                    if event["type"] == "done":
+                        completed = True
+                    if event["type"] == "done" and _on_turn_complete:
+                        # Saved after the student has the answer (it used to hold the cards back by about
+                        # 1.5 seconds). In order per conversation, and a reopened chat still shows it.
+                        _save_turn_later(req.session_id, conv_id, req.message, event, started_at,
+                                         req.channel if req.channel in ("web", "widget") else None)
+                        if await _client_disconnected(request):
+                            return
+                    yield _sse(event)
+            finally:
+                if edit_undo is not None and not completed:
+                    # the new answer failed or the student left before it was complete: nothing was superseded, so
+                    # put back the state after the original turn and its edit snapshot (the edit can be retried)
+                    undo = memory.in_background(_undo_edit(req.session_id, conv_id, edit_undo), "edit rollback")
+                    if undo is not None:
+                        try:
+                            await asyncio.shield(undo)
+                        except BaseException:   # cancelled with the request: the rollback still finishes
+                            pass
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

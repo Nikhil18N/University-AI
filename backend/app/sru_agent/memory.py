@@ -521,6 +521,16 @@ async def mark_turn_snapshot(session_id: str, conversation_id: str | None, **fie
         await save_turn_snapshot(session_id, conversation_id, snap)
 
 
+async def capture_turn_state(session_id: str, conversation_id: str | None) -> dict:
+    """The live profile, conversation state and history (restore_turn_snapshot puts them back): kept while an edit
+    is answered, so a failed edit leaves the conversation exactly as it was."""
+    import copy
+    profile, state, history = await asyncio.gather(
+        get_profile(session_id), get_conversation_state(session_id, conversation_id),
+        get_history(session_id, conversation_id))
+    return {"profile": copy.deepcopy(profile), "state": copy.deepcopy(state), "history": copy.deepcopy(history)}
+
+
 async def restore_turn_snapshot(session_id: str, conversation_id: str | None, snapshot: dict) -> None:
     """Put back the profile, the conversation state (cache and database) and the history from before the turn."""
     await replace_profile(session_id, dict(snapshot.get("profile") or {}))

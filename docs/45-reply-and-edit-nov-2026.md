@@ -21,6 +21,13 @@
    puts the snapshot back (`memory.restore_turn_snapshot`), archives the edited message and everything after it
    (`metadata.superseded = true`, never deleted, hidden from the chat and the model's history) and answers the new
    text. The fee engine recalculates from the corrected details.
+   *Dec 2026 audit (finding 7):* the archiving happens only when the replacement turn is saved, in the same
+   database transaction (`message_actions.supersede_for_edit`, called by `agent_bridge.agent_turn_logger`). If the
+   new answer fails or the student leaves before it completes, the router puts back the state from after the
+   original turn and its edit snapshot (`memory.capture_turn_state`, `router._undo_edit`): the original turn is
+   still shown (also after a refresh) and the edit can be retried. A second copy of an edit that was saved is
+   refused (the original is no longer the latest message), and the widget shows the original turn again whenever
+   an edit fails.
 4. The chat then **replays** the student's later button choices, in order, while each new answer asks the same
    step again (the same option offered, or the same card as when the student chose it). So 870 → 950 out of 1000
    gives the new scholarship slab and the new fee summary without asking again; a choice that no longer applies is

@@ -1081,10 +1081,13 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
         setError(err.message || "Failed to get response.");
         replayRef.current = [];
         setIsReplaying(false);
-        if ((err as { code?: string }).code === "message_action") {
-          // the server refused the reply / edit and changed nothing: the chat goes back to how it was
+        const refused = (err as { code?: string }).code === "message_action";
+        if (refused || (action.editOf && action.restoreOnRefusal)) {
+          // the server refused the reply / edit, or the edited answer failed before it was saved: either way the
+          // server kept the original turn (Dec 2026 audit, finding 7), so the chat shows it again as it was
           if (action.restoreOnRefusal) {
             setMessages(action.restoreOnRefusal);
+            if (!refused) setError("Your edit was not saved, and your original message is unchanged. Please try the edit again.");
           } else {
             setMessages((prev) => prev.filter((m) => m.id !== shownUserMsgId && m.id !== assistantMsgId));
             setWidgetInput(text);

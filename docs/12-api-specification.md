@@ -366,7 +366,7 @@ Callback / visit leads carry `metadata.case`: `program`, `marks`, `scholarship`,
 | Field | Meaning | Refused (SSE `error`, `code: "message_action"`, nothing changed) when |
 |---|---|---|
 | `reply_to` | The student replies to this saved message (a fee card's message included). The model is given that message and, for a fee card, that card's own estimate, and is told when a newer estimate exists. | the message is not in this student's conversation |
-| `edit_of` | This message replaces the student's latest **typed** message. The state from before that message is restored; it and every later message are archived (`metadata.superseded`, never deleted); the new text is answered. | it is not the latest typed message, it was a button choice, the state from before it is no longer kept, or that turn or a later one started an admissions request (callback / visit) |
+| `edit_of` | This message replaces the student's latest **typed** message. The state from before that message is restored; the new text is answered; when that answer is saved, it and every later message are archived in the same transaction (`metadata.superseded`, never deleted). If the answer fails or the connection drops first, nothing is archived and the earlier state is put back, so the edit can be retried. | it is not the latest typed message, it was a button choice, the state from before it is no longer kept, or that turn or a later one started an admissions request (callback / visit) |
 
 The `done` event now also carries `message_id` (the saved answer), `user_message_id` (the saved student message)
 and `user_metadata` (`source`, and when set `edited`, `reply_to`, `action_done`). Both messages are saved with
