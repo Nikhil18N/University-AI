@@ -69,7 +69,8 @@ export interface FeeConfig {
 }
 
 export interface ParsedScore {
-  status: "empty" | "ok" | "invalid";
+  /** "ambiguous": the text holds two different plausible scores ("92% and 850/1000"); `options` lists them. */
+  status: "empty" | "ok" | "invalid" | "ambiguous";
   /** The exam this score belongs to. May differ from the one selected in the dropdown. */
   examKey: string;
   /** True when the typed text itself named a different exam ("EAPCET 9000") or could only be one. */
@@ -80,6 +81,8 @@ export interface ParsedScore {
   display: string;
   /** Why the entry could not be used. */
   message?: string;
+  /** For "ambiguous": the scores found, as the student can type them back ("92%", "850/1000"). */
+  options?: string[];
 }
 
 export interface EstimateSemester {
@@ -105,6 +108,11 @@ export interface Estimate {
 }
 
 const PERCENT_EXAMS = new Set(["state_board", "cbse"]);
+
+/** Numbers that name the class, stage or academic year, never a score ("12th", "10+2", "class 12", "2nd year",
+ * "2027-28", "in 2026"). */
+const LABEL_NUMBERS =
+  /\b1[0-2]\s*(?:th|st)\b|\b10\s*\+\s*2\b|\b(?:class|std|standard|grade)\s*1[0-2]\b|\b[12]\s*(?:st|nd)\s*year\b|\b20\d\d\s*[-–]\s*\d{2,4}\b|\b(?:in|year|of|for)\s+20\d\d\b/gi;
 
 /** Words in the typed text that name an exam. Checked in this order. */
 const EXAM_HINTS: { key: string; pattern: RegExp }[] = [
@@ -168,13 +176,40 @@ export function parseScore(program: FeeProgram, selectedExamKey: string, raw: st
     }
   }
 
-  // 2. The numbers. "4,500" is one number; "850/1000" or "850 out of 1000" is a fraction.
-  const cleaned = text.replace(/(\d),(?=\d)/g, "$1");
-  const fraction = cleaned.match(/(\d+(?:\.\d+)?)\s*(?:\/|out\s+of)\s*(\d+(?:\.\d+)?)/i);
-  const first = cleaned.match(/\d+(?:\.\d+)?/);
-  if (!first) return invalid("Please type your marks, percentage or rank as a number.", examKey);
-  const num = parseFloat(first[0]);
-  const hasPercentSign = /\d\s*%(?!\s*ile)/i.test(cleaned);
+  // 2. The numbers. "4,500" is one number; "850/1000" or "850 out of 1000" is a fraction. Numbers that only name
+  // the class or the year ("12th", "10+2", "class 12", "2nd year", "2027-28") are not scores (audit finding 3:
+  // "12th 92%" was read as 12%, "10+2: 92%" as 10%).
+  const noCommas = text.replace(/(\d),(?=\d)/g, "$1");
+  // A minus at the very start ("-95%", "- 95") or stuck to a number ("score -95") is negative; a dash between
+  // words is a separator ("Class 12 - 92%"), and one between digits is a range or year ("2027-28").
+  if (/^\s*[-−–]\s*\d/.test(noCommas) || /(?:^|[\s(:,])[-−–]\d/.test(noCommas)) {
+    return invalid("A score cannot be negative. Please type your marks, percentage or rank.", examKey);
+  }
+  const cleaned = noCommas.replace(LABEL_NUMBERS, " ");
+  const fractions = [...cleaned.matchAll(/(\d+(?:\.\d+)?)\s*(?:\/|out\s+of)\s*(\d+(?:\.\d+)?)/gi)];
+  const rest = fractions.reduce((t, f) => t.replace(f[0], " "), cleaned);
+  const singles = [...rest.matchAll(/(\d+(?:\.\d+)?)(\s*%(?!\s*ile))?/gi)];
+  type Candidate = { text: string; fraction?: [number, number]; num: number; percent: boolean };
+  const candidates: Candidate[] = [
+    ...fractions.map((f) => ({ text: `${f[1]}/${f[2]}`, fraction: [parseFloat(f[1]), parseFloat(f[2])] as [number, number],
+                               num: parseFloat(f[1]), percent: false })),
+    ...singles.map((m) => ({ text: m[2] ? `${m[1]}%` : m[1], num: parseFloat(m[1]), percent: Boolean(m[2]) })),
+  ];
+  if (!candidates.length) return invalid("Please type your marks, percentage or rank as a number.", examKey);
+  // Two different plausible scores ("92% and 850/1000", "rank 9000 and 92%"): ask which one, never guess.
+  const keyOf = (c: Candidate) => (c.fraction ? round2((c.fraction[0] / c.fraction[1]) * 100) : c.num);
+  const distinct = [...new Map(candidates.map((c) => [keyOf(c), c])).values()];
+  if (distinct.length > 1) {
+    const options = distinct.map((c) => c.text);
+    return {
+      status: "ambiguous", examKey, switched: examKey !== fallbackExam, display: "", options,
+      message: `I found more than one score (${options.join(" and ")}). Which one should I use?`,
+    };
+  }
+  const chosen = distinct[0];
+  const fraction = chosen.fraction ? [chosen.text, String(chosen.fraction[0]), String(chosen.fraction[1])] : null;
+  const num = chosen.num;
+  const hasPercentSign = chosen.percent;
 
   // 3. Text that can only be one kind of score, whatever is selected.
   if (!hint) {

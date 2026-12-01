@@ -69,6 +69,34 @@ eq(calculateParams("btech_cse", parse("EAPCET 9000"), "none"),
   "request sent to the backend");
 eq([inr(255000), rupees("₹2,55,000")], ["₹2,55,000", 255000], "rupee formatting");
 
+// Audit finding 3 (Dec 2026): class labels are not scores, negatives are refused, two scores are asked about.
+// B.Tech CSE under the 2027-28 policy: 92% is the 30% slab, however it is typed.
+for (const t of ["92%", "12th 92%", "10+2: 92%", "920/1000", "12th: 920 out of 1000", "Class 12 - 92%",
+                 "Inter 2nd year 92%", "92% in 2026", "92% (920/1000)"]) {
+  const p = parse(t);
+  eq([p.status, p.examKey, p.value], ["ok", "state_board", 92], `"${t}" is 92%`);
+  eq(matchSlab(cse, p.examKey, p.value), 30, `"${t}" gives the 30% scholarship`);
+}
+for (const t of ["-95%", "- 95", "−92%"]) {
+  const p = parse(t);
+  eq(p.status, "invalid", `"${t}" is refused`);
+  assert.match(p.message, /negative/);
+  checks++;
+}
+{
+  const p = parse("92% and 850/1000");
+  eq(p.status, "ambiguous", "two different scores: ask");
+  eq([...p.options].sort(), ["850/1000", "92%"], "both offered back");
+  const q = parse("rank 9000 and 92%");
+  eq(q.status, "ambiguous", "a rank and a percentage: ask");
+}
+// the other score kinds keep working
+eq([parse("EAPCET rank 4,500").examKey, parse("EAPCET rank 4,500").value], ["eapcet_rank", 4500], "EAPCET rank");
+eq([parse("jee 92.4 percentile").examKey, parse("jee 92.4 percentile").value], ["jee_percentile", 92.4], "JEE");
+eq([parse("IB 36").examKey, parse("IB 36").value], ["ib", 36], "IB");
+eq([parse("cbse 460/500").examKey, parse("cbse 460/500").value], ["cbse", 92], "CBSE fraction");
+eq(parse("460", "cbse").value, 92, "CBSE raw marks out of 500");
+
 // ---- 2. the calculator's arithmetic equals the backend's, case by case --------------------
 for (const c of cases) {
   const program = prog(c.program);

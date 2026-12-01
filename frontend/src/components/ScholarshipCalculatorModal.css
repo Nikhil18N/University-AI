@@ -1340,3 +1340,51 @@
   border-color: rgba(245, 158, 11, 0.35);
   color: #fcd34d;
 }
+
+/* Fee with hostel / bus could not be worked out: say so and offer Retry (no total is shown or shared). */
+.calc-sem-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  color: #9a3412;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+}
+.calc-retry-btn,
+.calc-ambiguous-btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid #1d4ed8;
+  background: #ffffff;
+  color: #1d4ed8;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.calc-retry-btn:hover,
+.calc-ambiguous-btn:hover {
+  background: #eff6ff;
+}
+.calc-retry-btn:focus-visible,
+.calc-ambiguous-btn:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+.calc-ambiguous {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.calc-ambiguous-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.calc-footer-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

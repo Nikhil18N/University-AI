@@ -115,3 +115,11 @@ jobs:
       - name: Run frontend unit checks
         working-directory: frontend
         run: npm test
+
+      - name: Install the Playwright browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser tests (mocked API, no model or network)
+        working-directory: frontend
+        run: npm run test:e2e

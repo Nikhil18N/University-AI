@@ -48,6 +48,24 @@ interface Props {
 }
 
 const ADMISSIONS_WHATSAPP = "918331003030";
+
+/** One answer from the fee engine, with the exact inputs it was asked for. */
+interface Quote {
+  key: string;
+  status: "loading" | "ok" | "error";
+  hostelChoice: string;
+  includeBus: boolean;
+  display: string;
+  estimate?: Estimate;
+}
+
+/** The estimate on screen: the table, the total, WhatsApp and "Ask SRU Buddy" all read this one object. */
+interface Shown {
+  estimate: Estimate;
+  hostelChoice: string;
+  includeBus: boolean;
+  display: string;
+}
 const HOSTEL_ORDER = ["non_ac_4", "non_ac_3", "ac_4", "ac_3"];
 
 export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Props) {
@@ -122,23 +140,30 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
   );
   const needsBackend = includeHostel || includeBus;
 
-  // Confirm with the backend (the same engine the chat agent uses). A slow answer for an
-  // older entry is ignored: only the answer for what is on screen now is shown.
+  // Confirm with the backend (the same engine the chat agent uses). Each answer is stored with the exact
+  // inputs it was asked for (and the attempt number, for Retry); an answer for anything else - an older
+  // score, the room picked before the current one - is never shown or shared.
   const inputsKey = `${program.id}|${examKey}|${hasScore ? parsed.value : ""}|${hostelChoice}|${includeBus}`;
-  const [confirmed, setConfirmed] = useState<{ key: string; estimate: Estimate } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const quoteKey = `${inputsKey}#${attempt}`;
+  const [quote, setQuote] = useState<Quote | null>(null);
   useEffect(() => {
     if (!hasScore) return;
     let stale = false;
     const controller = new AbortController();
+    const asked: Quote = {
+      key: quoteKey, status: "loading", hostelChoice, includeBus, display: parsed.display,
+    };
     const timer = window.setTimeout(() => {
       calculateAgentFee(calculateParams(program.id, parsed, hostelChoice, includeBus), controller.signal)
         .then((res) => {
-          if (res?.status === "ok" && !stale) {
-            setConfirmed({ key: inputsKey, estimate: estimateFromBackend(res) });
-          }
+          if (stale) return;
+          setQuote(res?.status === "ok"
+            ? { ...asked, status: "ok", estimate: estimateFromBackend(res) }
+            : { ...asked, status: "error" });
         })
         .catch(() => {
-          /* offline or waking up: the day-scholar estimate from the fee table stays on screen */
+          if (!stale) setQuote({ ...asked, status: "error" });
         });
     }, 350);
     return () => {
@@ -147,19 +172,31 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
       controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inputsKey]);
+  }, [quoteKey]);
 
-  const isConfirmed = Boolean(confirmed && confirmed.key === inputsKey);
-  // With hostel or bus chosen, only the engine's own answer is shown (never a figure worked out here).
-  const estimate: Estimate = isConfirmed && confirmed ? confirmed.estimate : localEstimate;
+  const current = quote && quote.key === quoteKey ? quote : null;
+  const isConfirmed = current?.status === "ok";
+  // What is on screen and what is shared are ONE snapshot. Day scholar: the engine's slab row from the fee
+  // table until the backend confirms it. Hostel or bus: only the engine's answer for exactly these options;
+  // until it arrives (or if it fails) there is no total to show or share.
+  const shown: Shown | null = isConfirmed && current?.estimate
+    ? { estimate: current.estimate, hostelChoice: current.hostelChoice, includeBus: current.includeBus,
+        display: current.display }
+    : needsBackend
+      ? null
+      : { estimate: localEstimate, hostelChoice: "none", includeBus: false, display: parsed.display };
+  const estimate: Estimate = shown?.estimate || localEstimate;
   const optionsPending = needsBackend && !isConfirmed;
+  const optionsFailed = needsBackend && current?.status === "error";
   const pct = estimate.scholarshipPercent;
   const matchedRange = program.slabs.find((s) => s.scholarship_percent === pct)?.ranges[examKey] || "";
   const belowMinimum =
     hasScore && (examKey === "state_board" || examKey === "cbse") && (parsed.value as number) < program.minimum_percent;
   const year = config.academic_year;
   const shortProgramName = program.name.split(" (")[0];
-  const hostelLabel = config.hostel_labels[hostelKey] || hostelKey;
+  const shownHostelLabel = shown && shown.hostelChoice !== "none"
+    ? config.hostel_labels[shown.hostelChoice] || shown.hostelChoice
+    : "";
   const charge = (key: string) => config.charges[key]?.amount || 0;
 
   const concessionGroups = useMemo(() => {
@@ -201,7 +238,7 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
       setValidationError("Please enter your marks (out of 1000), percentage (%), or EAPCET rank.");
       return;
     }
-    if (parsed.status === "invalid") {
+    if (parsed.status === "invalid" || parsed.status === "ambiguous") {
       setValidationError(parsed.message || "Please check the score you entered.");
       return;
     }
@@ -285,18 +322,19 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
   };
 
   const handleWhatsAppShare = () => {
-    if (!hasScore) return;
+    if (!hasScore || !shown) return; // hostel / bus total not confirmed yet: nothing to share
+    const e = shown.estimate;
     const lines = [
       `Hello SR University Admissions! I calculated my fee estimate for ${program.name} (Admissions ${year}).`,
-      `• Score/Rank: ${parsed.display}`,
-      `• Merit scholarship: ${pct}%`,
-      `• Net tuition: ${inr(estimate.netSem)}/sem (${inr(estimate.netYear)}/year)`,
+      `• Score/Rank: ${shown.display}`,
+      `• Merit scholarship: ${e.scholarshipPercent}%`,
+      `• Net tuition: ${inr(e.netSem)}/sem (${inr(e.netYear)}/year)`,
     ];
-    if (includeHostel) lines.push(`• Hostel: ${hostelLabel}`);
-    if (includeBus) lines.push("• University bus: yes");
+    lines.push(shownHostelLabel ? `• Hostel: ${shownHostelLabel}` : "• Hostel: none (day scholar)");
+    if (shown.includeBus) lines.push("• University bus: yes");
     lines.push(
-      ...estimate.semesters.map((s) => `• Semester ${s.semester}: ${inr(s.total)}`),
-      `• Total 1st year: ${inr(estimate.firstYearTotal)} (application form ${inr(estimate.applicationFee)} separately)`,
+      ...e.semesters.map((s) => `• Semester ${s.semester}: ${inr(s.total)}`),
+      `• Total 1st year: ${inr(e.firstYearTotal)} (application form ${inr(e.applicationFee)} separately)`,
       "Please share further admission and counselling guidance."
     );
     window.open(`https://wa.me/${ADMISSIONS_WHATSAPP}?text=${encodeURIComponent(lines.join("\n"))}`, "_blank");
@@ -460,12 +498,32 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
                 </span>
               </div>
             )}
+            {parsed.status === "ambiguous" && (
+              <div className="calc-error-banner calc-ambiguous" role="group" aria-label="Which score should I use?">
+                <span>{parsed.message}</span>
+                <div className="calc-ambiguous-options">
+                  {(parsed.options || []).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      className="calc-ambiguous-btn"
+                      onClick={() => {
+                        setEnteredScore(opt);
+                        setValidationError(null);
+                      }}
+                    >
+                      Use {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {parsed.status === "invalid" && !validationError && (
               <div className="calc-error-banner" style={{ marginTop: "4px" }}>
                 <span>{parsed.message}</span>
               </div>
             )}
-            {validationError && (
+            {validationError && parsed.status !== "ambiguous" && (
               <div className="calc-error-banner" style={{ marginTop: "4px" }}>
                 <span>{validationError}</span>
               </div>
@@ -598,7 +656,14 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
                 </div>
               )}
 
-              {optionsPending ? (
+              {optionsFailed ? (
+                <div className="calc-sem-pending calc-sem-failed" role="alert">
+                  <span>We could not work out the fee with these options just now.</span>
+                  <button type="button" className="calc-retry-btn" onClick={() => setAttempt((a) => a + 1)}>
+                    Retry
+                  </button>
+                </div>
+              ) : optionsPending ? (
                 <div className="calc-sem-pending" role="status">Working out your semester fees with these options…</div>
               ) : (
                 <div className="calc-sem-table-wrap">
@@ -782,22 +847,32 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
             </div>
 
             <div className="calc-footer-actions">
-              <button type="button" className="btn-whatsapp" onClick={handleWhatsAppShare}>
+              <button
+                type="button"
+                className="btn-whatsapp"
+                onClick={handleWhatsAppShare}
+                disabled={!shown}
+                title={shown ? undefined : "Available once the fee with your options is worked out"}
+              >
                 <span>💬 Send Estimate to WhatsApp</span>
               </button>
-              <button type="button" className="btn-print" onClick={handlePrint}>
+              <button type="button" className="btn-print" onClick={handlePrint} disabled={!shown}>
                 <span>🖨️ Download / Print PDF</span>
               </button>
               <button
                 type="button"
                 className="btn-ask-buddy"
+                disabled={!shown}
                 onClick={() => {
+                  if (!shown) return;
                   onClose();
-                  const hostelText = includeHostel ? `, with ${hostelLabel} hostel` : "";
+                  const hostelText = shownHostelLabel
+                    ? `, with ${shownHostelLabel} hostel (first-year total ${inr(shown.estimate.firstYearTotal)})`
+                    : "";
                   onAskBuddy(
-                    `I used the fee calculator for ${program.name} with ${parsed.display}. It shows a ${pct}% merit ` +
-                      `scholarship and ${inr(estimate.netSem)} tuition per semester${hostelText}. ` +
-                      `Please confirm this and tell me the next steps for admission.`
+                    `I used the fee calculator for ${program.name} with ${shown.display}. It shows a ` +
+                      `${shown.estimate.scholarshipPercent}% merit scholarship and ${inr(shown.estimate.netSem)} ` +
+                      `tuition per semester${hostelText}. Please confirm this and tell me the next steps for admission.`
                   );
                 }}
               >

@@ -58,3 +58,7 @@ evaluation/original_conversations*.md
 evaluation/conversation_analysis.json
 evaluation/corrected_examples.jsonl
 evaluation/thumbs_up_pairs.jsonl
+
+# Playwright browser-test output (frontend/e2e)
+frontend/test-results/
+frontend/playwright-report/
