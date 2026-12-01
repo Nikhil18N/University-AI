@@ -151,6 +151,17 @@ _CAMPUS_TOUR_DISPATCH_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# A message that asks ABOUT the campus (facilities, student life, clubs...) is a question to answer, not a request for
+# a tour: "I'm new and curious to explore the campus. Can you tell me about the facilities, student life, clubs..."
+# used to get only the Virtual Tour / In-Person Visit choice (Dec 2026).
+_CAMPUS_CONTENT_QUESTION = re.compile(
+    r"\b(?:facilit(?:y|ies)|amenit(?:y|ies)|infrastructure|student\s+life|campus\s+life|life\s+(?:at|on)\s+campus|"
+    r"clubs?|societ(?:y|ies)|cultur(?:e|al)|events?|fests?|festivals?|sports?|games|gym|hostels?|food|mess|canteen|"
+    r"cafeteria|library|labs?|laborator(?:y|ies)|classrooms?|placements?|courses?|programmes?|programs?|fees?|"
+    r"scholarships?|transport|bus(?:es)?|wi-?fi|medical|health|safety|security|accommodation|activities)\b",
+    re.IGNORECASE,
+)
+
 _PLACEMENT_GUARANTEE_PATTERN = re.compile(
     r"(?:"
     r"\b(?:guarantee|guaranteed|assure|assured|assurance|promise|promised)\b.*?\b(?:placements?|jobs?)\b|"
@@ -533,12 +544,15 @@ def classify_agent_intent(message: str, state: dict | None = None) -> AgentInten
     if _IN_PERSON_TOUR_PATTERN.search(msg):
         return "CAMPUS_VISIT_INFO"
 
-    # 5d. General Campus Tour inquiry (presents both Virtual and In-Person options)
-    if _CAMPUS_TOUR_DISPATCH_PATTERN.search(msg):
+    asks_about_campus = bool(_CAMPUS_CONTENT_QUESTION.search(msg))
+
+    # 5d. General Campus Tour inquiry (presents both Virtual and In-Person options) - only when the message is about
+    # the tour itself; a question about facilities / student life is answered, not turned into a tour choice
+    if _CAMPUS_TOUR_DISPATCH_PATTERN.search(msg) and not asks_about_campus:
         return "CAMPUS_TOUR_DISPATCH"
 
     # 6. General campus visit inquiry
-    if any(pattern in msg for pattern in _VISIT_INFO_PATTERNS):
+    if any(pattern in msg for pattern in _VISIT_INFO_PATTERNS) and not asks_about_campus:
         return "CAMPUS_VISIT_INFO"
 
     # 6b. Placement guarantee / 100% placement assistance inquiry

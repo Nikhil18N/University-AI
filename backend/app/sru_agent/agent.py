@@ -3156,6 +3156,11 @@ async def run_agent(
                 return
             cards.extend(c for c in cards_to_show if c not in cards)
             facts_note = fact_service.format_facts_for_prompt(picked)
+        elif fact_aspects and intent == "GENERAL" and not step_answer:
+            # A campus question (facilities, student life, clubs...) sent from a tile or chip: the model answers it
+            # with the verified facts for it, like a typed one (Dec 2026: it got only the tour choice).
+            picked = fact_service.retrieve(message, k=6, exclude=list(conv_state.get("facts_shown") or []))
+            facts_note = fact_service.format_facts_for_prompt(picked) if picked else None
         lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
         if lib_note:
             facts_note = lib_note + ("\n" + facts_note if facts_note else "")
