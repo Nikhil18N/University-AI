@@ -142,8 +142,10 @@ def _hostel_included(message: str) -> QuickAnswer:
         ["Calculate my fee", "Hostel life", "Hostel deposits"])
 
 
-def _per_semester(message: str) -> QuickAnswer:
-    key = fees.find_program(message or "") or "btech_cse"
+def _per_semester(message: str, program: str | None = None) -> QuickAnswer | None:
+    key = fees.find_program(message or "") or program or "btech_cse"
+    if not key or key not in fees.load_data().get("programs", {}):
+        return None
     r = fees.calculate_fee(key)
     extras = ", ".join(f"{i['item'].lower()} {i['amount']}" for i in r["semester_1"]["items"] if i["kind"] != "tuition")
     return QuickAnswer(
@@ -157,8 +159,10 @@ def _per_semester(message: str) -> QuickAnswer:
         ["Calculate my fee", f"{fees.short_name(key)} fees", "Scholarships"])
 
 
-def _course_total(message: str) -> QuickAnswer:
-    key = fees.find_program(message or "") or "btech_cse"
+def _course_total(message: str, program: str | None = None) -> QuickAnswer | None:
+    key = fees.find_program(message or "") or program or "btech_cse"
+    if not key or key not in fees.load_data().get("programs", {}):
+        return None
     r = fees.calculate_fee(key)
     if not r.get("full_course_total"):
         return QuickAnswer(
@@ -965,29 +969,45 @@ def _covers_question(message: str, text: str) -> bool:
     return True
 
 
-def answer(message: str, profile: dict | None = None) -> QuickAnswer | None:
+def answer(message: str, profile: dict | None = None, conv_state: dict | None = None) -> QuickAnswer | None:
     """profile: the student's saved details. When marks or a programme are on file, a "what scholarship for this
     score?" question is left to the full calculation (which uses everything known), not answered for one score.
     v4.19: an answer that does not cover the question's own words is not used (the model answers instead)."""
-    got = _answer(message, profile)
+    got = _answer(message, profile, conv_state=conv_state)
     if got is not None and got.entity_rule and not _covers_question(message, got.text):
         return None
     return got
 
 
-def _answer(message: str, profile: dict | None = None) -> QuickAnswer | None:
+def _answer(message: str, profile: dict | None = None, conv_state: dict | None = None) -> QuickAnswer | None:
     na = _not_offered(message) if re.search(r"\b(?:do\s+you|is\s+there|does\s+sru|offer|available|have|course|"
                                              r"programme|program|admission)\b", message or "", re.I) else None
     if na:
         return na
     known = profile or {}
-    sch = None if (known.get("percent") not in (None, "") or known.get("program_interest")) \
-        else _scholarship_for_score(message)
+    st = conv_state or {}
+    msg_level = fees.said_study_level(message)
+    active_level = msg_level or st.get("active_level")
+    sch = None if (
+        known.get("percent") not in (None, "")
+        or known.get("program_interest")
+        or active_level == "pg"
+    ) else _scholarship_for_score(message)
     if sch:
         return sch
+    msg_prog = fees.find_program(message or "")
     for rx, fn in _RULES:
         if rx.search(message or ""):
-            got = fn(message)
+            if fn in (_per_semester, _course_total) and not msg_prog:
+                cand = st.get("active_program") or known.get("program_interest")
+                cand_key = fees.find_program(str(cand)) if cand else None
+                if active_level == "pg" and (not cand_key or not fees.is_pg_program(cand_key)):
+                    return None
+                if active_level and cand_key and fees.program_level(cand_key) != active_level:
+                    cand_key = None
+                got = fn(message, program=cand_key)
+            else:
+                got = fn(message)
             if got:
                 return got
     return None

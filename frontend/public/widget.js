@@ -45,7 +45,7 @@
         if (origin && origin !== "null" && origin.indexOf("sru.edu.in") === -1) {
           return origin;
         }
-      } catch {}
+      } catch (_e) { void _e; }
     }
     if (typeof location !== "undefined") {
       if (location.hostname === "localhost" || location.hostname === "127.0.0.1" || /vercel\.app$/.test(location.hostname)) {
@@ -57,7 +57,8 @@
   var side = opt("position", "right") === "left" ? "left" : "right";
   var rawColor = opt("color", "#194F90");
   var color = /^#(?:[0-9a-fA-F]{3}){1,2}$/.test(rawColor) ? rawColor : "#194F90";
-  var label = opt("label", "Ask SRU Buddy");
+  var rawLabel = opt("label", "Ask SRU Buddy");
+  var label = rawLabel ? String(rawLabel).replace(/^\s+|\s+$/g, "") : "";
   var greeting = opt("greeting", "Hi! Questions about admissions 2027-28? Ask me.");
   var startOpen = opt("open", "false") === "true";
   var rawAppUrl = opt("app-url", base + "/?mode=widget");
@@ -70,8 +71,16 @@
       ) {
         return u.href;
       }
-    } catch {}
+    } catch (_e) { void _e; }
     return base + "/?mode=widget";
+  })();
+  var targetOrigin = (function () {
+    try {
+      return new URL(appUrl, base).origin;
+    } catch (_e) {
+      void _e;
+      return base;
+    }
   })();
 
   var host = document.createElement("div");
@@ -143,10 +152,6 @@
   launcher.setAttribute("aria-expanded", "false");
   launcher.setAttribute("aria-controls", "sru-buddy-panel");
 
-  var tooltip = document.createElement("div");
-  tooltip.className = "tooltip";
-  tooltip.textContent = label || "Ask SRU Buddy";
-
   var dotSpan = document.createElement("span");
   dotSpan.className = "dot";
 
@@ -155,7 +160,12 @@
   logoImg.src = base + "/sru-logo-white.png";
 
   dotSpan.appendChild(logoImg);
-  launcher.appendChild(tooltip);
+  if (label) {
+    var tooltip = document.createElement("div");
+    tooltip.className = "tooltip";
+    tooltip.textContent = label;
+    launcher.appendChild(tooltip);
+  }
   launcher.appendChild(dotSpan);
 
   cluster.appendChild(regBtn);
@@ -170,8 +180,29 @@
   wrap.appendChild(panel);
 
   var frame = null;
+  var frameReady = false;
+  var pendingRegister = false;
+
+  function postToFrame(msg) {
+    if (!frame || !frame.contentWindow) return false;
+    try {
+      frame.contentWindow.postMessage(msg, targetOrigin);
+      return true;
+    } catch (_e) {
+      void _e;
+      return false;
+    }
+  }
+
+  function flushPendingRegister() {
+    if (frameReady && pendingRegister && postToFrame({ type: "sru-buddy:register" })) {
+      pendingRegister = false;
+    }
+  }
+
   function load() {
     if (frame) return;
+    frameReady = false;
     frame = document.createElement("iframe");
     frame.title = "SRU Buddy, SR University admissions assistant";
     frame.src = appUrl;
@@ -183,6 +214,9 @@
     // refuse to load in it: Chrome shows "www.youtube.com is blocked".
     frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads");
     frame.setAttribute("loading", "eager");
+    frame.addEventListener("load", function () {
+      if (!frameReady) postToFrame({ type: "sru-buddy:ping" });
+    });
     panel.appendChild(frame);
   }
 
@@ -192,12 +226,57 @@
     greet = null;
     try {
       sessionStorage.setItem("sru_buddy_greeted", "1");
-    } catch {
+    } catch (_e) {
+      void _e;
       /* storage blocked: fine */
     }
   }
 
   var isOpen = false;
+  var scrollLocked = false;
+  var prevBodyOverflow = "";
+  var prevHtmlOverflow = "";
+
+  function lockScroll() {
+    if (scrollLocked) return;
+    scrollLocked = true;
+    try {
+      prevHtmlOverflow = document.documentElement ? document.documentElement.style.overflow : "";
+      prevBodyOverflow = document.body ? document.body.style.overflow : "";
+      if (document.documentElement) document.documentElement.style.overflow = "hidden";
+      if (document.body) document.body.style.overflow = "hidden";
+    } catch (_e) { void _e; }
+  }
+
+  function unlockScroll() {
+    if (!scrollLocked) return;
+    scrollLocked = false;
+    try {
+      if (document.documentElement) document.documentElement.style.overflow = prevHtmlOverflow;
+      if (document.body) document.body.style.overflow = prevBodyOverflow;
+    } catch (_e) { void _e; }
+  }
+
+  function clearPanelVV() {
+    panel.style.removeProperty("height");
+    panel.style.removeProperty("top");
+  }
+
+  function syncPanelVV() {
+    if (isOpen && window.innerWidth <= 768) {
+      lockScroll();
+      if (window.visualViewport) {
+        var vvHeight = Math.round(window.visualViewport.height);
+        var vvTop = Math.round(window.visualViewport.offsetTop || 0);
+        panel.style.setProperty("height", vvHeight + "px", "important");
+        panel.style.setProperty("top", vvTop + "px", "important");
+      }
+    } else {
+      clearPanelVV();
+      unlockScroll();
+    }
+  }
+
   function open() {
     load();
     hideGreeting();
@@ -206,10 +285,12 @@
     wrap.classList.add("open-mobile");
     launcher.setAttribute("aria-expanded", "true");
     launcher.setAttribute("aria-label", "Close SRU Buddy");
+    syncPanelVV();
     setTimeout(function () {
       try {
         frame.focus();
-      } catch {
+      } catch (_e) {
+        void _e;
         /* ignore */
       }
     }, 50);
@@ -218,6 +299,8 @@
     isOpen = false;
     panel.classList.remove("open");
     wrap.classList.remove("open-mobile");
+    clearPanelVV();
+    unlockScroll();
     launcher.setAttribute("aria-expanded", "false");
     launcher.setAttribute("aria-label", "Open SRU Buddy, the SR University admissions assistant");
     launcher.focus();
@@ -232,13 +315,8 @@
     e.stopPropagation();
     load();
     open();
-    setTimeout(function () {
-      try {
-        if (frame && frame.contentWindow) {
-          frame.contentWindow.postMessage({ type: "sru-buddy:register" }, base);
-        }
-      } catch {}
-    }, 350);
+    pendingRegister = true;
+    flushPendingRegister();
   });
   // Start loading as soon as the student shows interest: the chat is ready when they click.
   ["pointerenter", "focus", "touchstart"].forEach(function (ev) {
@@ -249,30 +327,32 @@
     if (isOpen && e.key === "Escape") close();
   });
   window.addEventListener("message", function (e) {
-    if (e.origin !== base && e.origin !== PROD_BASE) return;
-    if (!e.data || e.data.type !== "sru-buddy:close") return;
-    close();
+    if (e.origin !== base && e.origin !== targetOrigin && e.origin !== PROD_BASE) return;
+    if (!frame || e.source !== frame.contentWindow) return;
+    if (!e.data || !e.data.type) return;
+    if (e.data.type === "sru-buddy:ready") {
+      frameReady = true;
+      flushPendingRegister();
+      return;
+    }
+    if (e.data.type === "sru-buddy:close") {
+      close();
+    }
   });
 
+  window.addEventListener("resize", syncPanelVV);
   if (window.visualViewport) {
-    var syncPanelVV = function () {
-      if (isOpen && window.innerWidth <= 768) {
-        var vvHeight = Math.round(window.visualViewport.height);
-        var vvTop = Math.round(window.visualViewport.offsetTop || 0);
-        panel.style.setProperty("height", vvHeight + "px", "important");
-        panel.style.setProperty("top", vvTop + "px", "important");
-      }
-    };
     window.visualViewport.addEventListener("resize", syncPanelVV);
     window.visualViewport.addEventListener("scroll", syncPanelVV);
   }
 
   function mount() {
-    document.body.appendChild(host);
+    (document.documentElement || document.body).appendChild(host);
     var greeted = false;
     try {
       greeted = sessionStorage.getItem("sru_buddy_greeted") === "1";
-    } catch {
+    } catch (_e) {
+      void _e;
       greeted = false;
     }
     if (startOpen) {

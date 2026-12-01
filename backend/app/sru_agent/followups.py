@@ -36,7 +36,8 @@ _TOPICS = [
               r"reputation|good\s+university|is\s+sru\s+good|recogni[sz]ed|valid)\b"),
     ("campus", r"\b(?:campus|library|labs?|sports|gym|wifi|facilities|infrastructure|canteen)\b"),
     ("programs", r"\b(?:courses?|programmes?|programs?|branches?|speciali[sz]ations?|b\.?\s?tech|m\.?\s?tech|"
-                 r"mba|bba|mca|bca|b\.?\s?com|b\.?\s?des|ph\.?\s?d|agriculture)\b"),
+                 r"mba|bba|mca|bca|b\.?\s?com|b\.?\s?des|ph\.?\s?d|agriculture|"
+                 r"ug|pg|under\s*-?\s*grad\w*|post\s*-?\s*grad\w*|bachelor(?:'?s)?|master(?:'?s)?)\b"),
 ]
 _TOOL_TOPIC = {"calculate_fee": "fee_personal", "share_fee_estimate": "fee_personal",
                "check_eligibility": "eligibility", "get_program_info": "programs", "compare_programs": "compare",
@@ -45,9 +46,11 @@ _TOOL_TOPIC = {"calculate_fee": "fee_personal", "share_fee_estimate": "fee_perso
                "get_university_videos": "virtual_tour"}
 
 
-def _short_program(profile: dict) -> str | None:
+def _short_program(profile: dict, active_level: str | None = None) -> str | None:
     key = fees.find_program(str((profile or {}).get("program_interest") or ""))
     if not key:
+        return None
+    if active_level and fees.program_level(key) != active_level:
         return None
     return fees.load_data()["programs"][key]["name"].split(" (")[0]
 
@@ -59,9 +62,15 @@ def _short_dept(name: str) -> str:
             .replace("Astra School of Business", "the business school").replace("School of ", ""))
 
 
-def _chips(topic: str, program: str | None, department: str | None, message: str = "") -> list[str]:
-    p = program or "B.Tech CSE"
-    mine = program or "my course"
+def _chips(topic: str, program: str | None, department: str | None, message: str = "",
+           level: str | None = None) -> list[str]:
+    lvl = fees.said_study_level(message) or level or (fees.program_level(program) if program else None)
+    if not program and lvl == "pg":
+        p = "MBA"
+        mine = "my PG course"
+    else:
+        p = program or "B.Tech CSE"
+        mine = program or "my course"
     low = (message or "").lower()
 
     if topic == "hostel":
@@ -76,18 +85,28 @@ def _chips(topic: str, program: str | None, department: str | None, message: str
             return ["Placement assistance policy", "Top recruiters & packages", "Average package by branch", "Internship training"]
         return ["Top recruiters & packages", "Average package by branch", "Placement training and internships", "Placement assistance policy"]
 
+    pg_unselected = lvl == "pg" and not program
     table = {
         "fee_personal": ["Special category concessions", f"Add hostel to my {mine} fee",
                          "📋 Prepare my full fee chart", f"Eligibility for {p}", "How do I apply for 2027-28?"],
-        "fee": ["Scholarship for my marks", "Special category concessions", "Hostel fees", "How do I apply for 2027-28?"],
-        "scholarship": ["Scholarship for my marks", "Special category concessions",
-                        "Do I keep my scholarship every year?", f"{p} fee after scholarship"],
+        "fee": (["Calculate PG scholarship", "MBA fees", "M.Tech fees", "Hostel fees"]
+                if pg_unselected else
+                ["Scholarship for my marks", "Special category concessions", "Hostel fees", "How do I apply for 2027-28?"]),
+        "scholarship": (["Calculate PG scholarship", "Special category concessions",
+                         "Do I keep my scholarship every year?", "MBA fee after scholarship"]
+                        if pg_unselected else
+                        ["Scholarship for my marks", "Special category concessions",
+                         "Do I keep my scholarship every year?", f"{p} fee after scholarship"]),
         "concessions": ["Calculate my fee with scholarship", "Documents for a concession", "How do I apply for 2027-28?",
                         "Talk to a counsellor"],
         "next_gen": ["Fee for AI & Robotics", "B.Tech CSE fee structure", "Calculate my scholarship", "How do I apply for 2027-28?"],
-        "eligibility": [f"{p} fee with my marks", "How do I apply for 2027-28?", "Documents needed for admission",
-                        f"Placements for {p}"],
-        "programs": [f"{p} fee and scholarship", f"Eligibility for {p}", "Who are the faculty?", f"Placements for {p}"],
+        "eligibility": (["MBA eligibility", "M.Tech eligibility", "MCA eligibility", "How do I apply for 2027-28?"]
+                        if pg_unselected else
+                        [f"{p} fee with my marks", "How do I apply for 2027-28?", "Documents needed for admission",
+                         f"Placements for {p}"]),
+        "programs": (["MBA fee and scholarship", "M.Tech fee and scholarship", "MCA eligibility & fees", "M.Sc programmes"]
+                     if pg_unselected else
+                     [f"{p} fee and scholarship", f"Eligibility for {p}", "Who are the faculty?", f"Placements for {p}"]),
         "compare": ["Scholarship for my marks", "Placement record by branch", "Faculty in each department",
                     "How do I apply for 2027-28?"],
         "career_guidance": ["I like computers", "I like building things", "People and numbers", "Still not sure"],
@@ -229,9 +248,11 @@ _ACTIONABLE_YES_NO = re.compile(
 
 def suggest(message: str, tools_used: list | None = None, profile: dict | None = None,
             department: str | None = None, limit: int = 4, history: list | None = None,
-            active_topic: str | None = None, answer: str | None = None) -> list[str]:
+            active_topic: str | None = None, answer: str | None = None,
+            active_level: str | None = None) -> list[str]:
     from . import intents
 
+    lvl = fees.said_study_level(message) or active_level
     topic = topic_of(message, tools_used, active_topic=active_topic)
     if topic == "after_request":
         if needs_yes_no(answer) and _ACTIONABLE_YES_NO.search(answer or ""):
@@ -242,7 +263,8 @@ def suggest(message: str, tools_used: list | None = None, profile: dict | None =
     if topic not in ("fee_personal", "fee", "programs") and needs_yes_no(answer) and _ACTIONABLE_YES_NO.search(answer or ""):
         return ["Yes", "No"]
 
-    chips = _chips(topic, _short_program(profile or {}), department, message=message)
+    prog_name = _short_program(profile or {}, active_level=lvl)
+    chips = _chips(topic, prog_name, department, message=message, level=lvl)
     if topic == "career_guidance":
         return ensure_fixed_chips(chips, answer=None, message=message)   # the four interest options
 
@@ -261,7 +283,7 @@ def suggest(message: str, tools_used: list | None = None, profile: dict | None =
         picked.append(c)
 
     if not picked and not intents.small_talk(message):
-        fallback_pool = _chips("default", _short_program(profile or {}), department, message=message)
+        fallback_pool = _chips("default", prog_name, department, message=message, level=lvl)
         picked = [c for c in fallback_pool if not _overlaps(c, message or "")] or fallback_pool
 
     return ensure_fixed_chips(picked, answer=None, message=message)

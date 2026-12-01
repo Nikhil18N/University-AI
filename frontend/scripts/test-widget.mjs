@@ -1,0 +1,216 @@
+// Behavioural tests for public/widget.js in a minimal stubbed DOM.
+//   npm run test:widget
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const WIDGET_CODE = fs.readFileSync(path.resolve("public/widget.js"), "utf8");
+
+function makeElement(tag) {
+  const listeners = new Map();
+  const attrs = new Map();
+  const children = [];
+  const classSet = new Set();
+  const styles = new Map();
+  const el = {
+    tagName: tag.toUpperCase(),
+    id: "",
+    type: "",
+    textContent: "",
+    src: "",
+    title: "",
+    alt: "",
+    allow: "",
+    parentNode: null,
+    children,
+    classList: {
+      add: (c) => classSet.add(c),
+      remove: (c) => classSet.delete(c),
+      contains: (c) => classSet.has(c),
+    },
+    set className(v) {
+      classSet.clear();
+      String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classSet.add(c));
+    },
+    get className() {
+      return Array.from(classSet).join(" ");
+    },
+    style: {
+      cssText: "",
+      overflow: "",
+      setProperty: (k, v) => styles.set(k, v),
+      removeProperty: (k) => styles.delete(k),
+      getPropertyValue: (k) => styles.get(k) || "",
+    },
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    appendChild: (c) => {
+      c.parentNode = el;
+      children.push(c);
+      return c;
+    },
+    removeChild: (c) => {
+      const idx = children.indexOf(c);
+      if (idx >= 0) children.splice(idx, 1);
+      c.parentNode = null;
+      return c;
+    },
+    attachShadow: () => el,
+    addEventListener: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    dispatch: (ev, payload = {}) => {
+      for (const fn of listeners.get(ev) || []) fn(payload);
+    },
+    focus: () => {},
+  };
+  return el;
+}
+
+function findByClass(root, cls) {
+  const out = [];
+  const walk = (node) => {
+    if (node.classList && node.classList.contains(cls)) out.push(node);
+    for (const c of node.children || []) walk(c);
+  };
+  walk(root);
+  return out;
+}
+
+function mountWidget(attrs = {}, { innerWidth = 390 } = {}) {
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const vvListeners = new Map();
+  const htmlEl = makeElement("html");
+  const bodyEl = makeElement("body");
+  bodyEl.style.overflow = "auto";
+  const scriptEl = makeElement("script");
+  scriptEl.src = "https://university-ai-companion.vercel.app/widget.js";
+  for (const [k, v] of Object.entries(attrs)) scriptEl.setAttribute(k, v);
+
+  const posted = [];
+  const frameWindow = {
+    postMessage: (data, origin) => posted.push({ data, origin }),
+  };
+
+  const doc = {
+    currentScript: scriptEl,
+    documentElement: htmlEl,
+    body: bodyEl,
+    createElement: (tag) => {
+      const el = makeElement(tag);
+      if (tag === "iframe") el.contentWindow = frameWindow;
+      return el;
+    },
+    getElementsByTagName: () => [scriptEl],
+    addEventListener: (ev, fn) => {
+      if (!docListeners.has(ev)) docListeners.set(ev, []);
+      docListeners.get(ev).push(fn);
+    },
+  };
+
+  const win = {
+    document: doc,
+    location: { href: "https://sru.edu.in/admissions", hostname: "sru.edu.in", origin: "https://sru.edu.in" },
+    innerWidth,
+    visualViewport: {
+      height: 520,
+      offsetTop: 12,
+      addEventListener: (ev, fn) => {
+        if (!vvListeners.has(ev)) vvListeners.set(ev, []);
+        vvListeners.get(ev).push(fn);
+      },
+    },
+    addEventListener: (ev, fn) => {
+      if (!winListeners.has(ev)) winListeners.set(ev, []);
+      winListeners.get(ev).push(fn);
+    },
+    URL,
+    setTimeout,
+    clearTimeout,
+    sessionStorage: { getItem: () => "1", setItem: () => {} },
+  };
+  win.window = win;
+
+  vm.runInNewContext(WIDGET_CODE, win, { filename: "widget.js" });
+
+  return {
+    win,
+    htmlEl,
+    bodyEl,
+    posted,
+    frameWindow,
+    emitWin: (ev, payload) => (winListeners.get(ev) || []).forEach((fn) => fn(payload)),
+    emitVV: (ev, payload = {}) => (vvListeners.get(ev) || []).forEach((fn) => fn(payload)),
+    host: htmlEl.children.find((c) => c.id === "sru-buddy-widget"),
+  };
+}
+
+let passed = 0;
+function ok(cond, msg) {
+  assert.ok(cond, msg);
+  passed++;
+}
+
+// 1. Empty data-label omits tooltip cleanly; non-empty label renders it
+const hiddenLabel = mountWidget({ "data-label": "" });
+ok(findByClass(hiddenLabel.host, "tooltip").length === 0, "Empty data-label renders no tooltip");
+
+const customLabel = mountWidget({ "data-label": "Chat with admissions" });
+const tips = findByClass(customLabel.host, "tooltip");
+ok(tips.length === 1 && tips[0].textContent === "Chat with admissions", "Custom data-label renders tooltip");
+
+// 2. Register queues until verified sru-buddy:ready arrives from frame.contentWindow
+const reg = mountWidget();
+const regBtn = findByClass(reg.host, "register-btn")[0];
+regBtn.dispatch("click", { stopPropagation: () => {} });
+ok(reg.posted.length === 0, "Register waits for sru-buddy:ready rather than racing a timer");
+
+reg.emitWin("message", {
+  origin: "https://university-ai-companion.vercel.app",
+  source: {},
+  data: { type: "sru-buddy:ready" },
+});
+ok(reg.posted.length === 0, "Spoofed message source cannot trigger queued register");
+
+reg.emitWin("message", {
+  origin: "https://university-ai-companion.vercel.app",
+  source: reg.frameWindow,
+  data: { type: "sru-buddy:ready" },
+});
+ok(
+  reg.posted.some((m) => m.data.type === "sru-buddy:register"),
+  "Verified sru-buddy:ready flushes queued sru-buddy:register",
+);
+
+// 3. Mobile viewport sets height/top + locks background scroll; resize >768 clears both and restores overflow
+const panel = findByClass(reg.host, "panel")[0];
+reg.emitVV("resize");
+ok(panel.style.getPropertyValue("height") === "520px", "Mobile visualViewport sets inline height");
+ok(panel.style.getPropertyValue("top") === "12px", "Mobile visualViewport sets inline top");
+ok(reg.bodyEl.style.overflow === "hidden", "Mobile open locks body scroll");
+
+reg.win.innerWidth = 1024;
+reg.emitWin("resize");
+ok(panel.style.getPropertyValue("height") === "", "Desktop resize clears inline height");
+ok(panel.style.getPropertyValue("top") === "", "Desktop resize clears inline top");
+ok(reg.bodyEl.style.overflow === "auto", "Desktop resize restores previous body overflow");
+
+// 4. Verified sru-buddy:close closes panel and ignores spoofed close
+reg.win.SRUBuddy.open();
+reg.emitWin("message", {
+  origin: "https://university-ai-companion.vercel.app",
+  source: {},
+  data: { type: "sru-buddy:close" },
+});
+ok(panel.classList.contains("open"), "Close message from non-frame source is ignored");
+reg.emitWin("message", {
+  origin: "https://university-ai-companion.vercel.app",
+  source: reg.frameWindow,
+  data: { type: "sru-buddy:close" },
+});
+ok(!panel.classList.contains("open"), "Close message from frame closes panel");
+
+console.log(`widget: all ${passed} checks passed.`);

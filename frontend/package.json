@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test:calc": "node scripts/test-fee-calculator.mjs",
     "test:effects": "node scripts/test-effects.mjs",
-    "test": "npm run test:calc && npm run test:effects",
+    "test:widget": "node scripts/test-widget.mjs",
+    "test": "npm run test:calc && npm run test:effects && npm run test:widget",
     "test:e2e": "playwright test",
     "test:release": "playwright test -c playwright.release.config.ts"
   },

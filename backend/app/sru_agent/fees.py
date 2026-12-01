@@ -7,6 +7,7 @@ The Fee & Scholarship Calculator reads the same file through
 /api/v1/agent/fee-config and /api/v1/agent/calculate.
 """
 import json
+import math
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -239,12 +240,63 @@ _UG_MARKERS = (
 )
 
 
-def is_pg_program(program: str | None) -> bool:
-    """Return True when the resolved programme is at PG level."""
+_STUDY_LEVEL_UG = re.compile(r"\b(?:ug|under\s*-?\s*grad\w*|bachelor(?:'?s)?)\b", re.IGNORECASE)
+_STUDY_LEVEL_PG = re.compile(r"\b(?:pg|post\s*-?\s*grad\w*|master(?:'?s)?)\b", re.IGNORECASE)
+
+
+def program_level(program: str | None) -> str | None:
+    """Return 'ug' or 'pg' when the programme key or text resolves to a known programme, else None."""
     key = find_program(str(program)) if program else None
     if not key:
-        return False
-    return (load_data().get("programs", {}).get(key, {}) or {}).get("level") == "pg"
+        return None
+    return (load_data().get("programs", {}).get(key, {}) or {}).get("level", "ug")
+
+
+def said_study_level(message: str | None) -> str | None:
+    """Return 'ug' or 'pg' when the message names exactly one study level (e.g. 'PG courses', 'Undergraduate')."""
+    text = message or ""
+    ug, pg = bool(_STUDY_LEVEL_UG.search(text)), bool(_STUDY_LEVEL_PG.search(text))
+    return "ug" if ug and not pg else "pg" if pg and not ug else None
+
+
+def is_pg_program(program: str | None) -> bool:
+    """Return True when the resolved programme is at PG level."""
+    return program_level(program) == "pg"
+
+
+def _parse_bounded_score(value, *, label: str, lo: float, hi: float | None = None, as_int: bool = False):
+    """Validate an academic score input; returns (clean_value, error_message_or_None)."""
+    if value is None or value == "":
+        return None, None
+    if isinstance(value, bool):
+        return None, f"{label} must be a valid number."
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None, f"{label} must be a valid number."
+    if not math.isfinite(num):
+        return None, f"{label} must be a finite number."
+    if num < lo or (hi is not None and num > hi):
+        bound = f"between {lo:g} and {hi:g}" if hi is not None else f"at least {lo:g}"
+        return None, f"{label} must be {bound}."
+    return (int(num) if as_int else num), None
+
+
+def _validate_scores(percent=None, eapcet_rank=None, jee_percentile=None, ib_score=None):
+    """Validate and normalize academic score inputs; returns (cleaned_dict, error_message_or_None)."""
+    specs = (
+        ("percent", percent, "Percentage", 0.0, 100.0, False),
+        ("eapcet_rank", eapcet_rank, "EAPCET rank", 1.0, None, True),
+        ("jee_percentile", jee_percentile, "JEE Main percentile", 0.0, 100.0, False),
+        ("ib_score", ib_score, "IB score", 0.0, 45.0, False),
+    )
+    cleaned = {}
+    for key, val, label, lo, hi, as_int in specs:
+        num, err = _parse_bounded_score(val, label=label, lo=lo, hi=hi, as_int=as_int)
+        if err:
+            return None, err
+        cleaned[key] = num
+    return cleaned, None
 
 
 def pg_degree_percent(data: dict | None) -> float | None:
@@ -318,6 +370,14 @@ def scholarship_for(program_key, percent=None, board="state_board",
                     eapcet_rank=None, jee_percentile=None, ib_score=None) -> dict:
     """Best scholarship across the scores given, plus what EACH score earns by itself.
     Never guesses a missing table."""
+    cleaned, err = _validate_scores(percent, eapcet_rank, jee_percentile, ib_score)
+    if err:
+        return {"percent": 0, "basis": None, "basis_text": None, "not_configured": [],
+                "considered": [], "error": err}
+    percent = cleaned["percent"]
+    eapcet_rank = cleaned["eapcet_rank"]
+    jee_percentile = cleaned["jee_percentile"]
+    ib_score = cleaned["ib_score"]
     data = load_data()
     prog = data["programs"][program_key]
     level = prog.get("level", "ug")
@@ -392,7 +452,7 @@ def check_eligibility(program: str, percent=None, stream: str | None = None) -> 
                 "ask_student": "Ask which B.Tech branch they want; minimums differ between branches."}
     if not key:
         return {"status": "unknown_program", "known_programs": list_programs()["programs"]}
-    if percent in (None, "") :
+    if percent in (None, ""):
         prog = load_data()["programs"].get(key) or {}
         out = {"status": "need_marks", "program": clean_program_name(key),
                "ask_student": "Ask for their 10+2 / Intermediate marks (percentage, or marks with the total), "
@@ -407,7 +467,10 @@ def check_eligibility(program: str, percent=None, stream: str | None = None) -> 
             out["answer_first"] = ("If the student asked about their stream or subjects, answer that from "
                                    "required_subjects before asking for marks.")
         return out
-    result = eligibility.assess(key, float(percent), stream)
+    clean_pct, err = _parse_bounded_score(percent, label="Percentage", lo=0.0, hi=100.0)
+    if err:
+        return {"status": "invalid_input", "program": clean_program_name(key), "error": err}
+    result = eligibility.assess(key, clean_pct, stream)
     return {
         "status": "ok",
         "program": result["program"],
@@ -427,12 +490,14 @@ def check_eligibility(program: str, percent=None, stream: str | None = None) -> 
     }
 
 
-def list_programs() -> dict:
+def list_programs(level: str | None = None) -> dict:
     data = load_data()
+    want = level.lower() if isinstance(level, str) and level.lower() in ("ug", "pg") else None
     return {"status": "ok", "academic_year": data["academic_year"], "programs": [
         {"key": k, "name": p["name"], "level": p.get("level", "ug"),
          "tuition_per_year": inr(p["tuition_per_year"]),
-         "minimum_percent": p["min_percent"]} for k, p in data["programs"].items()]}
+         "minimum_percent": p["min_percent"]} for k, p in data["programs"].items()
+        if not want or p.get("level", "ug") == want]}
 
 
 def program_info(program: str) -> dict:
@@ -690,6 +755,15 @@ def calculate_fee(program: str, percent=None, board="state_board", eapcet_rank=N
         return {"status": "unknown_program",
                 "ask_student": "Ask which course or branch they mean.",
                 "known_programs": list_programs()["programs"]}
+    cleaned, err = _validate_scores(percent, eapcet_rank, jee_percentile, ib_score)
+    if err:
+        return {"status": "invalid_input", "program_key": key,
+                "program": clean_program_name(key, specialization=specialization, user_text=program),
+                "error": err}
+    percent = cleaned["percent"]
+    eapcet_rank = cleaned["eapcet_rank"]
+    jee_percentile = cleaned["jee_percentile"]
+    ib_score = cleaned["ib_score"]
     prog = data["programs"][key]
     sch = scholarship_for(key, percent, board, eapcet_rank, jee_percentile, ib_score)
     pct = sch["percent"]

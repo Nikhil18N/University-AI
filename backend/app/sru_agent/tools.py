@@ -385,11 +385,48 @@ def _attach_ignored(result: dict, ctx: dict) -> dict:
     return result
 
 
+def _resolve_context_program(args: dict, ctx: dict) -> tuple[str, str | None]:
+    """Resolve programme strictly from explicit tool arg, or safely from matching-level context."""
+    explicit = args.get("program")
+    if explicit:
+        return explicit, fees.find_program(str(explicit))
+    p = ctx.get("profile") or {}
+    st = ctx.get("conv_state") or {}
+    active_level = st.get("active_level") or fees.said_study_level(ctx.get("message") or "")
+    candidate = st.get("active_program") or p.get("program_interest") or ""
+    if not candidate:
+        return "", None
+    key = fees.find_program(str(candidate))
+    if active_level and key and fees.program_level(key) != active_level:
+        return "", None
+    if active_level and st.get("active_program") is None:
+        return "", None
+    return candidate, key
+
+
+def _level_unknown_program_result(ctx: dict) -> dict | None:
+    """When active level is known (e.g. PG) and no programme is chosen yet, scope the list to that level."""
+    st = ctx.get("conv_state") or {}
+    level = st.get("active_level") or fees.said_study_level(ctx.get("message") or "")
+    if not level:
+        return None
+    label = "postgraduate (PG)" if level == "pg" else "undergraduate (UG)"
+    return {
+        "status": "unknown_program",
+        "level": level,
+        "ask_student": f"Ask which {label} programme they mean.",
+        "known_programs": fees.list_programs(level=level)["programs"],
+    }
+
+
 async def tool_calculate_fee(args, ctx):
     p = ctx.get("profile") or {}
     st = ctx.get("conv_state") or {}
-    prog_arg = args.get("program") or st.get("active_program") or p.get("program_interest") or ""
-    prog_key = fees.find_program(str(prog_arg))
+    prog_arg, prog_key = _resolve_context_program(args, ctx)
+    if not prog_key and not args.get("program"):
+        scoped = _level_unknown_program_result(ctx)
+        if scoped:
+            return scoped
     # "standard fee of CSE": the fee before any scholarship, even when the student's marks are on file
     scores = dict.fromkeys(_SCORE_KEYS) if args.get("standard_fee") else _student_scores(args, ctx, program_key=prog_key)
     is_pg = fees.is_pg_program(prog_key)
@@ -433,6 +470,7 @@ async def tool_calculate_fee(args, ctx):
         try:
             state_updates = {
                 "active_program": res_prog,
+                "active_level": fees.program_level(res_prog),
                 "last_fee_args": {"program": res_prog, "hostel": args.get("hostel") or "none",
                                   "transport": bool(args.get("transport", False))},
             }
@@ -467,8 +505,11 @@ def _fee_summary(fee: dict) -> dict:
 async def tool_check_eligibility(args, ctx):
     p = ctx.get("profile") or {}
     st = ctx.get("conv_state") or {}
-    prog_arg = args.get("program") or st.get("active_program") or p.get("program_interest") or ""
-    prog_key = fees.find_program(str(prog_arg))
+    prog_arg, prog_key = _resolve_context_program(args, ctx)
+    if not prog_key and not args.get("program"):
+        scoped = _level_unknown_program_result(ctx)
+        if scoped:
+            return scoped
     # marks the student gave (saved, or typed in their messages); never a made-up or assumed value (v4.17.0)
     percent = _student_scores(
         {"percent": args.get("percent") if args.get("percent") not in (None, "") else None},
@@ -500,7 +541,7 @@ async def tool_check_eligibility(args, ctx):
                 pass
         if res_prog and not other_eval:
             try:
-                state_updates = {"active_program": res_prog}
+                state_updates = {"active_program": res_prog, "active_level": fees.program_level(res_prog)}
                 if ctx.get("conv_state") is not None:
                     ctx["conv_state"].update(state_updates)
                 await memory.update_conversation_state(ctx["session_id"], ctx.get("conversation_id"), **state_updates)
@@ -517,8 +558,12 @@ async def tool_start_guided_check(args, ctx):
 
 
 async def tool_get_program_info(args, ctx):
-    p = ctx.get("profile") or {}
-    return fees.program_info(args.get("program") or p.get("program_interest") or "")
+    prog_arg, prog_key = _resolve_context_program(args, ctx)
+    if not prog_key and not args.get("program"):
+        scoped = _level_unknown_program_result(ctx)
+        if scoped:
+            return scoped
+    return fees.program_info(prog_arg)
 
 
 async def tool_get_special_concessions(args, ctx):
@@ -566,7 +611,9 @@ async def tool_share_fee_estimate(args, ctx):
 
 
 async def tool_list_programs(args, ctx):
-    return fees.list_programs()
+    st = (ctx or {}).get("conv_state") or {}
+    level = (args or {}).get("level") or fees.said_study_level((ctx or {}).get("message") or "") or st.get("active_level")
+    return fees.list_programs(level=level)
 
 
 async def tool_search_university_info(args, ctx):
@@ -999,8 +1046,10 @@ TOOLS = {
         "parameters_json_schema": _obj({"category": {
             "type": "string", "description": "What the student asked about, e.g. 'state level sports', 'sibling'."}})}),
     "list_programs": (tool_list_programs, "Looking up programs", {
-        "description": "Lists programs with tuition and minimum marks. Use when the student has not chosen a course.",
-        "parameters_json_schema": _obj({})}),
+        "description": "Lists programs with tuition and minimum marks. Filter by level ('ug' or 'pg') when the student "
+                       "asks about undergraduate or postgraduate programmes, or when they have not chosen a course.",
+        "parameters_json_schema": _obj({"level": {"type": "string", "enum": ["ug", "pg"],
+                                                  "description": "Optional study level filter: 'ug' or 'pg'."}})}),
     "search_university_info": (tool_search_university_info, "Searching university information", {
         "description": "Searches official SRU documents for anything that is NOT a fee calculation: "
                        "hostel rules, placements, documents, dates, transport, accreditation, refund policy, campus "
@@ -1095,7 +1144,11 @@ _RE_FEE = re.compile(
     r"bus\s+fee|transport\s+fee|eapcet|eamcet|jee|ib\s+score|marks?|percent\w*|%)\b", re.I
 )
 _RE_ELIG = re.compile(r"\b(?:eligib\w*|qualify|can\s+i\s+join|minimum\s+marks?|cutoff|cut-off|bipc|mpc|mec)\b", re.I)
-_RE_PROGS = re.compile(r"\b(?:programs?|programmes?|courses?|branch(?:es)?|offer(?:ed)?|speciali[sz]ations?)\b", re.I)
+_RE_PROGS = re.compile(
+    r"\b(?:programs?|programmes?|courses?|branch(?:es)?|offer(?:ed)?|speciali[sz]ations?|"
+    r"ug|pg|under\s*-?\s*grad\w*|post\s*-?\s*grad\w*|bachelor(?:'?s)?|master(?:'?s)?)\b",
+    re.I,
+)
 _RE_FACULTY = re.compile(
     r"\b(?:faculty|professors?|prof\.?|hod|head\s+of|deans?|teachers?|dr\.?\s+[a-z]+|who\s+teaches|research\s+area)\b",
     re.I,
