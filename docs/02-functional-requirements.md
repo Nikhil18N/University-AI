@@ -14,7 +14,7 @@ FR-008: User can start a new conversation.
 FR-009: User can ask university-specific questions.
 FR-010: System retrieves relevant university documents.
 FR-011: Bot grounds university answers in retrieved evidence.
-FR-012: Bot returns source references where applicable.
+FR-012: Bot returns source references where applicable. A source is listed only when it supports the sentence that relies on it (same amounts, dates, times and weekdays; not the opposite statement); passage ids travel with the answer, also in Telugu and Hindi; with no supporting source the answer says it could not be verified (backend/app/sru_agent/citations.py).
 FR-013: Bot does not fabricate missing information.
 FR-014: Admin can upload supported documents.
 FR-015: Documents are processed, chunked, embedded and indexed.
