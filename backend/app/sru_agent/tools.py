@@ -479,8 +479,14 @@ async def tool_check_eligibility(args, ctx):
     res = fees.check_eligibility(prog_arg, percent, stream=p.get("stream"))
     if res.get("status") == "ok":
         res_prog = fees.find_program(str(res.get("program") or "")) or prog_key
+        # v4.19.3 audit: a check is often a "what if" ("would I also be eligible for BBA?"). It saves the marks the
+        # student gave, but never deletes a finished fee evaluation or moves the saved programme away from it;
+        # switching programmes is decided by the agent (one place), not by this read-only tool.
+        ev_state = st.get("fee_eval") or {}
+        other_eval = bool(ev_state.get("final_shown") and ev_state.get("program")
+                          and ev_state.get("program") != res_prog)
         upd = {}
-        if res_prog:
+        if res_prog and not other_eval:
             upd["program_interest"] = res_prog
         if percent is not None:
             if fees.is_pg_program(res_prog):
@@ -492,13 +498,9 @@ async def tool_check_eligibility(args, ctx):
                 ctx["profile"] = await memory.update_profile(ctx["session_id"], **upd)
             except Exception:
                 pass
-        if res_prog:
+        if res_prog and not other_eval:
             try:
                 state_updates = {"active_program": res_prog}
-                ev_state = st.get("fee_eval") or {}
-                if ev_state.get("final_shown") and ev_state.get("program") and ev_state.get("program") != res_prog:
-                    state_updates["fee_eval"] = None
-                    state_updates["last_fee_args"] = None
                 if ctx.get("conv_state") is not None:
                     ctx["conv_state"].update(state_updates)
                 await memory.update_conversation_state(ctx["session_id"], ctx.get("conversation_id"), **state_updates)

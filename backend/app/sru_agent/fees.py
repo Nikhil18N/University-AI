@@ -760,8 +760,9 @@ def calculate_fee(program: str, percent=None, board="state_board", eapcet_rank=N
         "notes": [],
         "flags": verification_flags(key, percent, jee_percentile, ib_score, eapcet_rank)
         + list(plan.get("concession_flags") or [])
-        + (["More than one special concession was selected; whether they can be combined is decided by the "
-            "Admissions Office on verification."] if len(plan["concessions"]) > 1 else []),
+        # several concessions: the cap rules above say how many apply; each is still verified on proof
+        + (["Each special concession is applied after the Admissions Office verifies its proof."]
+           if len(plan["concessions"]) > 1 else []),
     }
     if plan["course_total"] is not None:
         result["duration_years"] = prog["duration_years"]

@@ -655,6 +655,21 @@ async def _say(text, message, session_id, conversation_id, used=(), cards=(), su
 # limit, the admin switch "Answers written by the AI" off, test clients) or its words fail a check, the verified
 # text is sent as it is. One model call, no tools: it only words an answer whose facts are already decided.
 
+# The student's OWN degree mark ("78% in my degree", "my B.Tech percentage", "graduation marks"). A programme they are
+# applying for ("90% in 12th, applying for B.Tech", "admission in BBA") is not one, and a mention of 12th / Inter / the
+# board always means 12th marks (v4.19.3 audit: "for B.Tech" used to save a 12th % as a degree %).
+_MENTIONS_12TH = re.compile(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap|puc)\b", re.I)
+_OWN_DEGREE_MARK = re.compile(
+    r"\b(?:in|from)\s+my\s+(?:degree|graduation|ug|b\.?\s?tech|b\.?\s?e|b\.?\s?sc|b\.?\s?com|bba|bca|b\.?\s?a)\b"
+    r"|\b(?:in|from)\s+(?:the\s+)?(?:degree|graduation|ug)\b"
+    r"|\b(?:degree|graduation|ug|b\.?\s?tech|b\.?\s?e|b\.?\s?sc|b\.?\s?com|bba|bca)\s+(?:marks?|percent(?:age)?|score|"
+    r"cgpa|aggregate)\b", re.I)
+
+
+def names_own_degree_mark(message: str | None) -> bool:
+    return not _MENTIONS_12TH.search(message or "") and bool(_OWN_DEGREE_MARK.search(message or ""))
+
+
 def _use_model(client=None) -> bool:
     """True when replies should be written by the model (see above)."""
     from app.services import app_settings
@@ -2699,9 +2714,7 @@ async def run_agent(
         # marks would later be reused for a B.Tech fee (Rose, 30 Nov 2026).
         _intake = conv_state.get("fee_intake") or {}
         _intake_prog = fees.find_program(str(_intake.get("program") or "")) if _intake.get("program") else None
-        _names_degree = bool(re.search(
-            r"\b(?:in|from|for)\s+(?:my\s+)?(?:degree|graduation|ug|b\.?\s?tech|b\.?\s?sc|b\.?\s?com|bba|bca|b\.?\s?a)\b"
-            r"|\b(?:degree|graduation)\s+(?:marks?|percent(?:age)?|score|cgpa|aggregate)\b", message or "", re.I))
+        _names_degree = names_own_degree_mark(message)
         active_is_pg = bool(
             _intake.get("waiting_for") == "degree_percent"
             or _names_degree

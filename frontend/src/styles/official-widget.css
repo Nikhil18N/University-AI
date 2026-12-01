@@ -515,7 +515,7 @@ html[data-surface="widget"] .sru-widget-textarea {
 }
 
 html[data-surface="widget"] .sru-widget-textarea::placeholder {
-  color: #8A94A3;
+  color: #5F6B7A;
 }
 
 html[data-surface="widget"] .sru-widget-voice-btn,
@@ -610,7 +610,7 @@ html[data-surface="widget"] .sru-watermark-version {
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: #7A8494;
+  color: #5F6B7A;
 }
 
 html[data-surface="widget"] .sru-watermark-dot {
@@ -621,7 +621,7 @@ html[data-surface="widget"] .sru-watermark-dot {
 html[data-surface="widget"] .sru-watermark-text {
   font-size: 10.5px !important;
   font-weight: 500;
-  color: #7A8494;
+  color: #5F6B7A;
 }
 
 /* The partner logo sits on the page, not in a boxed pill */

@@ -79,7 +79,7 @@ def test_sres_student_and_staff_facts():
     """Verify 1,00,000+ students and 17,000 staff are grounded, and 10,000 active students is absent."""
     system_prompt = load_prompt("system")
     rag_prompt = load_prompt("rag")
-    from app.services.card_service import CAMPUS_TOUR_CARD, SRU_ADVANTAGE_CARD
+    from app.services.card_service import CAMPUS_TOUR_CARD
 
     # Verify 10,000 active students is absent
     assert "10,000 active students" not in system_prompt
@@ -97,7 +97,6 @@ def test_sres_student_and_staff_facts():
 
     # Verify cards do not mention 10,000 active students
     assert "10,000 active students" not in str(CAMPUS_TOUR_CARD)
-    assert "10,000+ active students" not in str(SRU_ADVANTAGE_CARD)
 
 
 

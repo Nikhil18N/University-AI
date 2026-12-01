@@ -326,6 +326,9 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
   const isLoadingRef = useRef(isLoading);
   const inFlightSendRef = useRef(false);
+  // v4.19.3 audit: the send that currently owns the in-flight lock. Only that send may release it, so a send
+  // cancelled by New chat that wakes up late can't unlock a newer send (which would allow a double send).
+  const sendOwnerRef = useRef<object | null>(null);
   const lastButtonTapRef = useRef<{ text: string; at: number } | null>(null);
   const isReplayingRef = useRef(false);
   const dockQueryRef = useRef(dockQuery);
@@ -840,6 +843,15 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     if (inFlightSendRef.current) return;
     inFlightSendRef.current = true;
     isLoadingRef.current = true;
+    const sendToken = {};
+    sendOwnerRef.current = sendToken;
+    const ownsLock = () => sendOwnerRef.current === sendToken;
+    const releaseLock = () => {
+      if (!ownsLock()) return; // a newer send (or a reset) owns the lock now
+      sendOwnerRef.current = null;
+      inFlightSendRef.current = false;
+      isLoadingRef.current = false;
+    };
 
     let abortedBeforeStart = false;
     cancelStreamRef.current = () => {
@@ -925,11 +937,12 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       await syncStudentDetails(sessionIdRef.current);
     } catch {}
     if (stale() || abortedBeforeStart) {
-      inFlightSendRef.current = false;
-      isLoadingRef.current = false;
-      cancelStreamRef.current = null;
-      setIsLoading(false);
-      setStreamingMsgId(null);
+      if (ownsLock()) {
+        releaseLock();
+        cancelStreamRef.current = null;
+        setIsLoading(false);
+        setStreamingMsgId(null);
+      }
       return;
     }
     const cancelFn = sendMessageStream(sessionIdRef.current, text, convIdToSend, form, {
@@ -966,8 +979,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       },
       onDone: (data: ChatResponse) => {
         cancelScheduledRender();
-        inFlightSendRef.current = false;
-        isLoadingRef.current = false;
+        releaseLock();
         if (stale()) return; // a reply for a conversation the student has left
         setIsLoading(false);
         setActiveToolStatus(null);
@@ -1060,8 +1072,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       },
       onError: (err) => {
         cancelScheduledRender();
-        inFlightSendRef.current = false;
-        isLoadingRef.current = false;
+        releaseLock();
         if (stale()) return;
         setIsLoading(false);
         setActiveToolStatus(null);
@@ -1088,9 +1099,10 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
     if (stale()) {
       cancelFn(); // the chat was replaced before the request even started
-      inFlightSendRef.current = false;
-      isLoadingRef.current = false;
-      cancelStreamRef.current = null;
+      if (ownsLock()) {
+        releaseLock();
+        cancelStreamRef.current = null;
+      }
       return;
     }
     cancelStreamRef.current = cancelFn;
@@ -1102,6 +1114,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       cancelStreamRef.current();
       cancelStreamRef.current = null;
     }
+    sendOwnerRef.current = null; // the cancelled send must not release a later send's lock
     inFlightSendRef.current = false;
     isLoadingRef.current = false;
     lastButtonTapRef.current = null;

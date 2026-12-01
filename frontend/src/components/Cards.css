@@ -5152,7 +5152,7 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.75);
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .library-card-title {
@@ -5299,7 +5299,7 @@
 .library-source {
   margin: 12px 16px 14px;
   font-size: 0.7rem;
-  color: #8A94A3;
+  color: #5F6B7A;
 }
 
 @media (max-width: 420px) {

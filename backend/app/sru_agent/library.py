@@ -10,7 +10,6 @@ A narrow question (timings, plagiarism software, theses, logins) keeps its own a
 from __future__ import annotations
 
 import re
-from functools import lru_cache
 from pathlib import Path
 
 _FILE = Path(__file__).resolve().parents[2] / "data" / "handbook" / "16_university_library_profile_2025_26.md"
@@ -18,7 +17,9 @@ SOURCE = "University Library Profile 2025-26"
 
 _LIBRARY = re.compile(r"\blibrar(?:y|ies|ian)\b|\blibr[ae]ry\b|\blibrely\b|\blibraly\b|\bgrandhalayam\b", re.IGNORECASE)
 # A narrow library question: answered on its own (quick fact or the model), without the showcase card.
-_NARROW = re.compile(r"\b(?:timings?|hours?|when\s+does|open(?:s|ing)?\s+(?:at|time)|clos(?:e|es|ing)|fine|fines|"
+_NARROW = re.compile(r"\b(?:timings?|hours?|when\s+does|open(?:s|ing)?\s+(?:at|time|on|today|now|tomorrow|during|"
+                     r"in|till|until|sundays?|saturdays?|weekends?|holidays?)|is\s+(?:the\s+)?library\s+open|"
+                     r"clos(?:e|es|ed|ing)|fine|fines|"
                      r"plagiari\w*|turnitin|drill\s*bit|thes[ie]s|shodh\w*|login|password|credentials?|membership\s+form|"
                      r"how\s+many\s+books|due\s+date|renew\w*|lost\s+book)\b", re.IGNORECASE)
 
@@ -35,9 +36,18 @@ def _find(pattern: str, text: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
-@lru_cache(maxsize=1)
+_FACTS: dict = {}
+
+
+def _cache_clear() -> None:
+    _FACTS.clear()
+
+
 def facts() -> dict | None:
-    """The showcase facts, read from the library profile; None if any of them can't be read."""
+    """The showcase facts, read from the library profile; None if any of them can't be read. A successful read is
+    kept; a failed one is tried again next time (not cached until a restart)."""
+    if _FACTS:
+        return dict(_FACTS)
     t = _text()
     got = {
         "sqft": _find(r"plinth area of \*\*[\d,]+ sq\. metres \(([\d,]+) sq\. ft\.\)\*\*", t),
@@ -67,7 +77,8 @@ def facts() -> dict | None:
                           ("Book bank", "Book bank facility"), ("Internet and Wi-Fi", "Internet and Wi-Fi")):
         if needle in t:
             services.append(label)
-    return {**got, "eresources": eres, "services": services}
+    _FACTS.update({**got, "eresources": eres, "services": services})
+    return dict(_FACTS)
 
 
 def _short_time(span: str) -> str:
@@ -135,3 +146,6 @@ def attach(message: str | None, cards: list, scope: str) -> str | None:
     return ("- LIBRARY ANSWER: the library card was already shown in this chat; answer what was asked in 2-3 warm "
             "lines from the library facts, without repeating the card's numbers; never mention classification "
             "schemes, committees or management.")
+
+
+facts.cache_clear = _cache_clear   # tests: forget the cached read
