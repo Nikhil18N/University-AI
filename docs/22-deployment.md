@@ -60,7 +60,10 @@ JWT_SECRET
 1. **Render.com (Free Web Service)**:
    - Deploy backend using the included [backend/Dockerfile](file:///home/mahesh/Documents/University-AI/backend/Dockerfile).
    - Set environment variable `PORT=8080`.
-   - Set `CHROMA_PERSIST_DIR=./chroma_data` for embedded persistent vector storage.
+   - Set `CHROMA_PERSIST_DIR=./chroma_data` for embedded persistent vector storage. An absolute path (a mounted
+     volume such as `/data/chroma_data`) is used exactly as given for every index read and write and for the
+     handbook fingerprint (`handbook.sha256`), even though the repository also bundles `backend/chroma_data`;
+     a relative path keeps finding the bundled index (`app/db/chroma.py: persist_dir`).
 2. **Neon.tech (Free Serverless PostgreSQL)**:
    - Provides free `DATABASE_URL` (`postgresql+asyncpg://...`).
 3. **Upstash (Free Serverless Redis)**:

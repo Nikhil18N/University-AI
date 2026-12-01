@@ -8,9 +8,18 @@ from app.config import settings
 _client = None
 
 
-def _find_chroma_persist_dir() -> Path:
+def persist_dir() -> Path:
+    """The Chroma directory every index read, write and the handbook fingerprint use.
+
+    An explicit absolute CHROMA_PERSIST_DIR (a mounted volume, e.g. /data/chroma_data) is always used as given, even
+    when the repository's bundled backend/chroma_data also exists under the same name (Dec 2026 audit, finding 11:
+    the bundled copy used to win, so the volume was ignored). A relative path keeps the old lookup, which finds the
+    bundled index from any working directory.
+    """
     target = settings.CHROMA_PERSIST_DIR or "./chroma_data"
-    target_path = Path(target)
+    target_path = Path(target).expanduser()
+    if target_path.is_absolute():
+        return target_path
     name = target_path.name
 
     here = Path(__file__).resolve().parent
@@ -36,13 +45,17 @@ def _find_chroma_persist_dir() -> Path:
     return backend_dir / name if (backend_dir / name).exists() else Path.cwd() / target_path
 
 
+_find_chroma_persist_dir = persist_dir   # old name, kept for callers
+
+
 def get_chroma_client():
     """Return persistent or HTTP ChromaDB client depending on configuration."""
     global _client
     if _client is not None:
         return _client
     if settings.CHROMA_PERSIST_DIR:
-        persist_path = _find_chroma_persist_dir()
+        persist_path = persist_dir()
+        persist_path.mkdir(parents=True, exist_ok=True)
         _client = chromadb.PersistentClient(path=str(persist_path))
     else:
         _client = chromadb.HttpClient(

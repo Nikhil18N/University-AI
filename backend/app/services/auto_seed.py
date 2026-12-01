@@ -27,6 +27,12 @@ def _find_data_path(rel_path: str) -> Path | None:
     return None
 
 
+def _fingerprint_file() -> Path:
+    """Beside the index the app actually uses (the configured volume), so the two never disagree."""
+    from app.db.chroma import persist_dir
+    return persist_dir() / "handbook.sha256"
+
+
 def _handbook_fingerprint(handbook_dir: Path) -> str:
     import hashlib
     digest = hashlib.sha256()
@@ -134,7 +140,7 @@ async def refresh_handbook_if_changed() -> bool:
     handbook_dir = settings.DATA_DIR / "handbook"
     if not handbook_dir.is_dir():
         return False
-    marker = Path(settings.CHROMA_PERSIST_DIR or "./chroma_data") / "handbook.sha256"
+    marker = _fingerprint_file()
     fingerprint = _handbook_fingerprint(handbook_dir)
     try:
         if marker.exists() and marker.read_text(encoding="utf-8").strip() == fingerprint:
@@ -202,7 +208,7 @@ async def ensure_documents_seeded() -> int:
             await ingest_handbook()
             logger.info("Auto-seeded handbook markdown documents.")
             try:  # remember which handbook text is in the index (see refresh_handbook_if_changed)
-                marker = Path(settings.CHROMA_PERSIST_DIR or "./chroma_data") / "handbook.sha256"
+                marker = _fingerprint_file()
                 marker.parent.mkdir(parents=True, exist_ok=True)
                 marker.write_text(_handbook_fingerprint(settings.DATA_DIR / "handbook"), encoding="utf-8")
             except Exception as marker_err:
