@@ -102,6 +102,41 @@ def build_finance_request(message: str) -> tuple[FinanceEstimateRequest | None, 
     )
 
 
+_ACADEMIC_YEAR_RE = re.compile(r"^\s*(20\d{2})\s*[-/–—]\s*(20\d{2}|\d{2})\s*$")
+
+
+def normalise_academic_year(text: str | None) -> str | None:
+    """'2027-28', '2027-2028', '2027/28', '2027–28' -> '2027-28'. None when it is not one academic year."""
+    match = _ACADEMIC_YEAR_RE.match(str(text or ""))
+    if not match:
+        return None
+    start, end = int(match.group(1)), match.group(2)
+    if int(end[-2:]) != (start + 1) % 100 or (len(end) == 4 and int(end) != start + 1):
+        return None
+    return f"{start}-{(start + 1) % 100:02d}"
+
+
+def published_policy_years() -> list[str]:
+    """Academic years with a published fee policy in sru_agent/fees.py (one file per year)."""
+    from app.sru_agent import fees
+
+    year = normalise_academic_year(fees.load_data().get("academic_year"))
+    return [year] if year else []
+
+
+def _year_not_published(requested: str, available: list[str], what: str) -> FinanceEstimateResponse:
+    shown = ", ".join(available) if available else "none"
+    return FinanceEstimateResponse(
+        status="insufficient_data",
+        missing_inputs=[f"published {what} for {requested}"],
+        assumptions=[
+            f"No {what} is published for {requested}, so no amount was worked out. "
+            f"Fees are published for: {shown}."
+        ],
+        available_academic_years=available,
+    )
+
+
 def _money(value: Decimal | int | float | str) -> Decimal:
     return Decimal(str(value)).quantize(_PAISE, rounding=ROUND_HALF_UP)
 
@@ -136,13 +171,17 @@ def replace_finance_catalog(catalog: FinanceCatalog) -> FinanceCatalog:
     return get_finance_catalog()
 
 
+def _same_year(a: Any, b: Any) -> bool:
+    na, nb = normalise_academic_year(str(a)), normalise_academic_year(str(b))
+    return (na or str(a).casefold().strip()) == (nb or str(b).casefold().strip())
+
+
 def _find_fee_rule(request: FinanceEstimateRequest, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
     program = request.program.casefold().strip()
-    year = request.academic_year.casefold().strip()
     for rule in rules:
         if (
             str(rule.get("program", "")).casefold() == program
-            and str(rule.get("academic_year", "")).casefold() == year
+            and _same_year(rule.get("academic_year", ""), request.academic_year)
         ):
             return rule
     return None
@@ -156,7 +195,7 @@ def _find_scholarship(
         return None
     candidates = []
     for rule in rules:
-        if str(rule.get("academic_year", "")).casefold() != request.academic_year.casefold():
+        if not _same_year(rule.get("academic_year", ""), request.academic_year):
             continue
         minimum = Decimal(str(rule.get("minimum_score_percent", 0)))
         maximum = Decimal(str(rule.get("maximum_score_percent", 100)))
@@ -179,6 +218,10 @@ def estimate_finance(
         return _estimate_from_official_policy(request)
 
     fee_rule = _find_fee_rule(request, catalog.get("fee_rules", []))
+    catalog_years = sorted({normalise_academic_year(str(r.get("academic_year"))) or str(r.get("academic_year"))
+                            for r in catalog.get("fee_rules", [])})
+    if fee_rule is None and catalog_years and not any(_same_year(y, request.academic_year) for y in catalog_years):
+        return _year_not_published(request.academic_year, catalog_years, "fee rule")
     if fee_rule is None:
         return FinanceEstimateResponse(
             status="insufficient_data",
@@ -234,8 +277,16 @@ def estimate_finance(
 
 
 def _estimate_from_official_policy(request: FinanceEstimateRequest) -> FinanceEstimateResponse:
-    """Delegate finance estimation to sru_agent/fees.py (fee_policy_2027_28.json)."""
+    """Delegate finance estimation to sru_agent/fees.py (fee_policy_2027_28.json).
+
+    Only for an academic year with a published policy: the 2027-28 fees are never quoted for 2025-26 or 2030-31.
+    """
     from app.sru_agent import fees
+
+    requested = normalise_academic_year(request.academic_year)
+    available = published_policy_years()
+    if requested is None or requested not in available:
+        return _year_not_published(request.academic_year, available, "fee policy")
 
     prog_key = fees.find_program(request.program)
     if not prog_key:
@@ -283,6 +334,7 @@ def _estimate_from_official_policy(request: FinanceEstimateRequest) -> FinanceEs
         line_items=items,
         scholarship_amount=scholarship_amount or None,
         scholarship_name=scholarship_name,
-        assumptions=[f"Calculated via sru_agent/fees.py ({data.get('academic_year', '2027-28')}); scholarship applies strictly to tuition."],
+        assumptions=[f"Calculated via sru_agent/fees.py ({requested}); scholarship applies strictly to tuition."],
+        academic_year=requested,
         sources=[source],
     )

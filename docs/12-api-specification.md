@@ -48,6 +48,10 @@ GET /api/v1/admin/calculations
 Finance estimates are calculated only from versioned official rules in the finance
 catalog. If a matching fee or scholarship rule is unavailable, the endpoint returns
 `status: "insufficient_data"` rather than inventing an amount.
+The amounts are only for the requested `academic_year` ("2027-28", "2027-2028" and "2027/28" are the same year).
+A year with no published fee policy (an older year, or a future one such as 2030-31) returns
+`status: "insufficient_data"` with `available_academic_years` (for example `["2027-28"]`) and no amounts; a
+calculated answer carries `academic_year`.
 The admin endpoints require `X-Admin-Key` and publish the validated catalog atomically.
 
 ## Memory controls
