@@ -19,6 +19,7 @@ import {
   BedIcon,
   ClockIcon,
   SruHostelIcon,
+  CheckIcon,
 } from "./Icons";
 import { ConcessionFeeCard, ConcessionsCard, FeePlanCard, FeeSummaryCard } from "./FeePlanCards";
 import { AgentPlanCard, CounsellorConnectCard } from "./AgentCards";
@@ -371,6 +372,80 @@ export function VideoRecommendationsCard({ card }: { card: any }) {
           More on the official YouTube channel ↗
         </a>
       </div>
+    </div>
+  );
+}
+
+/** v4.19.3: the SR University library. Every value comes from the backend (the official Library Profile). */
+export function LibraryShowcaseCard({ card }: CardProps) {
+  const stats: { value: string; label: string; note?: string }[] = card.stats || [];
+  const hours: { label: string; value: string }[] = card.hours || [];
+  const eres: string[] = card.eresources || [];
+  const services: string[] = card.services || [];
+  if (!stats.length) return null;
+  return (
+    <div className="rich-card library-card">
+      <div className="library-card-hero">
+        <span className="library-card-icon" aria-hidden="true">
+          <BookOpenIcon size={22} />
+        </span>
+        <div className="library-card-titles">
+          <span className="library-card-eyebrow">Campus library</span>
+          <h4 className="library-card-title">{card.title}</h4>
+          {card.subtitle && <p className="library-card-subtitle">{card.subtitle}</p>}
+        </div>
+      </div>
+
+      <div className="library-stats" role="list">
+        {stats.map((s, i) => (
+          <div key={i} className="library-stat" role="listitem">
+            <span className="library-stat-value">{s.value}</span>
+            <span className="library-stat-label">{s.label}</span>
+            {s.note && <span className="library-stat-note">{s.note}</span>}
+          </div>
+        ))}
+      </div>
+
+      {hours.length > 0 && (
+        <div className="library-section">
+          <h5 className="library-section-title">
+            <ClockIcon size={14} /> Open hours
+          </h5>
+          <ul className="library-hours">
+            {hours.map((h, i) => (
+              <li key={i}>
+                <span>{h.label}</span>
+                <strong>{h.value}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {eres.length > 0 && (
+        <div className="library-section">
+          <h5 className="library-section-title">
+            <SparklesIcon size={14} /> Digital library
+          </h5>
+          <div className="library-tags">
+            {eres.map((e) => (
+              <span key={e} className="library-tag">{e}</span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {services.length > 0 && (
+        <ul className="library-services">
+          {services.map((sv) => (
+            <li key={sv}>
+              <CheckIcon size={13} /> {sv}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {card.source && <p className="library-source">Source: {card.source}</p>}
     </div>
   );
 }
@@ -2435,6 +2510,8 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
       return <VideoRecommendationsCard card={card} />;
     case "placement_highlights":
       return <PlacementHighlightsCard card={card} />;
+    case "library_showcase": // v4.19.3: the library, from the official Library Profile 2025-26
+      return <LibraryShowcaseCard card={card} />;
     case "event_highlights": // events' photo cards (v4.14.0, Admin -> Campus media -> Events)
       return <EventHighlightsCard card={card} />;
     case "sru_comparison":

@@ -34,7 +34,7 @@ except ImportError:
 
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, intents, knowledge, memory, responses, tools
 from app.services import card_service
-from . import campus_life, compound, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
+from . import campus_life, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -2127,6 +2127,9 @@ async def run_agent(
         else:
             picked = fact_service.retrieve(message, k=6, exclude=shown_facts)
         facts_note = fact_service.format_facts_for_prompt(picked) if picked else None
+        lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
+        if lib_note:
+            facts_note = lib_note + ("\n" + facts_note if facts_note else "")
         specs = fees.unnamed_specialisations(named_prog, message)
         if specs:
             # "M.Tech" alone: the official specialisations, so the model asks which one instead of assuming one
@@ -3139,6 +3142,9 @@ async def run_agent(
                 return
             cards.extend(c for c in cards_to_show if c not in cards)
             facts_note = fact_service.format_facts_for_prompt(picked)
+        lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
+        if lib_note:
+            facts_note = lib_note + ("\n" + facts_note if facts_note else "")
 
         is_course_comparison = bool(re.search(r"\b(?:vs|versus|better|easier|compare|difference\s+between)\b", message or "", re.IGNORECASE))
         if (intent == "BRANCH_GUIDANCE_QUERY" or intents.is_branch_guidance_query(message)) and not is_course_comparison:
