@@ -108,3 +108,20 @@ python evals/run_eval.py --resume <run_id> --retry-errors   # next day, after a 
 python evals/run_eval.py --report <run_id>
 ```
 Results go to `evals/results/` (git-ignored). The run id, model, prompt version and git commit are stored with each run.
+
+## Gate (Dec 2026 audit, finding 12)
+The live-eval workflow used to pass `--min-pass 0` unless a repository variable was set, so a completed run scoring
+0% was green. `evals/run_eval.py` now decides the result itself:
+
+| Result | Exit code | When |
+| --- | --- | --- |
+| passed | 0 | every planned item scored, pass rate at or above the minimum, no wrong fee amount, no unconsented action |
+| failed | 1 | pass rate below the minimum (or nothing scored), **or** any answer quoting a fee amount the engine did not produce for it, **or** any action run without consent (each fails on its own, whatever the average) |
+| incomplete (quota) | 2 | the run stopped on a rate or daily limit; resume it, it is not a pass |
+| skipped (no key) | 3 | no model key: nothing ran, nothing passed (the workflow also skips the job, shown grey) |
+
+The minimum comes from `evals/baseline.json`: for the PR subset the accepted run is `20261130-0951-pr` (48/50, 96%,
+the "After" column above) less a 10-point allowance for run-to-run noise that has not been measured yet, i.e.
+**86%** (43 of 50). A subset without an accepted baseline (today: `all`) is flagged in the output and uses a 50%
+floor. `--min-pass` / the `EVAL_MIN_PASS` variable can raise the minimum, never lower it. Accept a new baseline only
+after reviewing a complete run, and tighten the allowance once three runs have been compared.

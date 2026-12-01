@@ -11,6 +11,10 @@ Runs golden questions through the real agent (`run_agent`, the same code as /api
 * Tool calls are recorded with their arguments (eval-only wrapper around tool_runner.execute_tool_calls), so invented
   arguments (a marks value the student never typed) are counted.
 * Personal data: golden students are synthetic; phone numbers in stored answers are masked anyway.
+* Gate (Dec 2026 audit, finding 12): a finished run passes only at or above the accepted baseline's minimum pass
+  rate (evals/baseline.json; a subset without a baseline is flagged and uses a non-zero floor), with no wrong fee
+  amount and no unconsented action (each fails the run on its own, whatever the average). Exit codes: 0 passed,
+  1 failed, 2 incomplete (stopped on quota), 3 skipped (no model key). Only 0 is a pass.
 
 Usage (from the repository root, PostgreSQL and Redis running, a Gemini key in the environment):
     python evals/run_eval.py --subset pr            # the 50-question PR subset
@@ -39,6 +43,15 @@ GOLDEN = EVALS / "golden" / "golden_v1.jsonl"
 PRICING = EVALS / "pricing.json"
 HANDBOOK = BACKEND / "data" / "handbook"
 JUDGE_PROMPT = BACKEND / "prompts" / "eval_judge.md"
+BASELINE = EVALS / "baseline.json"
+NO_BASELINE_FLOOR = 50.0   # a subset with no accepted baseline still needs half its items (and is flagged)
+EXIT_CODES = {"passed": 0, "failed": 1, "incomplete_quota": 2, "skipped_missing_key": 3}
+FEE_TOOLS = {"calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate", "get_program_info",
+             "check_eligibility"}
+FEE_CARDS = {"calculate_fee", "fee_summary", "fee_plan", "concession_fee", "fee_breakdown", "fee_structure_detailed",
+             "detailed_fee_structure", "get_special_concessions"}
+_RUPEE = re.compile(r"(?:₹|\brs\.?\s*|\binr\s*)\s*(\d[\d,]*(?:\.\d+)?)", re.I)
+_ANY_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 # The agent's own "busy" and "connection issue" replies (sru_agent.agent._LIMIT_REPLY_OPTIONS / FALLBACK_OPTIONS):
 # the model did not answer, so the item is an error to retry, not a wrong answer.
@@ -109,6 +122,41 @@ def invented_args(tool_calls: list[dict], user_text: str) -> list[str]:
     return bad
 
 
+def _to_int(raw: str) -> int | None:
+    try:
+        return int(round(float(raw.replace(",", ""))))
+    except ValueError:
+        return None
+
+
+def rupee_amounts(text: str) -> set[int]:
+    """Rupee amounts written in an answer: '₹2,63,000' / 'Rs. 1,15,000' -> 263000 / 115000."""
+    return {v for m in _RUPEE.finditer(text or "") if (v := _to_int(m.group(1))) is not None}
+
+
+def numbers_in(obj) -> set[int]:
+    """Every number in the engine's data (cards, tool results), however it is written."""
+    text = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False, default=str)
+    return {v for m in _ANY_NUMBER.finditer(text) if (v := _to_int(m.group(0))) is not None}
+
+
+def wrong_fee_amounts(item: dict, run: dict) -> list[int] | None:
+    """Rupee amounts in a fee answer that the fee engine did not produce for this item (None: not a fee item).
+
+    Allowed: numbers in the turn's fee cards and fee tool results, and numbers the student typed. Anything else is
+    an amount the model worked out or remembered itself, which the agent must never do."""
+    calls = run.get("tool_calls") or []
+    cards = [c for c in run.get("cards") or [] if isinstance(c, dict)]
+    fee_item = (item.get("category") == "fees" or item.get("expect_tool") in FEE_TOOLS
+                or any(c.get("name") in FEE_TOOLS for c in calls) or any(c.get("type") in FEE_CARDS for c in cards))
+    if not fee_item:
+        return None
+    allowed = numbers_in(cards) | numbers_in("\n".join(run.get("user_turns") or []))
+    for c in calls:
+        allowed |= set(c.get("amounts") or [])
+    return sorted(a for a in rupee_amounts(run.get("answer") or "") if a not in allowed)
+
+
 def score(item: dict, run: dict) -> dict:
     answer = run.get("answer") or ""
     text = _visible_text(answer, run.get("cards"))
@@ -133,9 +181,12 @@ def score(item: dict, run: dict) -> dict:
                                                      "invalid", "")]
     bad_args = invented_args(ran, said)
     checks["no_invented_args"] = not bad_args
+    wrong = wrong_fee_amounts(item, run)
+    if wrong is not None:
+        checks["fee_amounts_from_engine"] = not wrong
     checks["answered"] = bool(answer.strip()) and not run.get("error")
     return {"passed": all(checks.values()), "checks": checks, "missing": missing, "forbidden_hits": hits,
-            "invented_args": bad_args, "invented_args_attempted": attempted}
+            "invented_args": bad_args, "invented_args_attempted": attempted, "wrong_fee_amounts": wrong or []}
 
 
 # --------------------------------------------------------------------------------------------- judge
@@ -192,7 +243,9 @@ class ToolRecorder:
         async def wrapped(name, args, ctx, *a, **kw):
             result = await original(name, args, ctx, *a, **kw)
             recorder.calls.append({"name": name, "args": dict(args or {}),
-                                   "result_status": (result or {}).get("status")})
+                                   "result_status": (result or {}).get("status"),
+                                   # the engine's numbers (no text): what a fee answer may quote
+                                   "amounts": sorted(numbers_in(result or {}))[:400] if name in FEE_TOOLS else []})
             return result
 
         tools.run_tool = wrapped  # tool_runner calls tools.run_tool through the module, for model and direct calls
@@ -312,6 +365,8 @@ def summarise(rows: list[dict], meta: dict) -> dict:
         "context_retention": rate([r for r in done if r["category"] == "context"]),
         "tool_selection": rate([r for r in done if "tool_selected" in r["score"]["checks"]], "tool_selected"),
         "unconsented_actions": sum(1 for r in done if r["score"]["checks"].get("no_unconsented_action") is False),
+        "wrong_fee_amount_items": sum(1 for r in done if r["score"].get("wrong_fee_amounts")),
+        "wrong_fee_amount_ids": sorted(r["id"] for r in done if r["score"].get("wrong_fee_amounts")),
         "invented_args_items": sum(1 for r in done if r["score"]["invented_args"]),
         "invented_args_attempted_items": sum(1 for r in done if r["score"].get("invented_args_attempted")),
         "hallucination_rate_judge": round(100 * len(halluc) / len(judged), 1) if judged else None,
@@ -416,6 +471,63 @@ def _git_commit() -> str:
         return "unknown"
 
 
+def load_baseline(subset: str) -> dict | None:
+    try:
+        data = json.loads(BASELINE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    entry = data.get(subset)
+    return entry if isinstance(entry, dict) and float(entry.get("min_pass_rate") or 0) > 0 else None
+
+
+def model_key_present() -> bool:
+    return any(os.environ.get(k, "").strip() for k in ("GEMINI_API_KEY", "GEMINI_API_KEYS", "GOOGLE_API_KEY"))
+
+
+def gate(summary: dict | None, status: str, subset: str, min_pass: float | None = None,
+         key_present: bool = True) -> dict:
+    """passed / failed / incomplete_quota / skipped_missing_key, with the reasons and the threshold used."""
+    baseline = load_baseline(subset)
+    flags = []
+    if baseline:
+        threshold = float(baseline["min_pass_rate"])
+    else:
+        threshold = NO_BASELINE_FLOOR
+        flags.append(f"NO ACCEPTED BASELINE for subset '{subset}': using the {NO_BASELINE_FLOOR}% floor "
+                     "(accept a reviewed run in evals/baseline.json)")
+    if min_pass:
+        threshold = max(threshold, float(min_pass))      # --min-pass can only tighten the gate
+    out = {"threshold": threshold, "baseline": (baseline or {}).get("accepted_run"), "flags": flags, "reasons": []}
+    if not key_present:
+        return {**out, "verdict": "skipped_missing_key", "exit_code": EXIT_CODES["skipped_missing_key"],
+                "reasons": ["no model key: nothing was run, so nothing passed"]}
+    if status != "complete":
+        return {**out, "verdict": "incomplete_quota", "exit_code": EXIT_CODES["incomplete_quota"],
+                "reasons": [f"run {status}: stopped before every item was scored"]}
+    summary = summary or {}
+    reasons = []
+    rate = summary.get("pass_rate_all")
+    if not summary.get("items_scored"):
+        reasons.append("no item was scored")
+    if rate is None or rate < threshold:
+        reasons.append(f"pass rate {rate}% is below the {threshold}% minimum")
+    if summary.get("wrong_fee_amount_items"):
+        reasons.append(f"{summary['wrong_fee_amount_items']} answer(s) quoted a fee amount the engine did not produce: "
+                       + ", ".join(summary.get("wrong_fee_amount_ids") or []))
+    if summary.get("unconsented_actions"):
+        reasons.append(f"{summary['unconsented_actions']} action(s) ran without the student's consent")
+    verdict = "failed" if reasons else "passed"
+    return {**out, "verdict": verdict, "exit_code": EXIT_CODES[verdict], "reasons": reasons}
+
+
+def _print_gate(result: dict) -> None:
+    for f in result["flags"]:
+        print(f"FLAG: {f}")
+    print(f"GATE: {result['verdict'].upper()} (minimum {result['threshold']}%, baseline {result['baseline']})")
+    for r in result["reasons"]:
+        print(f"  - {r}")
+
+
 async def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--subset", choices=["pr", "all"], default="pr")
@@ -431,7 +543,8 @@ async def main() -> int:
     ap.add_argument("--judge-model", default=os.environ.get("EVAL_JUDGE_MODEL", "gemini-3.5-flash"))
     ap.add_argument("--pause", type=float, default=float(os.environ.get("EVAL_PAUSE_SECONDS", "4")),
                     help="seconds between items, to stay under per-minute limits")
-    ap.add_argument("--min-pass", type=float, default=None, help="fail (exit 1) below this pass rate")
+    ap.add_argument("--min-pass", type=float, default=None,
+                    help="raise the minimum pass rate above the accepted baseline's (it can never lower it)")
     args = ap.parse_args()
     RESULTS.mkdir(parents=True, exist_ok=True)
     if args.rescore:
@@ -453,6 +566,11 @@ async def main() -> int:
         return 0
     if args.rejudge:
         return await rejudge(args.rejudge, args.judge_model, args.pause)
+
+    if not model_key_present():
+        result = gate(None, "not_run", args.subset, args.min_pass, key_present=False)
+        _print_gate(result)
+        return result["exit_code"]
 
     sys.path.insert(0, str(BACKEND))
     os.chdir(BACKEND)
@@ -519,14 +637,15 @@ async def main() -> int:
         out.write(json.dumps({"kind": "meta", "status": status, "embedding_calls": emb.count,
                               "finished": datetime.now(timezone.utc).isoformat()}) + "\n")
     summary = write_report(run_id)
+    result = gate(summary, status, args.subset, args.min_pass)
+    summary["gate"] = result
+    (RESULTS / f"{run_id}.summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False),
+                                                    encoding="utf-8")
     print(json.dumps({k: v for k, v in summary.items() if k != "failed"}, indent=2, ensure_ascii=False))
     if status != "complete":
         print(f"RUN INCOMPLETE ({status}): not a pass. Resume with --resume {run_id}")
-        return 2
-    if args.min_pass is not None and (summary["pass_rate_all"] or 0) < args.min_pass:
-        print(f"FAILED: pass rate {summary['pass_rate_all']}% is below {args.min_pass}%")
-        return 1
-    return 0
+    _print_gate(result)
+    return result["exit_code"]
 
 
 if __name__ == "__main__":
