@@ -11,7 +11,8 @@
     "test:calc": "node scripts/test-fee-calculator.mjs",
     "test:effects": "node scripts/test-effects.mjs",
     "test": "npm run test:calc && npm run test:effects",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:release": "playwright test -c playwright.release.config.ts"
   },
   "dependencies": {
     "react": "^19.2.8",
