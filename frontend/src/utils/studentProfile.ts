@@ -11,6 +11,7 @@
  */
 import { API_BASE } from "../services/api";
 import { isFreshSession } from "../hooks/useSession";
+import { safeLocal } from "./safeStorage";
 
 export interface StudentDetails {
   name: string;
@@ -30,7 +31,7 @@ export function cleanPhone(raw: string): string | null {
 
 export function readStudentDetails(): StudentDetails | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeLocal.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return null;
@@ -48,9 +49,9 @@ export function readStudentDetails(): StudentDetails | null {
 function writeLocal(details: Partial<StudentDetails> | null) {
   try {
     if (!details || (!details.name && !details.phone)) {
-      localStorage.removeItem(STORAGE_KEY);
+      safeLocal.removeItem(STORAGE_KEY);
     } else {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readStudentDetails(), ...details }));
+      safeLocal.setItem(STORAGE_KEY, JSON.stringify({ ...readStudentDetails(), ...details }));
     }
   } catch {
     /* private mode: the server copy still holds the details */
@@ -124,7 +125,7 @@ export function keepContactOnly(): void {
   const current = readStudentDetails();
   try {
     if (current?.name || current?.phone) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ name: current.name, phone: current.phone }));
+      safeLocal.setItem(STORAGE_KEY, JSON.stringify({ name: current.name, phone: current.phone }));
     }
   } catch {
     /* private mode */

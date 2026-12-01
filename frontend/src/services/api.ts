@@ -1,3 +1,4 @@
+import { safeSession } from "../utils/safeStorage";
 export const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
   (typeof window !== "undefined" && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1"
@@ -405,7 +406,7 @@ const CONV_CACHE_TTL_MS = 30_000; // 30 seconds
 
 export function invalidateConversationCache(sessionId: string): void {
   try {
-    sessionStorage.removeItem(`conv_list_${sessionId}`);
+    safeSession.removeItem(`conv_list_${sessionId}`);
   } catch {
     // Ignore storage quota / privacy mode exceptions
   }
@@ -420,7 +421,7 @@ export async function listConversations(
 ): Promise<ConversationSummary[]> {
   const cacheKey = `conv_list_${sessionId}`;
   try {
-    const raw = sessionStorage.getItem(cacheKey);
+    const raw = safeSession.getItem(cacheKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.data) && Date.now() - parsed.timestamp < CONV_CACHE_TTL_MS) {
@@ -437,7 +438,7 @@ export async function listConversations(
     });
     const data = await handleResponse<ConversationSummary[]>(res, "Failed to load conversations");
     try {
-      sessionStorage.setItem(cacheKey, JSON.stringify({ data, timestamp: Date.now() }));
+      safeSession.setItem(cacheKey, JSON.stringify({ data, timestamp: Date.now() }));
     } catch {
       // sessionStorage quota exceeded, silent ignore
     }

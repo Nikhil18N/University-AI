@@ -4,6 +4,7 @@ import { getSessionId } from "../hooks/useSession";
 import { readStudentDetails, saveStudentDetails, cleanPhone } from "../utils/studentProfile";
 import { UserIcon, PhoneIcon } from "./Icons";
 import "./ChatLeadForm.css";
+import { safeSession } from "../utils/safeStorage";
 
 interface Props {
   onComplete: () => void;
@@ -147,7 +148,7 @@ export default function ChatLeadForm({ onComplete, pendingQuestion }: Props) {
         phone: validPhone,
         program_interest: detectedProgram,
       });
-      const activeConv = sessionStorage.getItem("sru_active_conv_id");
+      const activeConv = safeSession.getItem("sru_active_conv_id");
       try {
         await createLead({
           name: cleanN,

@@ -29,6 +29,7 @@ import { getSessionId } from "../hooks/useSession";
 import { saveStudentDetails } from "../utils/studentProfile";
 import "./ScholarshipCalculatorModal.css";
 import { SemesterFeeTable } from "./SemesterFeeTable";
+import { safeLocal, safeSession } from "../utils/safeStorage";
 
 /*
  * Fee & Scholarship Calculator.
@@ -72,7 +73,7 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
   // Details saved earlier by the "verify" step, if any
   const savedLead = useMemo(() => {
     try {
-      const raw = localStorage.getItem("sru_student_lead");
+      const raw = safeLocal.getItem("sru_student_lead");
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       const digits = (parsed?.phone || "").replace(/\D/g, "");
@@ -246,13 +247,13 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
     if (!savedLead) return;
     const onceKey = `sru_calc_lead:${inputsKey}`;
     try {
-      if (sessionStorage.getItem(onceKey)) return;
-      sessionStorage.setItem(onceKey, "1");
+      if (safeSession.getItem(onceKey)) return;
+      safeSession.setItem(onceKey, "1");
     } catch {
       /* private mode: fall through and save once for this click */
     }
     try {
-      const activeConv = sessionStorage.getItem("sru_active_conv_id");
+      const activeConv = safeSession.getItem("sru_active_conv_id");
       await createLead({
         name: savedLead.name,
         phone: savedLead.phone,
@@ -295,7 +296,7 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
     try {
       await saveStudentDetails(getSessionId(), { name: cleanName, phone: cleanPhone });
       setIsVerified(true);
-      const activeConv = sessionStorage.getItem("sru_active_conv_id");
+      const activeConv = safeSession.getItem("sru_active_conv_id");
       await createLead({
         name: cleanName,
         phone: cleanPhone,

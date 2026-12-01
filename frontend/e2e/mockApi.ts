@@ -50,3 +50,14 @@ export async function settle(route: Route, response: Parameters<Route["fulfill"]
     /* the request was cancelled by the page (a newer one replaced it) */
   }
 }
+
+/** A Server-Sent Events body for /api/v1/agent/stream: the answer as tokens, then the done event. */
+export function sseAnswer(answer: string, extra: Record<string, unknown> = {}) {
+  const done = {
+    type: "done", answer, tools_used: [], sources: [], suggestions: [], cards: [],
+    conversation_id: "00000000-0000-4000-8000-000000000001",
+    message_id: crypto.randomUUID(), user_message_id: crypto.randomUUID(), ...extra,
+  };
+  return [{ type: "start" }, { type: "token", delta: answer }, done]
+    .map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+}

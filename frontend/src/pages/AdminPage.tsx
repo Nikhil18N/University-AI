@@ -37,6 +37,7 @@ import "../components/admin/AdminShell.css";
 import "./AdminMobile.css";
 import "./AdminPage.css";
 import "./AdminChats.css";
+import { safeSession } from "../utils/safeStorage";
 
 interface Props {
   onBackToChat: () => void;
@@ -156,7 +157,7 @@ function NavIcon({ d }: { d: string }) {
 
 export default function AdminPage({ onBackToChat }: Props) {
   const [adminKey, setAdminKey] = useState<string>(
-    () => sessionStorage.getItem("university_ai_admin_key") || ""
+    () => safeSession.getItem("university_ai_admin_key") || ""
   );
   const [activeTab, setActiveTab] = useState<"leads" | "chats" | "overview" | "documents" | "feedback" | "agent" | "media">("leads");
 
@@ -251,7 +252,7 @@ export default function AdminPage({ onBackToChat }: Props) {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load admin data");
       setAdminKey("");
-      sessionStorage.removeItem("university_ai_admin_key");
+      safeSession.removeItem("university_ai_admin_key");
     } finally {
       setIsLoading(false);
     }
@@ -426,7 +427,7 @@ export default function AdminPage({ onBackToChat }: Props) {
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem("university_ai_admin_key");
+    safeSession.removeItem("university_ai_admin_key");
     setAdminKey("");
     setStats(null);
     setDocuments([]);
@@ -672,7 +673,7 @@ export default function AdminPage({ onBackToChat }: Props) {
         onBackToChat={onBackToChat}
         initialError={error}
         onSuccess={(key) => {
-          sessionStorage.setItem("university_ai_admin_key", key);
+          safeSession.setItem("university_ai_admin_key", key);
           setError(null);
           setAdminKey(key);
         }}

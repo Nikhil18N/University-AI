@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { fetchChatAds, mediaUrl, type ChatAd } from "../services/api";
 import "./CampusCards.css";
+import { safeSession } from "../utils/safeStorage";
 
 // https:// links, and images uploaded in the admin panel (served by the API, v4.15.1)
 const safeUrl = (url?: string) => mediaUrl(typeof url === "string" ? url : "");
@@ -59,7 +60,7 @@ export function ChatAdStrip({ preview }: { preview?: { rotate_seconds: number; i
   const [index, setIndex] = useState(0);
   const [closed, setClosed] = useState(() => {
     if (preview) return false;
-    try { return sessionStorage.getItem(DISMISS_KEY) === "1"; } catch { return false; }
+    try { return safeSession.getItem(DISMISS_KEY) === "1"; } catch { return false; }
   });
 
   const isPreview = Boolean(preview);
@@ -106,7 +107,7 @@ export function ChatAdStrip({ preview }: { preview?: { rotate_seconds: number; i
       )}
       {!preview && (
         <button type="button" className="sru-ad-close" aria-label="Close this ad"
-                onClick={() => { setClosed(true); try { sessionStorage.setItem(DISMISS_KEY, "1"); } catch { /* */ } }}>
+                onClick={() => { setClosed(true); try { safeSession.setItem(DISMISS_KEY, "1"); } catch { /* */ } }}>
           ×
         </button>
       )}
