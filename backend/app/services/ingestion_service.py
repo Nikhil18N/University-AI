@@ -157,8 +157,12 @@ class IngestionService:
         department: str | None = None,
         effective_date: datetime | None = None,
         publication_date: datetime | None = None,
+        extra_metadata: dict[str, str] | None = None,
     ) -> Document:
         """Full ingestion pipeline for a single document.
+
+        `extra_metadata` is stored on every chunk (e.g. the handbook's source_kind / source_file / source_version,
+        which let a refresh replace exactly its own chunks).
 
         Steps per docs/10-document-ingestion.md:
         1. Validate → 2. Checksum → 3. Save file → 4. Extract text →
@@ -270,6 +274,7 @@ class IngestionService:
                         str(chunk["okf_metadata"].get("timestamp", "")) if chunk["okf_metadata"].get("timestamp")
                         else (publication_date.isoformat() if publication_date else "")
                     ),
+                    **{k: str(v) for k, v in (extra_metadata or {}).items()},
                 }
                 for chunk in all_chunks
             ]

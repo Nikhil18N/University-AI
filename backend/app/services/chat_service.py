@@ -435,6 +435,9 @@ async def handle_chat(
                         + ", ".join(finance_result.missing_inputs)
                         + " is unavailable."
                     )
+                    if finance_result.available_academic_years:
+                        answer += (" Fees are published for "
+                                   + ", ".join(finance_result.available_academic_years) + ".")
         elif intent == "STUDENT_SPECIFIC":
             answer = STUDENT_AUTH_MESSAGE
             logger.info("Handled via STUDENT_SPECIFIC auth guardrail")
@@ -938,6 +941,9 @@ async def handle_chat_stream(
                             + ", ".join(finance_result.missing_inputs)
                             + " is unavailable."
                         )
+                        if finance_result.available_academic_years:
+                            answer += (" Fees are published for "
+                                       + ", ".join(finance_result.available_academic_years) + ".")
                 for chunk in chunk_text_stream(answer):
                     yield f"data: {json.dumps({'type': 'token', 'delta': chunk})}\n\n"
                     await asyncio.sleep(0.012)

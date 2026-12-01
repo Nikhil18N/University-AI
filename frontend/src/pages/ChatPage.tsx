@@ -30,6 +30,7 @@ import {
 import { playChime, triggerConfetti, isEligibleResponse, claimEligibilityCelebration } from "../utils/effects";
 import { APP_VERSION, APP_VERSION_BASE, APP_VERSION_LABEL, IS_BETA } from "../version";
 import "./ChatPage.css";
+import { safeLocal, safeSession } from "../utils/safeStorage";
 
 const ScholarshipCalculatorModal = lazy(() => import("../components/ScholarshipCalculatorModal"));
 const LeadAuthModal = lazy(() => import("../components/LeadAuthModal"));
@@ -125,7 +126,7 @@ const DISMISSED_KEY = "sru_recovery_dismissed";
 
 function readDismissed(): string[] {
   try {
-    const list = JSON.parse(localStorage.getItem(DISMISSED_KEY) || "[]");
+    const list = JSON.parse(safeLocal.getItem(DISMISSED_KEY) || "[]");
     return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
   } catch {
     return [];
@@ -137,7 +138,7 @@ function markDismissed(conversationId?: string | null) {
   try {
     const list = readDismissed().filter((id) => id !== conversationId);
     list.push(conversationId);
-    localStorage.setItem(DISMISSED_KEY, JSON.stringify(list.slice(-20)));
+    safeLocal.setItem(DISMISSED_KEY, JSON.stringify(list.slice(-20)));
   } catch {
     /* private mode: the choice still applies to this page */
   }
@@ -204,7 +205,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   useEffect(() => {
     activeConvIdRef.current = activeConvId;
     if (activeConvId) {
-      sessionStorage.setItem("sru_active_conv_id", activeConvId);
+      safeSession.setItem("sru_active_conv_id", activeConvId);
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.get("chat") !== activeConvId) {
@@ -231,7 +232,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       }
       let adminKeyParam = "";
       try {
-        adminKeyParam = sessionStorage.getItem("university_ai_admin_key") || "";
+        adminKeyParam = safeSession.getItem("university_ai_admin_key") || "";
       } catch {}
       if (urlConvId && urlConvId !== activeConvIdRef.current) {
         setIsRestoringConv(true);
@@ -341,7 +342,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
   const recordUserActivity = () => {
     try {
-      localStorage.setItem("sru_last_active_time", Date.now().toString());
+      safeLocal.setItem("sru_last_active_time", Date.now().toString());
     } catch {}
   };
 
@@ -426,7 +427,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     if (deepLinked) return;
     let tabConv = "";
     try {
-      tabConv = sessionStorage.getItem("sru_active_conv_id") || "";
+      tabConv = safeSession.getItem("sru_active_conv_id") || "";
     } catch {}
     fetchRecoveryContext(sessionId)
       .then(async (ctx) => {
@@ -459,7 +460,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       if (document.visibilityState !== "visible") return;
       if (isLoadingRef.current || widgetInputRef.current || dockQueryRef.current) return;
       if (recoveryRef.current || !activeConvIdRef.current) return;
-      const lastActiveStr = localStorage.getItem("sru_last_active_time");
+      const lastActiveStr = safeLocal.getItem("sru_last_active_time");
       const lastActive = lastActiveStr ? parseInt(lastActiveStr, 10) : 0;
       const thresholdMs = resumeAfterMinutesRef.current * 60 * 1000;
       if (lastActive > 0 && Date.now() - lastActive >= thresholdMs) {
@@ -1081,10 +1082,13 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
         setError(err.message || "Failed to get response.");
         replayRef.current = [];
         setIsReplaying(false);
-        if ((err as { code?: string }).code === "message_action") {
-          // the server refused the reply / edit and changed nothing: the chat goes back to how it was
+        const refused = (err as { code?: string }).code === "message_action";
+        if (refused || (action.editOf && action.restoreOnRefusal)) {
+          // the server refused the reply / edit, or the edited answer failed before it was saved: either way the
+          // server kept the original turn (Dec 2026 audit, finding 7), so the chat shows it again as it was
           if (action.restoreOnRefusal) {
             setMessages(action.restoreOnRefusal);
+            if (!refused) setError("Your edit was not saved, and your original message is unchanged. Please try the edit again.");
           } else {
             setMessages((prev) => prev.filter((m) => m.id !== shownUserMsgId && m.id !== assistantMsgId));
             setWidgetInput(text);
@@ -1123,7 +1127,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     setActiveConvId(null);
     activeConvIdRef.current = null;
     try {
-      sessionStorage.removeItem("sru_active_conv_id");
+      safeSession.removeItem("sru_active_conv_id");
       const url = new URL(window.location.href);
       url.searchParams.delete("chat");
       url.searchParams.delete("cid");
@@ -1514,7 +1518,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               onClose={() => {
                 setShowLeadAuthModal(false);
                 try {
-                  sessionStorage.setItem("sru_lead_skipped", "1");
+                  safeSession.setItem("sru_lead_skipped", "1");
                 } catch {
                   /* ignore */
                 }
@@ -2044,7 +2048,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
             onClose={() => {
               setShowLeadAuthModal(false);
               try {
-                sessionStorage.setItem("sru_lead_skipped", "1");
+                safeSession.setItem("sru_lead_skipped", "1");
               } catch {
                 /* ignore */
               }

@@ -134,12 +134,17 @@ def _handbook_context(query: str) -> str:
         return ""
     top = max(f.get("score", 0) for f in sorted_found) or 1.0
     parts = [
-        f"[{f['title'].split(' > ')[-1]} | source: {f.get('source') or 'SR University handbook'}]\n"
-        f"{f['text'][:550]}"
+        _passage_block(f["title"].split(" > ")[-1], f.get("source") or "SR University handbook", f["text"][:550])
         for f in sorted_found
         if f.get("score", 0) >= 0.40 * top or len(sub_questions) > 1
     ]
     return "\n\n".join(parts)
+
+
+def _passage_block(title: str, source: str, text: str) -> str:
+    """One passage for the model, with its id (citations.py): '[title | source: ... | id: Pa3f1]' then the text."""
+    from .citations import passage_id
+    return f"[{title} | source: {source} | id: {passage_id(title, text)}]\n{text}"
 
 
 async def _hybrid_handbook_context(query: str) -> str:
@@ -197,7 +202,7 @@ async def _hybrid_handbook_context(query: str) -> str:
     if not ranked:
         return ""
     return "\n\n".join(
-        f"[{(f.get('title') or 'SRU Document').split(' > ')[-1]} | source: {f.get('source') or 'SR University knowledge base'}]\n"
-        f"{(f.get('text') or '')[:550]}"
+        _passage_block((f.get("title") or "SRU Document").split(" > ")[-1],
+                       f.get("source") or "SR University knowledge base", (f.get("text") or "")[:550])
         for f in ranked
     )

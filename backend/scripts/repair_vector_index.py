@@ -116,7 +116,8 @@ async def main() -> int:
 
     import chromadb
 
-    path = args.path or getattr(settings, "CHROMA_PERSIST_DIR", None) or "chroma_data"
+    from app.db.chroma import persist_dir
+    path = args.path or str(persist_dir())
     name = args.collection or getattr(settings, "CHROMA_COLLECTION_NAME", None) or "university_documents"
     client = chromadb.PersistentClient(path=str(path))
     if args.rebuild_to:

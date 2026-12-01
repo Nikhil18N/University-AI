@@ -4,6 +4,7 @@ import { createLead } from "../services/api";
 import { getSessionId } from "../hooks/useSession";
 import { saveStudentDetails } from "../utils/studentProfile";
 import "./LeadAuthModal.css";
+import { safeLocal, safeSession } from "../utils/safeStorage";
 
 interface Props {
   isOpen: boolean;
@@ -22,7 +23,7 @@ export default function LeadAuthModal({
 }: Props) {
   const [name, setName] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem("sru_student_lead");
+      const saved = safeLocal.getItem("sru_student_lead");
       return saved ? JSON.parse(saved).name || "" : "";
     } catch {
       return "";
@@ -31,7 +32,7 @@ export default function LeadAuthModal({
 
   const [phone, setPhone] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem("sru_student_lead");
+      const saved = safeLocal.getItem("sru_student_lead");
       return saved ? JSON.parse(saved).phone || "" : "";
     } catch {
       return "";
@@ -64,7 +65,7 @@ export default function LeadAuthModal({
       // One place for the student's details: this browser, the chat agent and "My details".
       await saveStudentDetails(getSessionId(), { name: cleanName, phone: phone.trim() });
 
-      const activeConv = sessionStorage.getItem("sru_active_conv_id");
+      const activeConv = safeSession.getItem("sru_active_conv_id");
       await createLead({
         name: cleanName,
         phone: phone.trim(),

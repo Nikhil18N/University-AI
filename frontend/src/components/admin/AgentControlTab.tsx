@@ -12,6 +12,7 @@ import {
 import { useLiveRequests } from "./useLiveRequests";
 import { WelcomeTilesEditor } from "./WelcomeTilesEditor";
 import "./AgentControlTab.css";
+import { safeLocal } from "../../utils/safeStorage";
 
 /**
  * Admin "Agent" tab (v4.12.0):
@@ -25,7 +26,7 @@ const COUNSELLOR_KEY = "sru_admin_counsellor_name";
 
 function readName(): string {
   try {
-    return localStorage.getItem(COUNSELLOR_KEY) || "";
+    return safeLocal.getItem(COUNSELLOR_KEY) || "";
   } catch {
     return "";
   }
@@ -503,7 +504,7 @@ export default function AgentControlTab({ adminKey }: { adminKey: string }) {
             onChange={(e) => {
               setName(e.target.value);
               try {
-                localStorage.setItem(COUNSELLOR_KEY, e.target.value);
+                safeLocal.setItem(COUNSELLOR_KEY, e.target.value);
               } catch {}
             }}
             placeholder="e.g. Priya"

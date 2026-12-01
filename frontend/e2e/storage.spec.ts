@@ -1,0 +1,92 @@
+/*
+ * Finding 9 (Dec 2026 audit): with browser storage blocked (third-party iframe, strict privacy settings) reading
+ * localStorage throws a SecurityError, and the widget stayed blank. It must open and keep ONE in-memory session ID
+ * for the page; with normal storage the ID is saved and survives a reload.
+ */
+import { expect, test, type Page, type Request } from "@playwright/test";
+import { mockApi, sseAnswer } from "./mockApi";
+
+function sessionIdsFrom(page: Page) {
+  const ids: string[] = [];
+  page.on("request", (req: Request) => {
+    const url = new URL(req.url());
+    if (!url.hostname.endsWith("api.sru.test")) return;
+    const fromQuery = url.searchParams.get("session_id");
+    if (fromQuery) ids.push(fromQuery);
+    if (req.method() === "POST") {
+      try {
+        const body = req.postDataJSON();
+        if (body?.session_id) ids.push(body.session_id);
+      } catch {
+        /* not JSON */
+      }
+    }
+  });
+  return ids;
+}
+
+async function chat(page: Page, text: string, firstMessage = false) {
+  const box = page.getByRole("textbox", { name: /Ask anything|Ask SRU Buddy/ }).filter({ visible: true }).first();
+  await box.fill(text);
+  await box.press("Enter");
+  if (firstMessage) await passContactStep(page);
+  await expect(page.getByText(`Echo: ${text}`).first()).toBeVisible();
+}
+
+async function mockChat(page: Page) {
+  await mockApi(page, {
+    // synthetic student details: the server keeps them once given (GET returns nothing before that)
+    "/api/v1/agent/profile": (route) =>
+      route.fulfill({ json: { status: "ok", profile: route.request().method() === "PUT"
+        ? { name: "Test Student", phone: "9876543210" } : {} } }),
+    "/api/v1/agent/stream": (route, body) =>
+      route.fulfill({ status: 200, contentType: "text/event-stream", body: sseAnswer(`Echo: ${body.message}`) }),
+  });
+}
+
+/** The first message asks for a name and mobile number (synthetic) before the chat continues. */
+async function passContactStep(page: Page) {
+  const gate = page.getByRole("region", { name: "Student details" });
+  await gate.getByRole("textbox", { name: "Your Name" }).fill("Test Student");
+  await gate.getByRole("button", { name: /Continue/ }).click();
+  await gate.getByRole("textbox", { name: "Mobile Number" }).fill("9876543210");
+  await gate.getByRole("button", { name: /Continue/ }).click();
+}
+
+test("storage blocked: the widget opens and keeps one in-memory session ID", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    for (const name of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, name, {
+        configurable: true,
+        get() {
+          throw new DOMException("The operation is insecure.", "SecurityError");
+        },
+      });
+    }
+  });
+  const ids = sessionIdsFrom(page);
+  await mockChat(page);
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: /Ask anything|Ask SRU Buddy/ }).filter({ visible: true }).first())
+    .toBeVisible();   // the widget is not blank
+  await chat(page, "hello", true);
+  await chat(page, "what courses are there");
+  expect(ids.length).toBeGreaterThanOrEqual(3);
+  expect(new Set(ids).size).toBe(1);                                   // one stable ID for the page
+  expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(errors.filter((m) => /SecurityError|insecure/i.test(m))).toEqual([]);
+});
+
+test("normal storage: the session ID is saved and survives a reload", async ({ page }) => {
+  const ids = sessionIdsFrom(page);
+  await mockChat(page);
+  await page.goto("/");
+  await chat(page, "hello", true);
+  const saved = await page.evaluate(() => window.localStorage.getItem("university_ai_session_id"));
+  expect(saved).toMatch(/^[0-9a-f-]{36}$/);
+  await page.reload();
+  await chat(page, "and again");
+  expect(new Set(ids)).toEqual(new Set([saved]));
+});

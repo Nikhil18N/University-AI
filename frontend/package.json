@@ -2,7 +2,6 @@
   "name": "frontend",
   "private": true,
   "version": "4.19.0-beta.1",
-
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,13 +10,16 @@
     "preview": "vite preview",
     "test:calc": "node scripts/test-fee-calculator.mjs",
     "test:effects": "node scripts/test-effects.mjs",
-    "test": "npm run test:calc && npm run test:effects"
+    "test": "npm run test:calc && npm run test:effects",
+    "test:e2e": "playwright test",
+    "test:release": "playwright test -c playwright.release.config.ts"
   },
   "dependencies": {
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",

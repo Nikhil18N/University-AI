@@ -9,6 +9,11 @@ Business rules for the chat's message actions, kept out of the route handler:
     it (archived: marked superseded, never deleted); the chat then replays the later button choices that the new
     answer still offers. If that turn or any later one completed an external action (a callback or visit request),
     the message cannot be edited, so editing never repeats or silently undoes it.
+  * Dec 2026 audit (finding 7): the original turn stays visible until its replacement is SAVED. check_edit only
+    checks; the original and later messages are marked superseded by supersede_for_edit in the same database
+    transaction that saves the replacement (agent_bridge.agent_turn_logger). If the new answer fails or the
+    student leaves first, the router puts the conversation's state back as it was, so the original can be edited
+    again (retry); a second copy of the same edit is refused because the original is then no longer the latest.
 """
 from __future__ import annotations
 
@@ -79,8 +84,9 @@ async def reply_context(session_id: str, conversation_id, message_id) -> dict:
             "is_latest_estimate": bool(cards) and not newer_estimate}
 
 
-async def prepare_edit(session_id: str, conversation_id, message_id, snapshot: dict | None) -> dict:
-    """Check the edit is allowed; archive the edited message and everything after it. Returns the snapshot to restore."""
+async def check_edit(session_id: str, conversation_id, message_id, snapshot: dict | None) -> dict:
+    """Check the edit is allowed and return the snapshot to restore. Nothing is changed here: the edited message and
+    everything after it are superseded only when the replacement turn is saved (supersede_for_edit)."""
     target = _uuid(message_id)
     async with async_session_factory() as db:
         msgs = await _owned_messages(db, session_id, conversation_id)
@@ -101,9 +107,23 @@ async def prepare_edit(session_id: str, conversation_id, message_id, snapshot: d
             raise MessageActionError("This message can no longer be edited. Please send a new message instead.")
         if snapshot.get("turn_id") != str(target):
             raise MessageActionError("Only your latest message can be edited.")
-        # the edited message and everything after it is replaced (archived, never deleted); the chat replays the
-        # buttons tapped after it when the new answer still offers them
-        for m in msgs[idx:]:
-            m.metadata_ = {**(m.metadata_ or {}), "superseded": True, "superseded_by_edit": True}
-        await db.commit()
     return snapshot
+
+
+async def supersede_for_edit(db, conversation_id, edited_from, replacement_id=None) -> int:
+    """In the caller's transaction (the one saving the replacement turn): archive the edited message and everything
+    after it (marked superseded, never deleted). Returns how many messages were archived; 0 when the edited message
+    is not the conversation's live message any more (then the replacement must not be saved)."""
+    conv_uuid, target = _uuid(conversation_id), _uuid(edited_from)
+    if conv_uuid is None or target is None:
+        return 0
+    rows = (await db.execute(select(Message).where(Message.conversation_id == conv_uuid)
+                             .order_by(Message.created_at).with_for_update())).scalars().all()
+    live = [m for m in rows if not (m.metadata_ or {}).get("superseded")]
+    idx = next((i for i, m in enumerate(live) if m.id == target and m.role == "user"), None)
+    if idx is None:
+        return 0
+    for m in live[idx:]:
+        m.metadata_ = {**(m.metadata_ or {}), "superseded": True, "superseded_by_edit": True,
+                       **({"superseded_by": str(replacement_id)} if replacement_id else {})}
+    return len(live) - idx

@@ -1,0 +1,249 @@
+"""Source references that the answer's claims are actually supported by (Dec 2026 audit, finding 8).
+
+The old selection cited any passage that shared three words with the answer, so a passage saying the library
+CLOSES on Sunday evenings was cited for an answer saying it OPENS, a different amount or date still got the
+citation, and an answer in Telugu (no English words) lost every citation.
+
+Now:
+  * every retrieved passage has a short id (`passage_id`), shown to the model with the passage;
+  * the model ends each sentence that uses a passage with its id, e.g. "... on Sunday evenings [Pa3f1]", and keeps
+    the ids when it answers in Telugu or Hindi, so the evidence id travels through generation and translation;
+  * the ids are removed before the student sees the text (`strip_markers`, also while streaming);
+  * a passage is cited only when it SUPPORTS the sentence that names it (`supports`): every amount, number, time,
+    date and weekday in the sentence appears in the passage, and the two do not disagree on open / closed,
+    available / not available, allowed / not allowed or a negated statement (English, Telugu, Hindi);
+  * an answer without ids falls back to sentence-by-sentence matching with the same support check (English);
+  * when the turn had passages but none of the answer's claims is supported, the answer says it could not be
+    verified (`INSUFFICIENT_NOTE`).
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+
+CITE_RULE = ("Each passage has an id. After a sentence that uses a passage, add its id in square brackets, e.g. "
+             "\"... on Sunday evenings [Pa3f1].\" Keep the ids when you answer in Telugu or Hindi. Never put an id "
+             "after a sentence the passage does not say (the student never sees the ids).")
+INSUFFICIENT_NOTE = ("I couldn't verify this in SR University's official sources, so please confirm it with the "
+                     "Admissions Office (833 100 3030).")
+
+_ID = r"P[0-9a-f]{4}"
+_MARKER = re.compile(rf"[ \t]?\[({_ID}(?:\s*[,;]\s*{_ID})*)\]")
+_OPEN_BRACKET_TAIL = re.compile(r"\[[^\]\n]{0,12}$")
+
+
+def passage_id(title: str, text: str) -> str:
+    """A short stable id for one passage (the same passage always gets the same id)."""
+    return "P" + hashlib.sha1(f"{title or ''}\n{text or ''}".encode("utf-8")).hexdigest()[:4]
+
+
+def strip_markers(text: str) -> str:
+    return _MARKER.sub("", text or "")
+
+
+def safe_stream_cut(text: str, limit: int) -> int:
+    """Where live text may be cut so a half-written [Pxxxx] marker is never shown."""
+    head = text[:limit]
+    m = _OPEN_BRACKET_TAIL.search(head)
+    return m.start() if m else limit
+
+
+# ---- claims ---------------------------------------------------------------------------------------------------
+_SENTENCE_END = re.compile(r"(?<=[.!?।])\s+|\n+")
+
+
+def claims(text: str) -> list[tuple[str, list[str]]]:
+    """(sentence without markers, the passage ids it names) for each sentence; a marker placed right after the
+    sentence's full stop ("... evenings. [Pa3f1]") belongs to that sentence."""
+    out: list[tuple[str, list[str]]] = []
+    for raw in _SENTENCE_END.split(text or ""):
+        raw = raw.strip()
+        if not raw:
+            continue
+        ids = [i for m in _MARKER.finditer(raw) for i in re.findall(_ID, m.group(1))]
+        clean = strip_markers(raw).strip()
+        if not clean and ids and out:               # a marker alone on its "sentence": the previous one's
+            out[-1][1].extend(ids)
+            continue
+        if clean:
+            out.append((clean, ids))
+    return out
+
+
+# ---- support ---------------------------------------------------------------------------------------------------
+_WEEKDAYS = {
+    "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu", "friday": "fri", "saturday": "sat",
+    "sunday": "sun",
+    "సోమవారం": "mon", "మంగళవారం": "tue", "బుధవారం": "wed", "గురువారం": "thu", "శుక్రవారం": "fri",
+    "శనివారం": "sat", "ఆదివారం": "sun",
+    "सोमवार": "mon", "मंगलवार": "tue", "बुधवार": "wed", "गुरुवार": "thu", "शुक्रवार": "fri", "शनिवार": "sat",
+    "रविवार": "sun",
+}
+_MONTHS = {m: i for i, m in enumerate(
+    ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+     "december"), 1)}
+_MONTHS.update({m[:3]: i for m, i in list(_MONTHS.items())})
+
+# concept -> (positive forms, negative forms); a negation word just before a form flips it
+_POLARITY = {
+    "open": (r"open(?:s|ed|ing)?\b|తెరిచి|తెరుచు|తెరవ|తెరుస్త|खुल",
+             r"clos(?:e|es|ed|ing)\b|shut\b|మూసి|మూసే|మూసివే|బంద్|बंद"),
+    "available": (r"available\b|offered\b|provided\b|అందుబాటులో|उपलब्ध",
+                  r"unavailable\b|not\s+available\b|అందుబాటులో\s*లేదు|उपलब्ध\s*नहीं"),
+    "allowed": (r"allowed\b|permitted\b|can\s+(?:bring|use|stay|keep)\b|అనుమతి\s*ఉంది|अनुमति\s*है",
+                r"not\s+allowed\b|prohibited\b|banned\b|forbidden\b|not\s+permitted\b|అనుమతి\s*లేదు|अनुमति\s*नहीं"),
+}
+_NEGATION = re.compile(r"\b(?:not|never|no|isn't|aren't|doesn't|don't|won't|can't|cannot|nor)\b|లేదు|కాదు|నహీం|नहीं",
+                       re.I)
+_STOP = set("""about above after again against also among and any are because been before being below between both
+but can could does doing down during each few for from further have having here into itself just more most other
+our ours over same should some such than that their theirs them then there these they this those through under
+until very what when where which while will with would your yours university students student campus sru""".split())
+
+
+def _numbers(text: str) -> set[str]:
+    """Amounts, counts, percentages and times in comparable form: '₹1,15,000' -> '115000', '6 PM' / '6:00 pm' -> 't18:00'."""
+    t = (text or "").lower().replace("₹", " ").replace("rs.", " ")
+    out: set[str] = set()
+    for m in re.finditer(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])", t):
+        h, mm = int(m.group(1)) % 12, int(m.group(2) or 0)
+        if m.group(3).startswith("p"):
+            h += 12
+        out.add(f"t{h:02d}:{mm:02d}")
+    t = re.sub(r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?![a-z])", " ", t)
+    for m in re.finditer(r"\b(\d{1,2}):(\d{2})\b", t):
+        out.add(f"t{int(m.group(1)):02d}:{m.group(2)}")
+    t = re.sub(r"\b\d{1,2}:\d{2}\b", " ", t)
+    for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", t):
+        n = m.group(0).replace(",", "")
+        if n.endswith(".0"):
+            n = n[:-2]
+        out.add(n)
+    for word, month in _MONTHS.items():
+        if re.search(rf"\b{word}\b", t):
+            out.add(f"m{month}")
+    return out
+
+
+def _days(text: str) -> set[str]:
+    low = (text or "").lower()
+    return {v for k, v in _WEEKDAYS.items() if k in low}
+
+
+def _polarity(text: str) -> dict[str, set[bool]]:
+    """concept -> the values stated (True: open / available / allowed; both: the text says both)."""
+    low = (text or "").lower()
+    found: dict[str, set[bool]] = {}
+    for concept, (pos, neg) in _POLARITY.items():
+        taken: list[tuple[int, int]] = []
+        for pattern, value in ((neg, False), (pos, True)):
+            for m in re.finditer(pattern, low):
+                if any(a <= m.start() < b for a, b in taken):
+                    continue            # "not available" is one negative form, not "available" negated
+                taken.append((m.start(), m.end()))
+                before = low[max(0, m.start() - 24):m.start()]
+                after = low[m.end():m.end() + 14]
+                negated = bool(_NEGATION.search(before)) or bool(re.match(r"\s*(?:లేదు|కాదు|नहीं)", after))
+                found.setdefault(concept, set()).add(value != negated)
+    return found
+
+
+def _words(text: str) -> set[str]:
+    return {w[:-1] if w.endswith("s") else w
+            for w in re.findall(r"[a-z]{4,}", (text or "").lower()) if w not in _STOP}
+
+
+def _latin(text: str) -> bool:
+    letters = re.findall(r"[^\W\d_]", text or "")
+    return bool(letters) and sum(1 for c in letters if c.isascii()) / len(letters) > 0.6
+
+
+def _number_found(n: str, have: set[str]) -> bool:
+    if n in have:
+        return True
+    if n.isdigit() and 1 <= int(n) <= 12:          # "6 గంటలకు" / "at 6": the hour of a stated time
+        h = int(n)
+        return any(t in have for t in (f"t{h:02d}:00", f"t{(h % 12) + 12:02d}:00"))
+    return False
+
+
+def _passage_sentences(passage: str) -> list[str]:
+    return [p.strip() for p in re.split(r"(?<=[.!?।;])\s+|\n+", passage or "") if p.strip()]
+
+
+def supports(claim: str, passage: str) -> tuple[bool, str]:
+    """Does one sentence of the passage support the claim? (supported, reason when not).
+
+    Compared sentence by sentence, so a passage that says the library is open on weekdays and closes on Sunday
+    evenings supports neither "it opens on Sunday evenings" nor "it is open until 9 PM on Sunday"."""
+    if not claim or not passage:
+        return False, "empty"
+    numbers, days, polarity = _numbers(claim), _days(claim), _polarity(claim)
+    words, latin = _words(claim), _latin(claim)
+    need = 1 if len(words) <= 3 else 2
+    worst = ""
+    rank = {"": 0, "not about the same thing": 1, "different day": 2, "amount/date/time not in the source": 3,
+            "the source says the opposite": 4}
+    for sent in _passage_sentences(passage):
+        reason = ""
+        have = _numbers(sent)
+        if any(not _number_found(n, have) for n in numbers):
+            reason = "amount/date/time not in the source"
+        elif days and not days <= _days(sent):
+            reason = "different day"
+        else:
+            sp = _polarity(sent)
+            for concept, said in polarity.items():
+                if concept in sp and len(said) == 1 and len(sp[concept]) == 1 and said != sp[concept]:
+                    reason = "the source says the opposite"
+                    break
+            if not reason and latin and len(words & _words(sent)) < need:
+                reason = "not about the same thing"
+        if not reason:
+            return True, ""
+        # the most telling reason among the sentences that are about the same thing
+        if latin and len(words & _words(sent)) < need and reason != "not about the same thing":
+            reason = "not about the same thing"
+        if rank[reason] > rank[worst]:
+            worst = reason
+    return False, worst or "not about the same thing"
+
+
+# ---- selection -------------------------------------------------------------------------------------------------
+def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> dict:
+    """Pick the sources the answer's claims are supported by.
+
+    candidates: [{"passage_id", "text", ...reference fields}]. Returns {"answer": clean text, "sources": [...],
+    "supported": n, "rejected": [(claim, id, reason)], "marked": bool}.
+    """
+    by_id = {c["passage_id"]: c for c in candidates if c.get("passage_id")}
+    parts = claims(answer_with_markers)
+    marked = any(ids for _, ids in parts)
+    chosen: list[dict] = []
+    rejected: list[tuple[str, str, str]] = []
+    supported = 0
+    for sentence, ids in parts:
+        pool = [by_id[i] for i in ids if i in by_id] if marked else (
+            [c for c in candidates if len(_words(sentence) & _words(c.get("text", ""))) >= 3] if _latin(sentence)
+            else [])
+        hit = False
+        for cand in pool:
+            ok, why = supports(sentence, cand.get("text", ""))
+            if ok:
+                hit = True
+                if cand not in chosen:
+                    chosen.append(cand)
+            else:
+                rejected.append((sentence[:120], cand.get("passage_id", ""), why))
+        supported += int(hit)
+    sources, seen = [], set()
+    for c in chosen:
+        key = c.get("document_id") or c.get("passage_id")
+        if key in seen:
+            continue
+        seen.add(key)
+        sources.append({k: v for k, v in c.items() if v and k != "text"})
+        if len(sources) >= limit:
+            break
+    return {"answer": strip_markers(answer_with_markers).strip(), "sources": sources, "supported": supported,
+            "rejected": rejected, "marked": marked}

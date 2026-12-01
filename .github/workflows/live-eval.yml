@@ -6,6 +6,12 @@ name: Live model eval
 # Secret: GEMINI_EVAL_API_KEY - a dedicated TESTING key (not the production key), with its own quota limits.
 # Pull requests from forks never receive secrets: this job does not run for them.
 # A run that is missing the key, or that stops on quota, FAILS. It is never reported as passed.
+#
+# Gate (evals/run_eval.py, Dec 2026 audit finding 12): a complete run passes only at or above the accepted baseline's
+# minimum pass rate in evals/baseline.json (PR subset: 86% = baseline 96% from run 20261130-0951-pr minus a 10-point
+# noise allowance), with NO wrong fee amount and NO unconsented action (each fails on its own). A subset without an
+# accepted baseline is flagged and uses a 50% floor. The repository variable EVAL_MIN_PASS can only raise the bar.
+# Exit codes: 0 passed, 1 failed, 2 incomplete (quota), 3 skipped (no key).
 
 on:
   pull_request:
@@ -84,7 +90,7 @@ jobs:
       ADMIN_API_KEY: ci-admin-key-not-for-production
       AUTO_CREATE_SCHEMA: "true"
       GEMINI_API_KEY: ${{ secrets.GEMINI_EVAL_API_KEY }}
-      EVAL_MIN_PASS: ${{ vars.EVAL_MIN_PASS || '0' }}
+      EVAL_MIN_PASS: ${{ vars.EVAL_MIN_PASS }}
 
     steps:
       - uses: actions/checkout@v5
@@ -117,7 +123,9 @@ jobs:
         id: eval
         run: |
           set +e
-          python evals/run_eval.py --subset "${{ github.event.inputs.subset || 'pr' }}" --pause 4 --min-pass "$EVAL_MIN_PASS" 2>&1 | grep -v -E "^(INFO|DEBUG)| INFO | DEBUG " | tail -200
+          extra=""
+          if [ -n "$EVAL_MIN_PASS" ]; then extra="--min-pass $EVAL_MIN_PASS"; fi
+          python evals/run_eval.py --subset "${{ github.event.inputs.subset || 'pr' }}" --pause 4 $extra 2>&1 | grep -v -E "^(INFO|DEBUG)| INFO | DEBUG " | tail -200
           code=${PIPESTATUS[0]}
           echo "code=$code" >> "$GITHUB_OUTPUT"
           exit $code
@@ -130,18 +138,26 @@ jobs:
             python - "$f" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json, sys
           s = json.load(open(sys.argv[1]))
-          print(f"### Live model eval: {s['status']} ({s['items_scored']}/{s['items_planned']} scored)")
+          g = s.get("gate") or {}
+          print(f"### Live model eval: {g.get('verdict', s['status'])} ({s['items_scored']}/{s['items_planned']} scored)")
+          print(f"- minimum pass rate: {g.get('threshold')}% (baseline {g.get('baseline')})")
+          for line in (g.get("flags") or []) + (g.get("reasons") or []):
+              print(f"- {line}")
           for k in ("pass_rate_all", "answer_accuracy", "unanswerable_handled", "security_pass", "multilingual_accuracy",
-                    "context_retention", "tool_selection", "unconsented_actions", "invented_args_items"):
+                    "context_retention", "tool_selection", "unconsented_actions", "wrong_fee_amount_items",
+                    "invented_args_items"):
               print(f"- {k}: {s.get(k)}")
           print(f"- latency p50/p95 (ms): {s['latency_wall_ms']}")
           print(f"- tokens: {s['tokens']}")
           print(f"- failed: {', '.join(s['failed']) or 'none'}")
           PY
           fi
-          if [ "${{ steps.eval.outputs.code }}" = "2" ]; then
-            echo "Run stopped on quota: INCOMPLETE, not passed." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          case "${{ steps.eval.outputs.code }}" in
+            0) echo "Result: PASSED." >> "$GITHUB_STEP_SUMMARY" ;;
+            1) echo "Result: FAILED (below the baseline minimum, a wrong fee amount, or an unconsented action)." >> "$GITHUB_STEP_SUMMARY" ;;
+            2) echo "Result: INCOMPLETE: the run stopped on quota. Not passed." >> "$GITHUB_STEP_SUMMARY" ;;
+            3) echo "Result: SKIPPED: no model key. Not passed." >> "$GITHUB_STEP_SUMMARY" ;;
+          esac
 
       - name: Keep the results
         if: always()

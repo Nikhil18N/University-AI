@@ -52,16 +52,13 @@ def test_handbook_docs_include_13_14_15():
     assert "15_events_clubs_and_student_life_nov2026.md" in files
 
 
-def test_purge_stale_handbook_chunks():
-    col = _FakeCollection({
-        "c1": "Fee structure for 2025-26 academic year",
-        "c2": "2026-27 merit scholarship bands",
-        "c3": "SRU has a 150-acre campus",
-        "c4": "SR University is located on a 170-acre campus for 2027-28",
-    })
-    removed = ingest_handbook_docs.purge_stale_handbook_chunks(col)
-    assert removed == 3
-    assert set(col.deleted) == {"c1", "c2", "c3"}
+def test_handbook_refresh_never_deletes_by_text():
+    # Dec 2026 audit, finding 6: the old purge deleted ANY chunk whose text mentioned 2025-26 / 2026-27 / 150 acres,
+    # including admin uploads. A refresh now retires only the handbook's own older versions, found by source
+    # identity (tests/test_handbook_refresh.py).
+    assert not hasattr(ingest_handbook_docs, "purge_stale_handbook_chunks")
+    src = open(ingest_handbook_docs.__file__, encoding="utf-8").read()
+    assert "150-acre" not in src and "stale_markers" not in src
 
 
 def test_rrf_merge_preserves_admin_uploaded_docs():

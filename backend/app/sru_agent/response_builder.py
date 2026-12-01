@@ -92,15 +92,10 @@ def _reply_brief(message: str, reply_context: dict | None) -> str | None:
     return "\n".join(notes) or None
 
 
-def _answer_sources(answer: str, evidence: list, passages: str = "") -> list[dict]:
-    """Extract verified source references supported by the answer text."""
-    def _tokens(text: str) -> set[str]:
-        text = (text or "").lower()
-        return {w for w in re.findall(r"[a-z]{5,}|\d[\d,.]{1,}", text)}
+def _source_candidates(evidence: list, passages: str = "") -> list[dict]:
+    """Every passage this turn's answer may cite, each with its id (citations.passage_id) and text."""
+    from .citations import passage_id
 
-    said = _tokens(answer)
-    if not said:
-        return []
     cands = []
     for item in evidence or []:
         if not isinstance(item, dict):
@@ -110,52 +105,68 @@ def _answer_sources(answer: str, evidence: list, passages: str = "") -> list[dic
             for ps in r.get("passages") or []:
                 src = ps.get("source") or {}
                 url = src.get("page_url") or (src.get("source") if str(src.get("source", "")).startswith("http") else None)
+                text = ps.get("text", "")
                 cands.append({
+                    "passage_id": ps.get("id") or passage_id(ps.get("title", ""), text),
                     "document_id": str(src.get("document_id") or f"handbook:{ps.get('title', '')[:60]}"),
                     "title": ps.get("title") or "SR University document",
                     "section": src.get("section"),
                     "page_url": url,
-                    "_text": ps.get("text", ""),
+                    "text": text,
                 })
         elif tool == "find_faculty":
             for f in r.get("faculty") or []:
+                text = json.dumps(f, ensure_ascii=False)
                 cands.append({
+                    "passage_id": passage_id("faculty", text),
                     "document_id": f"faculty:{f.get('profile_url') or f.get('name')}",
                     "title": f"Faculty profile: {f.get('name', '')}",
                     "page_url": f.get("profile_url"),
                     "department": f.get("department"),
-                    "_text": json.dumps(f, ensure_ascii=False),
+                    "text": text,
                 })
             for k in r.get("approved_knowledge") or []:
                 cands.append({
+                    "passage_id": passage_id(k.get("title", ""), k.get("text", "")),
                     "document_id": f"knowledge:{k.get('title', '')[:60]}",
                     "title": k.get("title", ""),
-                    "_text": k.get("text", ""),
+                    "text": k.get("text", ""),
                 })
         elif tool in ("calculate_fee", "compare_programs", "check_eligibility", "get_special_concessions", "get_program_info"):
+            text = json.dumps(r, ensure_ascii=False, default=str)
             cands.append({
+                "passage_id": passage_id(tool, text),
                 "document_id": "fee-policy-2027-28",
                 "title": r.get("source") or "SR University Fee Circular 2027-28",
-                "_text": json.dumps(r, ensure_ascii=False, default=str),
+                "text": text,
             })
-    for m in re.finditer(r"^\[(.+?) \| source: (.+?)\]\n(.*?)(?=^\[|\Z)", passages or "", re.M | re.S):
+    for m in re.finditer(r"^\[(.+?) \| source: (.+?)(?: \| id: (P[0-9a-f]{4}))?\]\n(.*?)(?=^\[|\Z)",
+                         passages or "", re.M | re.S):
+        title, source, pid, text = m.group(1), m.group(2), m.group(3), m.group(4).strip()
         cands.append({
-            "document_id": f"handbook:{m.group(1)[:60]}",
-            "title": m.group(1),
-            "page_url": m.group(2) if m.group(2).startswith("http") else None,
-            "_text": m.group(3),
+            "passage_id": pid or passage_id(title, text),
+            "document_id": f"handbook:{title[:60]}",
+            "title": title,
+            "page_url": source if source.startswith("http") else None,
+            "text": text,
         })
-    out, seen = [], set()
-    for c in cands:
-        overlap = said & _tokens(c.pop("_text", ""))
-        key = c["document_id"]
-        if key in seen or len(overlap) < 3:
-            continue
-        seen.add(key)
-        out.append({k: v for k, v in c.items() if v})
-        if len(out) >= 4:
-            break
-    return out
+    return cands
+
+
+def answer_citations(answer: str, evidence: list, passages: str = "") -> dict:
+    """The sources the answer's claims are supported by (citations.select): ids the model put after its sentences
+    are followed and checked; sentences without an id are matched and checked the same way."""
+    from . import citations
+
+    cands = _source_candidates(evidence, passages)
+    sel = citations.select(answer or "", cands)
+    sel["had_passages"] = any(not c["document_id"].startswith("fee-policy") for c in cands)
+    return sel
+
+
+def _answer_sources(answer: str, evidence: list, passages: str = "") -> list[dict]:
+    """Verified source references supported by the answer text (see answer_citations)."""
+    return answer_citations(answer, evidence, passages)["sources"]
 
 
 def _done(

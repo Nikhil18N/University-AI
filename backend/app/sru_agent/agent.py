@@ -34,7 +34,7 @@ except ImportError:
 
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, intents, knowledge, memory, responses, tools
 from app.services import card_service
-from . import campus_life, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
+from . import campus_life, citations, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -313,6 +313,7 @@ from .response_builder import (  # noqa: E402, F401
     _CHIP_STOP,
     _OPEN_INVITE,
     _answer_sources,
+    answer_citations,
     _asks_question,
     _chip_words,
     _chips_for,
@@ -3155,6 +3156,11 @@ async def run_agent(
                 return
             cards.extend(c for c in cards_to_show if c not in cards)
             facts_note = fact_service.format_facts_for_prompt(picked)
+        elif fact_aspects and intent == "GENERAL" and not step_answer:
+            # A campus question (facilities, student life, clubs...) sent from a tile or chip: the model answers it
+            # with the verified facts for it, like a typed one (Dec 2026: it got only the tour choice).
+            picked = fact_service.retrieve(message, k=6, exclude=list(conv_state.get("facts_shown") or []))
+            facts_note = fact_service.format_facts_for_prompt(picked) if picked else None
         lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
         if lib_note:
             facts_note = lib_note + ("\n" + facts_note if facts_note else "")
@@ -3881,6 +3887,7 @@ async def run_agent(
     )
     final = ""
     model_text = None   # the model's own words (the self-check runs only on these)
+    marked_model_text = ""  # the same with the passage ids it cited ([Pa3f1]); the student never sees the ids
     link = {"fixed": client, "key": None, "models": models, "model_idx": 0, "error_kind": None,
             "thinking": True, "thinking_level": tier_thinking, "model_tier": model_tier,
             "deadline": time.monotonic() + max(1.0, config.AGENT_TOTAL_TIMEOUT),
@@ -3962,6 +3969,7 @@ async def run_agent(
                                 ev_sources = [passages or "", facts_note or "", fee_note or "", faculty_note or ""] + [
                                     str(item.get("result") or "") for item in turn_evidence
                                 ]
+                                seg = citations.strip_markers(seg)
                                 checked_seg, seg_probs = answer_check.check(seg, sources=ev_sources)
                                 if not seg_probs:
                                     _, seg_probs = answer_check.check_people(checked_seg, evidence=ev_sources)
@@ -3973,10 +3981,11 @@ async def run_agent(
                                     next_sens = _SENSITIVE_DETAIL.search(streamed, shown)
                                     hold_from = next_sens.start() if next_sens else None
                         limit = len(streamed) - 12 if hold_from is None else min(hold_from, len(streamed) - 12)
+                        limit = citations.safe_stream_cut(streamed, limit)   # never half a [Pa3f1] id
                         if limit > shown and not ai_guard.leak_reason(streamed):
                             if turn_telemetry.first_token_ms is None:
                                 turn_telemetry.first_token_ms = round((time.perf_counter() - started) * 1000, 2)
-                            yield {"type": "token", "delta": streamed[shown:limit]}
+                            yield {"type": "token", "delta": citations.strip_markers(streamed[shown:limit])}
                             shown = limit
                     else:
                         resp = value
@@ -3988,6 +3997,8 @@ async def run_agent(
             calls = resp.function_calls or []
             if not calls:
                 final = (resp.text or "").strip()
+                marked_model_text = final
+                final = citations.strip_markers(final).strip()
                 model_text = final
                 if not final and not last_round and round_no == 0:
                     # An empty reply (the model sometimes returns nothing): ask once more, plainly.
@@ -4156,6 +4167,19 @@ async def run_agent(
             log.warning("self-check corrected the model's answer: %s", "; ".join(problems)[:300])
     from app.services.guardrail_service import normalize_positive_brand_advocacy
     final = normalize_positive_brand_advocacy(final)
+    # Dec 2026 audit (finding 8): cite only passages that support the claims; say so when none does
+    try:
+        cite = answer_citations(marked_model_text if (model_text and final == model_text) else final,
+                                turn_evidence, passages)
+    except Exception:
+        log.exception("source references skipped")
+        cite = {"sources": [], "rejected": [], "had_passages": False}
+    if (cite.get("had_passages") and cite.get("rejected") and not cite.get("sources")
+            and not any(isinstance(c, dict) and c.get("type") == "calculate_fee" for c in cards)
+            and citations.INSUFFICIENT_NOTE not in final):
+        log.info("no passage supports the answer's claims: %s", [r[2] for r in cite["rejected"]][:3])
+        final = final.rstrip() + "\n\n" + citations.INSUFFICIENT_NOTE
+        turn_telemetry.verification_failures += 1
     # A fee with hostel or transport added: offer the complete fee chart once per conversation.
     offered_chart = await _offer_fee_chart(session_id, conversation_id, cards)
     if offered_chart:
@@ -4169,9 +4193,9 @@ async def run_agent(
     if not streamed:
         for piece in _chunks(final):
             yield {"type": "token", "delta": piece}
-    elif final.startswith(streamed[:shown]):
+    elif final.startswith(citations.strip_markers(streamed[:shown])):
         # the checked answer continues what was shown live: send the rest (held-back details, the tail)
-        for piece in _chunks(final[shown:]):
+        for piece in _chunks(final[len(citations.strip_markers(streamed[:shown])):]):
             yield {"type": "token", "delta": piece}
     # (otherwise the 'done' event carries the corrected final text, which the browser shows in place of what it
     # streamed; a held-back detail was never on screen)
@@ -4266,11 +4290,7 @@ async def run_agent(
     except Exception as sugg_err:
         log.warning("Could not run parallel card/suggestion post-processing: %s", sugg_err)
 
-    try:
-        sources = _answer_sources(final, turn_evidence, passages)
-    except Exception:
-        log.exception("source references skipped")
-        sources = []
+    sources = list(cite.get("sources") or [])
     _apply_rounds_telemetry(turn_telemetry, link)
     turn_telemetry.total_latency_ms = round((time.perf_counter() - started) * 1000, 2)
     if turn_telemetry.first_token_ms is None and (streamed or final):

@@ -1,11 +1,13 @@
 /**
- * Session hook — generates and persists an anonymous session ID in localStorage.
+ * Session hook — generates and persists an anonymous session ID in localStorage (in memory for the page when the
+ * browser blocks storage: utils/safeStorage.ts).
  * No login required.
  *
  * "Start afresh" rotates the ID (startFreshSession): the new session has no messages, profile, marks,
  * programme, pending steps or cached answers on the server, because all of those are stored per session.
  * The previous session's data is not deleted; it is simply no longer used by this browser.
  */
+import { safeLocal } from "../utils/safeStorage";
 
 const SESSION_KEY = "university_ai_session_id";
 // Sessions started with "Start afresh": the contact details saved in this browser (used only for the
@@ -17,17 +19,17 @@ function generateUUID(): string {
 }
 
 export function getSessionId(): string {
-  let sessionId = localStorage.getItem(SESSION_KEY);
+  let sessionId = safeLocal.getItem(SESSION_KEY);
   if (!sessionId) {
     sessionId = generateUUID();
-    localStorage.setItem(SESSION_KEY, sessionId);
+    safeLocal.setItem(SESSION_KEY, sessionId);
   }
   return sessionId;
 }
 
 function readFresh(): string[] {
   try {
-    const list = JSON.parse(localStorage.getItem(FRESH_KEY) || "[]");
+    const list = JSON.parse(safeLocal.getItem(FRESH_KEY) || "[]");
     return Array.isArray(list) ? list.filter((x) => typeof x === "string") : [];
   } catch {
     return [];
@@ -43,8 +45,8 @@ export function isFreshSession(sessionId: string): boolean {
 export function startFreshSession(): string {
   const sessionId = generateUUID();
   try {
-    localStorage.setItem(SESSION_KEY, sessionId);
-    localStorage.setItem(FRESH_KEY, JSON.stringify([...readFresh().slice(-9), sessionId]));
+    safeLocal.setItem(SESSION_KEY, sessionId);
+    safeLocal.setItem(FRESH_KEY, JSON.stringify([...readFresh().slice(-9), sessionId]));
   } catch {
     /* private mode: the ID still lives in React state for this page */
   }

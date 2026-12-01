@@ -48,6 +48,10 @@ GET /api/v1/admin/calculations
 Finance estimates are calculated only from versioned official rules in the finance
 catalog. If a matching fee or scholarship rule is unavailable, the endpoint returns
 `status: "insufficient_data"` rather than inventing an amount.
+The amounts are only for the requested `academic_year` ("2027-28", "2027-2028" and "2027/28" are the same year).
+A year with no published fee policy (an older year, or a future one such as 2030-31) returns
+`status: "insufficient_data"` with `available_academic_years` (for example `["2027-28"]`) and no amounts; a
+calculated answer carries `academic_year`.
 The admin endpoints require `X-Admin-Key` and publish the validated catalog atomically.
 
 ## Memory controls
@@ -97,7 +101,7 @@ DELETE /api/v1/admin/documents/{id}
 GET /api/v1/admin/stats
 GET /api/v1/admin/feedback
 GET /api/v1/admin/conversations
-GET /api/v1/admin/conversations/export
+GET /api/v1/admin/conversations/export      # real student data: save only to evaluation/private/ (git-ignored), never commit
 GET /api/v1/admin/conversations/{conversation_id}
 DELETE /api/v1/admin/conversations/{conversation_id}
 POST /api/v1/admin/exemplars/promote
@@ -362,7 +366,7 @@ Callback / visit leads carry `metadata.case`: `program`, `marks`, `scholarship`,
 | Field | Meaning | Refused (SSE `error`, `code: "message_action"`, nothing changed) when |
 |---|---|---|
 | `reply_to` | The student replies to this saved message (a fee card's message included). The model is given that message and, for a fee card, that card's own estimate, and is told when a newer estimate exists. | the message is not in this student's conversation |
-| `edit_of` | This message replaces the student's latest **typed** message. The state from before that message is restored; it and every later message are archived (`metadata.superseded`, never deleted); the new text is answered. | it is not the latest typed message, it was a button choice, the state from before it is no longer kept, or that turn or a later one started an admissions request (callback / visit) |
+| `edit_of` | This message replaces the student's latest **typed** message. The state from before that message is restored; the new text is answered; when that answer is saved, it and every later message are archived in the same transaction (`metadata.superseded`, never deleted). If the answer fails or the connection drops first, nothing is archived and the earlier state is put back, so the edit can be retried. | it is not the latest typed message, it was a button choice, the state from before it is no longer kept, or that turn or a later one started an admissions request (callback / visit) |
 
 The `done` event now also carries `message_id` (the saved answer), `user_message_id` (the saved student message)
 and `user_metadata` (`source`, and when set `edited`, `reply_to`, `action_done`). Both messages are saved with

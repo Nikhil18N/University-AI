@@ -28,8 +28,10 @@ ACADEMIC_KEYS = (
     "jee_percentile", "ib_score", "no_entrance", "degree_percent", "scholarship_percent",
 )
 # What is kept for one-tap reuse in a later conversation (small enough for one database row).
+# degree_percent: a PG applicant's qualifying-degree marks (kept apart from the 12th marks in `percent`; Dec 2026
+# audit, finding 10: it was missing here, so an MCA applicant's degree % was lost when they opened another chat).
 _SAVED_KEYS = ("board_key", "academic_stage", "raw_marks", "max_marks", "percent", "stream",
-               "admission_route", "eapcet_rank", "jee_percentile", "ib_score")
+               "admission_route", "eapcet_rank", "jee_percentile", "ib_score", "degree_percent")
 
 _BOARD_LABELS = {
     "ts_state_board": ("state_board", "Telangana Intermediate (TSBIE)"),
@@ -109,7 +111,8 @@ async def scope_profile(session_id: str, conversation_id, profile: dict, conv_st
 
 
 def saved_summary(profile: dict) -> str | None:
-    """'670/1000, Telangana Intermediate (TSBIE), MPC' for the details saved from an earlier conversation."""
+    """'670/1000, Telangana Intermediate (TSBIE), MPC' (12th) and/or '78% in your degree' (a PG applicant's
+    qualifying degree) for the details saved from an earlier conversation. The two are never merged."""
     saved = expand(profile.get("saved_academic") or {})
     if not saved:
         return None
@@ -122,7 +125,15 @@ def saved_summary(profile: dict) -> str | None:
         parts.append(saved["board_label"])
     if saved.get("stream"):
         parts.append(saved["stream"])
-    return ", ".join(parts) or None
+    school = ", ".join(parts)
+    degree = f"{_num(saved['degree_percent'])}% in your degree" if saved.get("degree_percent") is not None else ""
+    return "; ".join(p for p in (school, degree) if p) or None
+
+
+def saved_degree_summary(profile: dict) -> str | None:
+    """'78% in your degree' when an earlier conversation saved a PG applicant's degree marks."""
+    pct = (profile.get("saved_academic") or {}).get("degree_percent")
+    return f"{_num(pct)}% in your degree" if pct is not None else None
 
 
 async def restore_saved(session_id: str, profile: dict) -> dict:

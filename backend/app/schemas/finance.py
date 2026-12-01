@@ -38,6 +38,10 @@ class FinanceEstimateResponse(BaseModel):
     missing_inputs: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
+    # The academic year the amounts are for (set when calculated), and, when the requested year has no published
+    # policy, the years that do (status "insufficient_data").
+    academic_year: str | None = None
+    available_academic_years: list[str] = Field(default_factory=list)
 
 
 class FeeRule(BaseModel):

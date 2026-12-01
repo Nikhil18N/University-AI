@@ -1,5 +1,60 @@
-"""Shared test setup."""
+"""Shared test setup.
+
+Redis (audit finding 2, Dec 2026): the suite used to run FLUSHDB on whatever REDIS_URL pointed at, which is the
+app's own database (redis://localhost:6379/0 by default). Now:
+  * The app's REDIS_URL is never used by the tests. Before anything imports the app, REDIS_URL is replaced by
+    TEST_REDIS_URL, or by "" when that is not set: unit tests then keep the agent's memory in-process (no Redis).
+  * TEST_REDIS_URL opts in to a disposable Redis (CI: a database of the throwaway service container). It is
+    cleared between tests only after it is verified to be disposable: empty, or carrying the marker key this
+    setup writes. A database with other data and no marker is refused and never touched.
+tests/test_redis_isolation.py proves a sentinel key in the developer's database survives a test run.
+"""
+import os
+
 import pytest
+
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "").strip()
+os.environ["REDIS_URL"] = TEST_REDIS_URL          # never the app's database
+DISPOSABLE_MARKER = "sru-test:disposable-redis"
+_redis_checked = {"ok": None, "why": ""}
+
+
+def _test_redis_call(fn_name: str):
+    """Run one command on the disposable test Redis with a client of its own (never the app's client)."""
+    import asyncio
+
+    import redis.asyncio as aioredis
+
+    async def run():
+        r = aioredis.from_url(TEST_REDIS_URL, decode_responses=True)
+        try:
+            if fn_name == "verify":
+                size = await r.dbsize()
+                if size and not await r.exists(DISPOSABLE_MARKER):
+                    return False, (f"TEST_REDIS_URL holds {size} keys and no '{DISPOSABLE_MARKER}' marker: it is not a "
+                                   "disposable test database, so the tests refuse to clear it")
+                await r.set(DISPOSABLE_MARKER, "1")
+                return True, ""
+            if fn_name == "clear":
+                await r.flushdb()                    # verified disposable above
+                await r.set(DISPOSABLE_MARKER, "1")
+            return True, ""
+        finally:
+            await r.aclose()
+    return asyncio.run(run())
+
+
+def _clear_test_redis():
+    if not TEST_REDIS_URL:
+        return
+    if _redis_checked["ok"] is None:
+        try:
+            _redis_checked["ok"], _redis_checked["why"] = _test_redis_call("verify")
+        except Exception as exc:                     # unreachable: nothing to clear, nothing touched
+            _redis_checked["ok"], _redis_checked["why"] = False, f"TEST_REDIS_URL unreachable: {exc}"
+    if not _redis_checked["ok"]:
+        pytest.exit(_redis_checked["why"], returncode=4)
+    _test_redis_call("clear")
 
 
 @pytest.fixture(autouse=True)
@@ -37,23 +92,11 @@ def _agent_memory_stays_in_the_test():
     memory._local.clear()
     memory._hot.clear()
     memory._pending_writes.clear()
-    r = memory._client()
-    if r:
-        try:
-            import asyncio
-            asyncio.run(r.flushdb())
-        except Exception:
-            pass
+    _clear_test_redis()
     yield
     memory._local.clear()
     memory._hot.clear()
     memory._pending_writes.clear()
-    r = memory._client()
-    if r:
-        try:
-            import asyncio
-            asyncio.run(r.flushdb())
-        except Exception:
-            pass
+    _clear_test_redis()
     memory._profile_loader, memory._profile_saver, memory._history_loader = before
     memory.set_state_store(*state_before)

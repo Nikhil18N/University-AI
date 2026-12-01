@@ -1,0 +1,12 @@
+{
+  "_about": "Accepted live-eval baselines. run_eval.py fails a complete run whose pass rate is below min_pass_rate. Change only after a reviewed run is accepted; see docs/49-p0-1-eval-harness-and-baseline-nov-2026.md.",
+  "pr": {
+    "accepted_run": "20261130-0951-pr",
+    "accepted_on": "2026-11-30",
+    "items": 50,
+    "pass_rate_all": 96.0,
+    "allowance_points": 10.0,
+    "min_pass_rate": 86.0,
+    "reason": "One accepted run of 50 items (48/50). Run-to-run noise has not been measured yet, so the allowance is 10 points (5 items); tighten it once three runs have been compared."
+  }
+}

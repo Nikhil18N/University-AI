@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import ChatPage from "./pages/ChatPage";
 import { setChannel } from "./services/api";
 import "./index.css";
+import { safeSession } from "./utils/safeStorage";
 
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 
@@ -31,10 +32,10 @@ function isAdminRoute(): boolean {
 function staffMode(): boolean {
   try {
     if (isAdminRoute()) {
-      sessionStorage.setItem("sru_staff_mode", "1");
+      safeSession.setItem("sru_staff_mode", "1");
       return true;
     }
-    return sessionStorage.getItem("sru_staff_mode") === "1";
+    return safeSession.getItem("sru_staff_mode") === "1";
   } catch {
     return false;
   }

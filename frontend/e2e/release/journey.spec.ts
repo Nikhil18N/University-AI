@@ -1,0 +1,93 @@
+/*
+ * Release journey (Dec 2026 audit): production-default chat settings, the real backend and fee engine, a fake model.
+ *   "Calculate my scholarship for B.Tech CSE" -> "12th 92%" -> board, group -> 30% scholarship -> final fee
+ *   (day scholar) -> add a non-AC 4-sharing hostel -> share the fee card -> reopen the chat.
+ * The exact rupee amounts are checked wherever the estimate appears: the answer, the fee card, the shared image and
+ * the reopened chat. Expected amounts are the fee engine's own (e2e/fixtures/engine-btech-cse-92.json).
+ */
+import { expect, test, type Page } from "@playwright/test";
+import engine from "../fixtures/engine-btech-cse-92.json" with { type: "json" };
+
+const DAY = engine.by_hostel.none.first_year_total_payable as string;          // ₹2,63,000
+const HOSTEL = engine.by_hostel.non_ac_4.first_year_total_payable as string;   // ₹3,83,000
+
+async function say(page: Page, text: string) {
+  const box = page.getByRole("textbox", { name: /Ask anything|Ask SRU Buddy/ }).filter({ visible: true }).first();
+  await expect(box).toBeEnabled();
+  await box.fill(text);
+  await box.press("Enter");
+}
+
+async function tap(page: Page, label: string | RegExp) {
+  await page.getByRole("button", { name: label }).filter({ visible: true }).last().click();
+}
+
+test("12th 92% -> scholarship -> hostel -> share -> reopen: the engine's amounts everywhere", async ({ page }) => {
+  expect(DAY).toBe("₹2,63,000");
+  expect(HOSTEL).toBe("₹3,83,000");
+  // what the shared image draws, and what is handed to the share sheet (nothing leaves the browser)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __drawn: string[]; __shared: unknown[] };
+    w.__drawn = [];
+    w.__shared = [];
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text: string, x: number, y: number, max?: number) {
+      w.__drawn.push(String(text));
+      return max === undefined ? fill.call(this, text, x, y) : fill.call(this, text, x, y, max);
+    };
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async (data: { title?: string; text?: string; files?: File[] }) => {
+        w.__shared.push({ title: data.title, text: data.text, files: (data.files || []).map((f) => f.name) });
+      },
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open SRU Buddy AI Assistant" }).click();
+  await tap(page, /Calculate My Scholarship/);                             // the Quick Start tile
+  const gate = page.getByRole("region", { name: "Student details" });
+  await gate.getByRole("textbox", { name: "Your Name" }).fill("Test Student");      // synthetic student
+  await gate.getByRole("button", { name: /Continue/ }).click();
+  await gate.getByRole("textbox", { name: "Mobile Number" }).fill("9000012345");
+  await gate.getByRole("button", { name: /Continue/ }).click();
+
+  await tap(page, "Undergraduate (UG)");
+  await tap(page, "B.Tech");
+  await tap(page, "CSE");
+  await tap(page, /Continue my fee estimate/);
+  await expect(page.getByText(/which board did you study under/i).last()).toBeVisible();
+  await tap(page, /Telangana Intermediate \(TSBIE\)/);
+  await tap(page, /Completed Intermediate/);
+  await expect(page.getByText(/what are your final marks/i).last()).toBeVisible();
+  await say(page, "12th 92%");                                            // typed, as the student would
+  await expect(page.getByText(/which group did you take/i).last()).toBeVisible();
+  await tap(page, /^MPC/);
+  await expect(page.getByText(/30% scholarship/).last()).toBeVisible();
+
+  await tap(page, "Show my final fee");
+  await expect(page.getByText(DAY).last()).toBeVisible();                 // day scholar, answer and card
+
+  await tap(page, "Add hostel to my fee");
+  await tap(page, /Non-AC 4-sharing/);
+  await expect(page.getByText(/Added the Non-AC, 4-sharing hostel room/).last()).toBeVisible();
+  await expect(page.getByText(HOSTEL).first()).toBeVisible();
+  // the latest fee card: the engine's figure for the hostel room, and its Share button
+  const share = page.getByRole("button", { name: "Share this fee card as an image" }).last();
+  const card = share.locator("xpath=ancestor::*[.//strong][1]/..");
+  await expect(card).toContainText(HOSTEL);
+  await expect(page.getByText(/After pending approvals/).last()).toBeVisible();
+
+  // share the fee card: the image the student sends carries the same amount
+  await share.click();
+  await expect.poll(async () => page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared.length))
+    .toBe(1);
+  const drawn = await page.evaluate(() => (window as unknown as { __drawn: string[] }).__drawn.join(" | "));
+  expect(drawn).toContain(HOSTEL.replace("₹", ""));
+
+  // reopen the chat: the saved conversation shows the same estimate
+  await page.reload();
+  await expect(page.getByText(HOSTEL).first()).toBeVisible();
+  await expect(page.getByText(/Added the Non-AC, 4-sharing hostel room/).first()).toBeVisible();
+});

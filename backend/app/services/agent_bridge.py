@@ -151,6 +151,18 @@ async def agent_turn_logger(
                 if asked_at >= finished_at:
                     asked_at = finished_at - timedelta(milliseconds=1)
 
+                edited_from = (user_metadata or {}).get("edited_from")
+                if edited_from:
+                    # Dec 2026 audit (finding 7): the edited turn is archived in THIS transaction, so it stays
+                    # visible until its replacement is saved; a second copy of the same edit is not saved twice.
+                    from app.services import message_actions
+                    archived = await message_actions.supersede_for_edit(session, conv.id, edited_from,
+                                                                        replacement_id=user_message_id)
+                    if not archived:
+                        logger.warning("edit not saved: the edited message is no longer the latest")
+                        await session.rollback()
+                        return
+
                 await conversation_service.add_message(
                     session,
                     conv.id,

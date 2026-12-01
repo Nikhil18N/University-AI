@@ -1,6 +1,13 @@
-"""Script to ingest SR University Student Handbook markdown documents into ChromaDB & PostgreSQL."""
+"""Script to ingest SR University Student Handbook markdown documents into ChromaDB & PostgreSQL.
+
+A refresh replaces each handbook document by its source identity (file) and version (content hash): the new
+version is indexed and verified before the old one is retired, so a failure part-way (embedding quota) leaves the
+previous knowledge searchable, and a retry does not duplicate anything. Nothing is removed because of words in its
+text: other uploads are never touched. See refresh_handbook().
+"""
 
 import asyncio
+import hashlib
 import logging
 import sys
 from datetime import datetime, timezone
@@ -138,56 +145,147 @@ HANDBOOK_DOCS = [
 ]
 
 
-def purge_stale_handbook_chunks(collection) -> int:
-    """Remove stale 2025-26, 2026-27, and 150-acre chunks from ChromaDB."""
-    if collection is None:
-        return 0
-    stale_markers = ("2025-26", "2026-27", "150-acre", "150 acre", "150 acres")
+class HandbookRefreshError(RuntimeError):
+    """Some handbook files could not be re-indexed; their previous version is still in the index."""
+
+
+def file_version(content: bytes) -> str:
+    """The version of a handbook file: its content hash (a changed file is a new version)."""
+    return hashlib.sha256(content).hexdigest()[:16]
+
+
+def _chunk_ids(collection, where: dict) -> list[str]:
     try:
-        all_rows = collection.get(include=["documents"])
-        ids = all_rows.get("ids") or []
-        docs = all_rows.get("documents") or []
-        stale_ids = [
-            cid for cid, text in zip(ids, docs)
-            if text and any(marker in text.lower() for marker in stale_markers)
-        ]
-        if stale_ids:
-            collection.delete(ids=stale_ids)
-            logger.info("  Purged %d stale chunks (2025-26/2026-27/150-acre) from ChromaDB", len(stale_ids))
-        return len(stale_ids)
-    except Exception as e:
-        logger.warning("  Stale chunk purge error: %s", e)
-        return 0
+        return list((collection.get(where=where) or {}).get("ids") or [])
+    except Exception as err:  # an unknown metadata key in an old index
+        logger.warning("  Chroma lookup %s failed: %s", where, err)
+        return []
 
 
-async def clear_existing_handbook_docs(db, collection):
-    """Remove previously ingested handbook documents to prevent duplicate chunks."""
-    handbook_titles = {d["title"] for d in HANDBOOK_DOCS}
+def _old_handbook_chunk_ids(collection, spec: dict, keep_document_id: str, old_document_ids: set[str]) -> list[str]:
+    """Every chunk of this handbook source except the new version's: found by source identity only (the file's
+    source metadata, the old document rows' ids, or the handbook title stamped on legacy chunks), never by words in
+    the text, so an unrelated upload that mentions "2025-26" is never touched."""
+    ids: set[str] = set()
+    for where in ({"source_file": spec["file"]}, {"title": spec["title"][:100]}):
+        ids.update(_chunk_ids(collection, where))
+    for doc_id in old_document_ids:
+        ids.update(_chunk_ids(collection, {"document_id": doc_id}))
+    keep = set(_chunk_ids(collection, {"document_id": keep_document_id}))
+    return sorted(ids - keep)
 
-    if collection is not None:
-        purge_stale_handbook_chunks(collection)
-        for t in handbook_titles:
-            try:
-                existing = collection.get(where={"title": t})
-                if existing and existing.get("ids"):
-                    collection.delete(ids=existing["ids"])
-                    logger.info("  Deleted %d chunks for '%s' from ChromaDB", len(existing["ids"]), t)
-            except Exception as e:
-                logger.warning("  Chroma error: %s", e)
 
-    stmt = select(Document).where(Document.title.in_(handbook_titles))
-    res = await db.execute(stmt)
-    docs = res.scalars().all()
+def _verify_new_version(collection, document_id: str, expected_chunks: int, version: str) -> None:
+    """The replacement must be complete and searchable before the old version is retired."""
+    got = (collection.get(where={"document_id": document_id}, include=["embeddings", "metadatas"]) or {})
+    ids = got.get("ids") or []
+    if expected_chunks <= 0 or len(ids) != expected_chunks:
+        raise HandbookRefreshError(f"new version has {len(ids)} chunks in the index, expected {expected_chunks}")
+    if any((m or {}).get("source_version") != version for m in got.get("metadatas") or []):
+        raise HandbookRefreshError("new chunks carry the wrong source version")
+    embeddings = got.get("embeddings")
+    probe = embeddings[0] if embeddings is not None and len(embeddings) else None
+    if probe is None:
+        raise HandbookRefreshError("new chunks have no embeddings")
+    hits = collection.query(query_embeddings=[list(probe)], n_results=1, where={"document_id": document_id})
+    if not (hits.get("ids") or [[]])[0]:
+        raise HandbookRefreshError("new version is not searchable")
 
-    for doc in docs:
-        logger.info("Removing old handbook version: %s (id=%s)", doc.title, doc.id)
-        ver_stmt = select(DocumentVersion).where(DocumentVersion.document_id == doc.id)
-        ver_res = await db.execute(ver_stmt)
-        for v in ver_res.scalars().all():
-            await db.delete(v)
-        await db.delete(doc)
 
+async def _active_documents(db, title: str) -> list[tuple[Document, DocumentVersion | None]]:
+    docs = (await db.execute(select(Document).where(Document.title == title, Document.status == "active")))
+    out = []
+    for doc in docs.scalars().all():
+        ver = (await db.execute(select(DocumentVersion).where(DocumentVersion.document_id == doc.id)
+                                .order_by(DocumentVersion.version.desc()))).scalars().first()
+        out.append((doc, ver))
+    return out
+
+
+async def _retire(db, collection, spec: dict, keep_document_id: str, old_docs: list) -> int:
+    old_ids = {str(d.id) for d, _ in old_docs if str(d.id) != keep_document_id}
+    stale = _old_handbook_chunk_ids(collection, spec, keep_document_id, old_ids)
+    if stale:
+        collection.delete(ids=stale)
+    for doc, ver in old_docs:
+        if str(doc.id) == keep_document_id:
+            continue
+        doc.status = "inactive"  # kept for the record, like other retired documents; no longer in the index
+        if ver is not None:
+            ver.active = False
     await db.commit()
+    return len(stale)
+
+
+async def refresh_handbook(db, collection, ingestion_service: IngestionService, handbook_dir: Path,
+                           docs: list[dict] = HANDBOOK_DOCS, pause_seconds: float = 0.0) -> dict:
+    """Replace each handbook document whose file changed, one file at a time.
+
+    For each file: (1) skip it when the active document already holds this exact version and all its chunks are in
+    the index (a retry never duplicates); (2) otherwise index the new version beside the old one; (3) verify the
+    new chunks are complete and searchable; (4) only then retire the old version's chunks and mark its document
+    inactive. If indexing a file fails (embedding quota, network), the new partial version is removed, the old
+    version stays searchable, the remaining files are still tried, and HandbookRefreshError is raised at the end so
+    the caller does not record the refresh as done.
+    """
+    summary = {"replaced": [], "unchanged": [], "failed": [], "retired_chunks": 0}
+    for spec in docs:
+        path = handbook_dir / spec["file"]
+        if not path.exists():
+            logger.warning("File not found: %s; skipping", path)
+            continue
+        content = path.read_bytes()
+        version = file_version(content)
+        old_docs = await _active_documents(db, spec["title"])
+        current = None  # the active document already holding this exact version, fully indexed
+        for d, v in old_docs:
+            if v is None or not v.chunk_count:
+                continue
+            ids = _chunk_ids(collection, {"document_id": str(d.id)})
+            if len(ids) == v.chunk_count and hashlib.sha256(content).hexdigest() == v.checksum:
+                current = d
+                break
+        if current is not None:
+            summary["retired_chunks"] += await _retire(db, collection, spec, str(current.id), old_docs)
+            summary["unchanged"].append(spec["file"])
+            continue
+
+        logger.info("Indexing new version of %s (%s)", spec["file"], version)
+        old_doc_ids = [str(d.id) for d, _ in old_docs]  # read now: a rollback expires the loaded rows
+        new_doc_id = None
+        try:
+            doc = await ingestion_service.ingest_document(
+                db=db, file_bytes=content, filename=spec["file"], title=spec["title"],
+                document_type=spec["document_type"], department=spec["department"],
+                effective_date=spec["effective_date"],
+                extra_metadata={"source_kind": "handbook", "source_file": spec["file"], "source_version": version},
+            )
+            new_doc_id = str(doc.id)
+            ver = (await db.execute(select(DocumentVersion).where(DocumentVersion.document_id == doc.id))).scalars().first()
+            _verify_new_version(collection, new_doc_id, int(ver.chunk_count or 0), version)
+            await db.commit()  # the new version is now the active one
+        except Exception as err:
+            logger.error("  Could not index %s; its previous version stays in the index: %s", spec["file"], err)
+            await db.rollback()
+            leftovers = set(_chunk_ids(collection, {"source_version": version}))
+            if new_doc_id:
+                leftovers.update(_chunk_ids(collection, {"document_id": new_doc_id}))
+            keep = {cid for doc_id in old_doc_ids for cid in _chunk_ids(collection, {"document_id": doc_id})}
+            leftovers -= keep
+            if leftovers:
+                collection.delete(ids=sorted(leftovers))
+            summary["failed"].append(spec["file"])
+            continue
+
+        summary["retired_chunks"] += await _retire(db, collection, spec, new_doc_id, old_docs)
+        summary["replaced"].append(spec["file"])
+        logger.info("  [OK] %s is now document_id=%s", spec["file"], new_doc_id)
+        if pause_seconds:
+            await asyncio.sleep(pause_seconds)
+
+    if summary["failed"]:
+        raise HandbookRefreshError(f"handbook files not re-indexed (old version kept): {', '.join(summary['failed'])}")
+    return summary
 
 
 async def ingest_handbook():
@@ -208,36 +306,25 @@ async def ingest_handbook():
         metadata={"hnsw:space": "cosine"},
     )
 
-    async with async_session_factory() as db:
-        await clear_existing_handbook_docs(db, collection)
+    failure = None
+    try:
+        async with async_session_factory() as db:
+            summary = await refresh_handbook(db, collection, ingestion_service, handbook_dir, pause_seconds=5.0)
+        logger.info("Handbook refresh: %d replaced, %d unchanged, %d old chunks retired",
+                    len(summary["replaced"]), len(summary["unchanged"]), summary["retired_chunks"])
+    except HandbookRefreshError as err:
+        failure = err  # files that were replaced stay replaced; the rest keep their old version
+    finally:
+        await embedding_provider.close()
 
-        for doc_info in HANDBOOK_DOCS:
-            file_path = handbook_dir / doc_info["file"]
-            if not file_path.exists():
-                logger.warning("File not found: %s — skipping", file_path)
-                continue
-
-            content_bytes = file_path.read_bytes()
-            logger.info("Ingesting: %s (%d bytes)", doc_info["title"], len(content_bytes))
-
-            doc = await ingestion_service.ingest_document(
-                db=db,
-                file_bytes=content_bytes,
-                filename=doc_info["file"],
-                title=doc_info["title"],
-                document_type=doc_info["document_type"],
-                department=doc_info["department"],
-                effective_date=doc_info["effective_date"],
-            )
-            logger.info("  [OK] Ingested as document_id=%s (status=%s)", doc.id, doc.status)
-            await asyncio.sleep(5.0)
-
-        await db.commit()
-
-    await embedding_provider.close()
+    await _bump_index_version()
+    if failure is not None:
+        raise failure
     logger.info("Successfully ingested all SRU Student Handbook sections!")
 
-    # Invalidate cached answers (cache keys include index_version), as the admin upload path does.
+
+async def _bump_index_version() -> None:
+    """Invalidate cached answers (cache keys include index_version), as the admin upload path does."""
     try:
         import redis.asyncio as aioredis
         from app.services.cache_service import bump_index_version
