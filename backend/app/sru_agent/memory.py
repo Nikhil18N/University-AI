@@ -578,6 +578,10 @@ def relevant_profile_hash(profile: dict | None) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:10]
 
 
+# Bump when cached answers would be wrong for the current code (e.g. an answer now comes with a new card).
+ANSWER_CACHE_VERSION = "4.19.3"
+
+
 def faq_cache_key(
     message: str,
     profile: dict | None = None,
@@ -607,7 +611,12 @@ def faq_cache_key(
     if has_history and (_PRONOUN_FOLLOWUP_RE.search(norm) or len(norm.split()) < 3):
         return None
     q_hash = hashlib.sha256(norm.encode()).hexdigest()[:16]
-    return f"sru:faq:{kb_fingerprint()}:{relevant_profile_hash(profile)}:{q_hash}"
+    # v4.19.3: the prompt version and the answer version are part of the key, so a change to the prompt (the
+    # admissions-only scope rule) or to what an answer carries (the library card) is never hidden by an older
+    # cached answer.
+    from .prompt import PROMPT_VERSION
+    return (f"sru:faq:{kb_fingerprint()}:{PROMPT_VERSION}:{ANSWER_CACHE_VERSION}:"
+            f"{relevant_profile_hash(profile)}:{q_hash}")
 
 
 async def get_faq_cache(key: str | None) -> dict | None:

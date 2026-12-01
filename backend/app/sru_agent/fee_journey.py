@@ -220,9 +220,13 @@ def _lowest_explanation(state: dict, profile: dict, data: dict) -> tuple[str, li
                      f"**{fee.get('scholarship_percent', 0)}%**.")
     elif fee.get("scholarship_percent"):
         lines.append(f"• **Scholarship:** {fee['scholarship_percent']}% from {fee.get('scholarship_basis_text')}.")
-    if state.get("concession"):
-        c = state["concession"]
+    picked = _selected_concessions(state)
+    if len(picked) == 1:
+        c = picked[0]
         lines.append(f"• **Concession:** {c['label']} (− {fees.inr(c['amount'])}/year) once your proof is verified.")
+    elif picked:
+        lines.append("• **Concessions:** " + " and ".join(c["label"] for c in picked)
+                     + " (within the fee circular's limits) once your proofs are verified.")
     hostel = state.get("hostel")
     if hostel not in (None, "none"):
         per_year = fees.hostel_per_year()
@@ -736,8 +740,10 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
             new_list = picked_list[:max_allowed]
             st.update(concession=new_list[-1], concessions=new_list, concession_decided=True, proof=None)
             names = " and ".join(f"**{c['label']}** ({fees.inr(c['amount'])}/yr)" for c in new_list)
-            extra = (f" (With 40% merit scholarship, only {max_allowed} special concession applies.)"
-                     if len(picked_list) > max_allowed else "")
+            at_cap = pct_now >= float(rules.get("cap_exempt_from_percent", 40))
+            extra = ("" if len(picked_list) <= max_allowed else
+                     f" (With a {pct_now}% merit scholarship, only {max_allowed} special concession applies.)" if at_cap
+                     else f" (At most {max_allowed} special concessions apply.)")
             lead = (f"Noted: {names}{extra}. These aren't applied yet: the Admissions Office evaluates them once "
                     "you submit proof, so I'll show them separately from your confirmed fee.")
         elif any(c["label"] == picked["label"] for c in existing):
@@ -894,7 +900,8 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
         if re.search(r"none\s+of|doesn'?t\s+apply|don'?t\s+(?:have|qualify)|^\s*(?:no|none|nothing|nope|nah|na|"
                      r"ledu|kuch\s+nahi|nahi)\b|skip|not\s+applicable",
                      msg, re.IGNORECASE):
-            st.update(concession=None, concession_decided=True, proof=None)
+            # the list too: _selected_concessions() reads it first, so earlier picks would stay in the fee (v4.19.3)
+            st.update(concession=None, concessions=[], concession_decided=True, proof=None)
             return next_step(st, profile, _pick(["No problem, no special concession then.",
                                                  "Okay, no special concession.",
                                                  "Got it, we'll skip the special concessions."], seed), seed)

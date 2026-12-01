@@ -189,7 +189,11 @@ def test_concessions_are_annual_deductions_counted_once():
     twice = fees.calculate_fee("btech_cse", percent=80, concessions=["sibling", "sibling"])
     assert twice["first_year_total_payable"] == one["first_year_total_payable"]  # no double counting
     assert not fees.calculate_fee("btech_cse", concessions=["chancellor_recommendation"])["concessions_applied"]
-    assert any("combined" in f for f in fees.calculate_fee("btech_cse", concessions=["sibling", "ncc_c"])["flags"])
+    # v4.19.3 audit: the cap rules say how many concessions apply; the old "whether they can be combined is decided"
+    # flag contradicted them. Each one is still applied only after its proof is verified.
+    two_flags = fees.calculate_fee("btech_cse", concessions=["sibling", "ncc_c"])["flags"]
+    assert any("verifies its proof" in f for f in two_flags)
+    assert not any("whether they can be combined" in f for f in two_flags)
 
 
 def test_a_concession_never_makes_tuition_negative():

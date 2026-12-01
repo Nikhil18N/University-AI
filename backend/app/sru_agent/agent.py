@@ -34,7 +34,7 @@ except ImportError:
 
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, intents, knowledge, memory, responses, tools
 from app.services import card_service
-from . import campus_life, compound, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
+from . import campus_life, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -654,6 +654,21 @@ async def _say(text, message, session_id, conversation_id, used=(), cards=(), su
 # and workflow steps stay with the code. When the model can't be used (no key, all keys resting after a rate
 # limit, the admin switch "Answers written by the AI" off, test clients) or its words fail a check, the verified
 # text is sent as it is. One model call, no tools: it only words an answer whose facts are already decided.
+
+# The student's OWN degree mark ("78% in my degree", "my B.Tech percentage", "graduation marks"). A programme they are
+# applying for ("90% in 12th, applying for B.Tech", "admission in BBA") is not one, and a mention of 12th / Inter / the
+# board always means 12th marks (v4.19.3 audit: "for B.Tech" used to save a 12th % as a degree %).
+_MENTIONS_12TH = re.compile(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap|puc)\b", re.I)
+_OWN_DEGREE_MARK = re.compile(
+    r"\b(?:in|from)\s+my\s+(?:degree|graduation|ug|b\.?\s?tech|b\.?\s?e|b\.?\s?sc|b\.?\s?com|bba|bca|b\.?\s?a)\b"
+    r"|\b(?:in|from)\s+(?:the\s+)?(?:degree|graduation|ug)\b"
+    r"|\b(?:degree|graduation|ug|b\.?\s?tech|b\.?\s?e|b\.?\s?sc|b\.?\s?com|bba|bca)\s+(?:marks?|percent(?:age)?|score|"
+    r"cgpa|aggregate)\b", re.I)
+
+
+def names_own_degree_mark(message: str | None) -> bool:
+    return not _MENTIONS_12TH.search(message or "") and bool(_OWN_DEGREE_MARK.search(message or ""))
+
 
 def _use_model(client=None) -> bool:
     """True when replies should be written by the model (see above)."""
@@ -2127,6 +2142,9 @@ async def run_agent(
         else:
             picked = fact_service.retrieve(message, k=6, exclude=shown_facts)
         facts_note = fact_service.format_facts_for_prompt(picked) if picked else None
+        lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
+        if lib_note:
+            facts_note = lib_note + ("\n" + facts_note if facts_note else "")
         specs = fees.unnamed_specialisations(named_prog, message)
         if specs:
             # "M.Tech" alone: the official specialisations, so the model asks which one instead of assuming one
@@ -2696,9 +2714,7 @@ async def run_agent(
         # marks would later be reused for a B.Tech fee (Rose, 30 Nov 2026).
         _intake = conv_state.get("fee_intake") or {}
         _intake_prog = fees.find_program(str(_intake.get("program") or "")) if _intake.get("program") else None
-        _names_degree = bool(re.search(
-            r"\b(?:in|from|for)\s+(?:my\s+)?(?:degree|graduation|ug|b\.?\s?tech|b\.?\s?sc|b\.?\s?com|bba|bca|b\.?\s?a)\b"
-            r"|\b(?:degree|graduation)\s+(?:marks?|percent(?:age)?|score|cgpa|aggregate)\b", message or "", re.I))
+        _names_degree = names_own_degree_mark(message)
         active_is_pg = bool(
             _intake.get("waiting_for") == "degree_percent"
             or _names_degree
@@ -3139,6 +3155,9 @@ async def run_agent(
                 return
             cards.extend(c for c in cards_to_show if c not in cards)
             facts_note = fact_service.format_facts_for_prompt(picked)
+        lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
+        if lib_note:
+            facts_note = lib_note + ("\n" + facts_note if facts_note else "")
 
         is_course_comparison = bool(re.search(r"\b(?:vs|versus|better|easier|compare|difference\s+between)\b", message or "", re.IGNORECASE))
         if (intent == "BRANCH_GUIDANCE_QUERY" or intents.is_branch_guidance_query(message)) and not is_course_comparison:

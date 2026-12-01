@@ -370,14 +370,23 @@ export function sendMessageStream(
           }
         }
       }
+      // v4.19.3 audit: the connection ended without the final "done" event (a proxy or the server cut it). In the
+      // strict agent path that is an error, never a silent success: the chat's send lock is released only by
+      // onDone / onError, so a silent end would block every later message.
+      if (strict) {
+        cutOff = tokensStreamed > 0;
+        return false;
+      }
       return tokensStreamed > 0;
     };
 
+    let cutOff = false;
     try {
       // Strict /api/v1/agent/stream path: no silent fallback to legacy /api/v1/chat/stream.
       const success = await streamFromEndpoint(`${API_BASE}/api/v1/agent/stream`, true);
       if (!success && !controller.signal.aborted) {
-        throw new Error("SRU Buddy could not answer just now. Please tap Retry.");
+        throw new Error(cutOff ? "The answer was cut off. Please tap Retry."
+                               : "SRU Buddy could not answer just now. Please tap Retry.");
       }
     } catch (err: unknown) {
       if ((err as Error)?.name === "AbortError") return;

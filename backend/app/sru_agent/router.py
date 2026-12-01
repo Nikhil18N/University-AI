@@ -4,6 +4,7 @@
     app.include_router(agent_router)
 """
 import asyncio
+import contextlib
 import json
 import uuid
 import logging
@@ -52,17 +53,27 @@ async def _log_turn(session_id, conv_id, message, event, started_at, channel=Non
 
 _turn_queues: dict = {}  # conversation -> turns still to be saved, in order
 _conv_locks: dict[str, asyncio.Lock] = {}  # serialize overlapping turns on the same conversation
+_conv_lock_users: dict[str, int] = {}      # turns holding or waiting for each lock
 
 
-def _conv_lock(key: str) -> asyncio.Lock:
+@contextlib.asynccontextmanager
+async def _conv_lock(key: str):
+    """One turn at a time per conversation. A lock is dropped only when no turn holds or waits for it (v4.19.3:
+    dropping every unlocked lock could drop one a woken waiter was about to take, letting two turns run at once)."""
     if len(_conv_locks) > 5000:
-        for stale_key in [k for k, lk in _conv_locks.items() if not lk.locked()][:2500]:
+        for stale_key in [k for k in list(_conv_locks) if not _conv_lock_users.get(k)][:2500]:
             _conv_locks.pop(stale_key, None)
-    lock = _conv_locks.get(key)
-    if lock is None:
-        lock = asyncio.Lock()
-        _conv_locks[key] = lock
-    return lock
+    lock = _conv_locks.setdefault(key, asyncio.Lock())
+    _conv_lock_users[key] = _conv_lock_users.get(key, 0) + 1
+    try:
+        async with lock:
+            yield
+    finally:
+        left = _conv_lock_users.get(key, 1) - 1
+        if left > 0:
+            _conv_lock_users[key] = left
+        else:
+            _conv_lock_users.pop(key, None)
 
 
 async def _client_disconnected(request: Request | None) -> bool:
@@ -224,7 +235,10 @@ async def agent_stream(req: AgentRequest, request: Request = None):
                 reply_context=reply_ctx,
                 turn_id=user_message_id,
             ):
-                if await _client_disconnected(request):
+                # Before the answer is complete a gone client stops the turn; a completed turn ("done") is always
+                # saved below, even if the student already left: its callback, profile and state are applied
+                # (v4.19.3 audit).
+                if event["type"] != "done" and await _client_disconnected(request):
                     return
                 if event["type"] == "token" and first_token_perf is None:
                     first_token_perf = time.perf_counter()
@@ -267,12 +281,12 @@ async def agent_stream(req: AgentRequest, request: Request = None):
                     except Exception:
                         log.exception("turn snapshot not updated")
                 if event["type"] == "done" and _on_turn_complete:
-                    if await _client_disconnected(request):
-                        return
                     # Saved after the student has the answer (it used to hold the cards back by about
                     # 1.5 seconds). In order per conversation, and a reopened chat still shows it.
                     _save_turn_later(req.session_id, conv_id, req.message, event, started_at,
                                      req.channel if req.channel in ("web", "widget") else None)
+                    if await _client_disconnected(request):
+                        return
                 yield _sse(event)
 
     return StreamingResponse(events(), media_type="text/event-stream",

@@ -5110,3 +5110,236 @@
   list-style: none;
   padding-left: 0;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+   v4.19.3 Library showcase card: the official Library Profile 2025-26, presented like a place worth visiting
+   --------------------------------------------------------------------------------------------------------------- */
+.library-card {
+  padding: 0 !important;
+  overflow: hidden;
+  border: 1px solid #E3E8EF;
+  border-radius: 16px;
+  background: #FFFFFF;
+}
+
+.library-card-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 16px 14px;
+  background: linear-gradient(135deg, #194F90 0%, #2A6BB8 100%);
+  color: #FFFFFF;
+}
+
+.library-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+.library-card-titles {
+  min-width: 0;
+}
+
+.library-card-eyebrow {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.library-card-title {
+  margin: 1px 0 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #FFFFFF;
+}
+
+.library-card-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.library-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: #E9EEF5;
+  border-bottom: 1px solid #E9EEF5;
+}
+
+.library-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  background: #FFFFFF;
+  min-width: 0;
+}
+
+.library-stat-value {
+  font-size: 1.08rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #194F90;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.library-stat-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #1F2937;
+}
+
+.library-stat-note {
+  font-size: 0.7rem;
+  line-height: 1.25;
+  color: #6B7280;
+}
+
+.library-section {
+  padding: 12px 16px 0;
+}
+
+.library-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #194F90;
+}
+
+.library-hours {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #E9EEF5;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.library-hours li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  color: #374151;
+}
+
+.library-hours li + li {
+  border-top: 1px solid #F0F3F7;
+}
+
+.library-hours strong {
+  font-weight: 650;
+  color: #111827;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.library-tag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #EEF5FD;
+  border: 1px solid #D5E5F8;
+  color: #194F90;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.library-services {
+  list-style: none;
+  margin: 12px 16px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+.library-services li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #374151;
+}
+
+.library-services li svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #16A34A;
+}
+
+.library-source {
+  margin: 12px 16px 14px;
+  font-size: 0.7rem;
+  color: #5F6B7A;
+}
+
+@media (max-width: 420px) {
+  .library-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .library-services {
+    grid-template-columns: 1fr;
+  }
+}
+
+[data-theme="dark"] .library-card {
+  background: #111827;
+  border-color: #243045;
+}
+[data-theme="dark"] .library-stats {
+  background: #243045;
+  border-color: #243045;
+}
+[data-theme="dark"] .library-stat {
+  background: #111827;
+}
+[data-theme="dark"] .library-stat-value,
+[data-theme="dark"] .library-section-title {
+  color: #93C5FD;
+}
+[data-theme="dark"] .library-stat-label,
+[data-theme="dark"] .library-hours strong {
+  color: #E5E7EB;
+}
+[data-theme="dark"] .library-hours,
+[data-theme="dark"] .library-hours li + li {
+  border-color: #243045;
+}
+[data-theme="dark"] .library-hours li,
+[data-theme="dark"] .library-services li {
+  color: #CBD5E1;
+}
+[data-theme="dark"] .library-tag {
+  background: #172338;
+  border-color: #2A3B57;
+  color: #BFDBFE;
+}

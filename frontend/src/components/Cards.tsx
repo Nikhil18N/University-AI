@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { EventHighlightsCard } from "./CampusCards";
-import type { FormEvent } from "react";
 import { WELCOME_QUICK_ACTIONS } from "../data/welcomeQuickActions";
 import { WelcomeTileIcon } from "./WelcomeTileIcon";
 import { fetchWelcomeActions } from "../services/api";
@@ -19,6 +18,7 @@ import {
   BedIcon,
   ClockIcon,
   SruHostelIcon,
+  CheckIcon,
 } from "./Icons";
 import { ConcessionFeeCard, ConcessionsCard, FeePlanCard, FeeSummaryCard } from "./FeePlanCards";
 import { AgentPlanCard, CounsellorConnectCard } from "./AgentCards";
@@ -375,6 +375,80 @@ export function VideoRecommendationsCard({ card }: { card: any }) {
   );
 }
 
+/** v4.19.3: the SR University library. Every value comes from the backend (the official Library Profile). */
+export function LibraryShowcaseCard({ card }: CardProps) {
+  const stats: { value: string; label: string; note?: string }[] = card.stats || [];
+  const hours: { label: string; value: string }[] = card.hours || [];
+  const eres: string[] = card.eresources || [];
+  const services: string[] = card.services || [];
+  if (!stats.length) return null;
+  return (
+    <div className="rich-card library-card">
+      <div className="library-card-hero">
+        <span className="library-card-icon" aria-hidden="true">
+          <BookOpenIcon size={22} />
+        </span>
+        <div className="library-card-titles">
+          <span className="library-card-eyebrow">Campus library</span>
+          <h4 className="library-card-title">{card.title}</h4>
+          {card.subtitle && <p className="library-card-subtitle">{card.subtitle}</p>}
+        </div>
+      </div>
+
+      <div className="library-stats" role="list">
+        {stats.map((s, i) => (
+          <div key={i} className="library-stat" role="listitem">
+            <span className="library-stat-value">{s.value}</span>
+            <span className="library-stat-label">{s.label}</span>
+            {s.note && <span className="library-stat-note">{s.note}</span>}
+          </div>
+        ))}
+      </div>
+
+      {hours.length > 0 && (
+        <div className="library-section">
+          <h5 className="library-section-title">
+            <ClockIcon size={14} /> Open hours
+          </h5>
+          <ul className="library-hours">
+            {hours.map((h, i) => (
+              <li key={i}>
+                <span>{h.label}</span>
+                <strong>{h.value}</strong>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {eres.length > 0 && (
+        <div className="library-section">
+          <h5 className="library-section-title">
+            <SparklesIcon size={14} /> Digital library
+          </h5>
+          <div className="library-tags">
+            {eres.map((e) => (
+              <span key={e} className="library-tag">{e}</span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {services.length > 0 && (
+        <ul className="library-services">
+          {services.map((sv) => (
+            <li key={sv}>
+              <CheckIcon size={13} /> {sv}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {card.source && <p className="library-source">Source: {card.source}</p>}
+    </div>
+  );
+}
+
 export function PlacementHighlightsCard({ card }: CardProps) {
   const superstars = card.superstars || [
     {
@@ -676,67 +750,6 @@ export function AgentCallbackCard({ card }: CardProps) {
         <div className="agent-action-meta">
           {d.preferred_time && <div><strong>Preferred Time:</strong> {d.preferred_time}</div>}
           <div><strong>Admissions Helpline:</strong> 833 100 3030</div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function AgentCampusVisitCard({ card }: CardProps) {
-  const d = card?.data || {};
-  if (d.status === "invalid" || d.status === "failed" || (!d.reference && !d.visit_date)) {
-    return null;
-  }
-
-  let displayDate = d.visit_date || "Upcoming date";
-  if (d.visit_date && /^\d{4}-\d{2}-\d{2}$/.test(d.visit_date)) {
-    try {
-      const [yr, mo, da] = d.visit_date.split("-").map((v: string) => parseInt(v, 10));
-      const dateObj = new Date(yr, mo - 1, da);
-      displayDate = dateObj.toLocaleDateString("en-IN", {
-        weekday: "short",
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      });
-    } catch {}
-  }
-
-  return (
-    <div className="rich-card agent-action-card visit-card">
-      <div className="card-header">
-        <span className="card-badge badge-success">
-          ✓ Visit Request Sent
-        </span>
-        <h4 className="card-title">Campus Visit Requested</h4>
-      </div>
-      <div className="agent-action-body">
-        <p className="agent-action-msg">
-          Visit requested for <strong>{displayDate}</strong> for <strong>{d.visitors || 1} visitor(s)</strong>. The
-          admissions team will call you to confirm the time.
-        </p>
-        <div className="agent-action-meta">
-          {d.name && <div><strong>Visitor:</strong> {d.name}</div>}
-          <div><strong>Location:</strong> 170-Acre Lush Campus, Ananthasagar, Hasanparthy, Warangal, Telangana</div>
-        </div>
-        <div className="agent-card-footer">
-          <span className="agent-card-source-tag">Visits are arranged and confirmed by the admissions team by phone.</span>
-          <div className="visit-action-btns">
-            <a
-              href="https://maps.google.com/?q=SR+University+Warangal"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="agent-card-map-btn"
-            >
-              📍 Open in Google Maps
-            </a>
-            <a
-              href="tel:8331003030"
-              className="agent-card-call-btn"
-            >
-              📞 Call Admissions
-            </a>
-          </div>
         </div>
       </div>
     </div>
@@ -1343,215 +1356,6 @@ export function HostelFacilitiesCard({ card, onSelect }: { card: any; onSelect?:
           Curfew & Rules
         </button>
       </div>
-    </div>
-  );
-}
-
-export function FeeScholarshipFormCard({ card, onSelect }: { card: any; onSelect?: (text: string) => void }) {
-  const isPg = card.level === "pg";
-  // Programmes and their tuition come from the backend (fee policy); never a built-in list.
-  const rawPrograms = card.programs || [];
-
-  // Filter programs strictly: if only_selected, keep only selected. Else scope strictly to level.
-  const filtered = card.only_selected && card.selected_program
-    ? rawPrograms.filter((p: any) => p.key === card.selected_program)
-    : (isPg ? rawPrograms.filter((p: any) => p.level === "pg") : rawPrograms.filter((p: any) => p.level !== "pg"));
-
-  const programs = filtered.length > 0 ? filtered : rawPrograms;
-
-  const boards = card.boards || (isPg ? [
-    { key: "degree_university", label: "Recognised University / College", slab_key: "pg" },
-  ] : [
-    { key: "ts_state_board", label: "Telangana State Board (BIE TS)", slab_key: "state_board" },
-    { key: "ap_state_board", label: "Andhra Pradesh State Board (BIE AP)", slab_key: "state_board" },
-    { key: "cbse", label: "CBSE (Central Board)", slab_key: "cbse" },
-    { key: "icse", label: "ICSE / ISC (CISCE)", slab_key: "cbse" },
-    { key: "other_state_board", label: "Other State Boards (All Over India)", slab_key: "state_board" },
-    { key: "nios", label: "NIOS / National Open School", slab_key: "cbse" },
-    { key: "ib", label: "International Baccalaureate (IB)", slab_key: "ib" },
-  ]);
-
-  const [selectedProgKey, setSelectedProgKey] = useState<string>(card.selected_program || programs[0]?.key || "btech_cse");
-  const [selectedBoardKey, setSelectedBoardKey] = useState<string>(card.selected_board || boards[0]?.key || "ts_state_board");
-  const [scoreInput, setScoreInput] = useState<string>("");
-  const [rankInput, setRankInput] = useState<string>("");
-  const [activeScoreType, setActiveScoreType] = useState<"marks" | "eapcet" | "jee">("marks");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const selectedProg = programs.find((p: any) => p.key === selectedProgKey) || programs[0];
-  const selectedBoard = boards.find((b: any) => b.key === selectedBoardKey) || boards[0];
-  const isEngineeringOrAgri = !isPg && (selectedProgKey.startsWith("btech_") || selectedProgKey === "bsc_agri");
-  const isSingleLockedProg = Boolean(card.only_selected || programs.length === 1);
-
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!scoreInput.trim() && !rankInput.trim()) {
-      setErrorMsg(isPg ? "Please enter your qualifying degree marks (%)." : "Please enter your marks (%) or entrance rank.");
-      return;
-    }
-    setErrorMsg(null);
-    let prompt = `Calculate fee for ${selectedProg.name}`;
-    if (!isPg && selectedBoard?.label) {
-      prompt += `, ${selectedBoard.label}`;
-    }
-    if (scoreInput.trim()) {
-      prompt += ` with ${scoreInput.trim()}% marks`;
-    }
-    if (rankInput.trim() && !isPg) {
-      prompt += activeScoreType === "jee" ? ` and JEE Main ${rankInput.trim()} percentile` : ` and EAPCET rank ${rankInput.trim()}`;
-    }
-    onSelect?.(prompt);
-  };
-
-  return (
-    <div className="rich-card fee-scholarship-form-card">
-      <div className="card-header">
-        <span className="card-badge">
-          <AwardIcon size={14} /> Fee & Scholarship Assessment
-        </span>
-        <h4 className="card-title">{card.title || "Fee & Merit Scholarship Assessment Form"}</h4>
-        <p className="card-subtitle">
-          {card.subtitle || (isPg
-            ? "Enter your qualifying degree marks to calculate your postgraduate fee and scholarship."
-            : "Select your course and 10+2 board, then enter your marks or rank to calculate your exact net fee.")}
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="fee-form-body">
-        {/* Step 1: Course Selection */}
-        <div className="fee-form-group">
-          <label className="fee-form-label">
-            <span className="step-num-pill">1</span> {isSingleLockedProg ? "Selected Programme" : (isPg ? "Postgraduate Programme" : "Intended Course / Programme")}
-          </label>
-          {isSingleLockedProg ? (
-            <div className="fee-form-selected-badge">
-              <span className="selected-course-icon">🎓</span>
-              <div className="selected-course-details">
-                <span className="selected-course-name">{selectedProg.name}</span>
-                {selectedProg.annual_tuition ? (
-                  <span className="selected-course-fee">Annual Tuition: ₹{Number(selectedProg.annual_tuition).toLocaleString("en-IN")}</span>
-                ) : null}
-              </div>
-            </div>
-          ) : (
-            <select
-              className="fee-form-select"
-              value={selectedProgKey}
-              onChange={(e) => setSelectedProgKey(e.target.value)}
-            >
-              {programs.map((p: any) => (
-                <option key={p.key} value={p.key}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* Step 2: Board / University Selection */}
-        <div className="fee-form-group">
-          <label className="fee-form-label">
-            <span className="step-num-pill">2</span> {isPg ? "Qualifying Degree Board / University" : "10+2 / Intermediate Board (All Over India)"}
-          </label>
-          <select
-            className="fee-form-select"
-            value={selectedBoardKey}
-            onChange={(e) => setSelectedBoardKey(e.target.value)}
-          >
-            {boards.map((b: any) => (
-              <option key={b.key} value={b.key}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Step 3: Marks / Rank Input */}
-        <div className="fee-form-group">
-          <label className="fee-form-label">
-            <span className="step-num-pill">3</span> {isPg ? "Qualifying Degree Percentage (%)" : "Marks or Entrance Rank"}
-          </label>
-          {isEngineeringOrAgri && (
-            <div className="score-type-tabs">
-              <button
-                type="button"
-                className={`score-type-btn ${activeScoreType === "marks" ? "active" : ""}`}
-                onClick={() => setActiveScoreType("marks")}
-              >
-                10+2 Marks (%)
-              </button>
-              <button
-                type="button"
-                className={`score-type-btn ${activeScoreType === "eapcet" ? "active" : ""}`}
-                onClick={() => setActiveScoreType("eapcet")}
-              >
-                TG/AP EAPCET Rank
-              </button>
-              <button
-                type="button"
-                className={`score-type-btn ${activeScoreType === "jee" ? "active" : ""}`}
-                onClick={() => setActiveScoreType("jee")}
-              >
-                JEE Main %ile
-              </button>
-            </div>
-          )}
-
-          {activeScoreType === "marks" && (
-            <div className="fee-input-wrap">
-              <input
-                type="text"
-                className="fee-form-input"
-                placeholder={isPg ? "Enter qualifying degree marks (e.g. 75% or 80%)" : "Enter 10+2 marks (e.g. 88% or 880/1000)"}
-                value={scoreInput}
-                onChange={(e) => {
-                  setScoreInput(e.target.value);
-                  setErrorMsg(null);
-                }}
-              />
-            </div>
-          )}
-
-          {activeScoreType === "eapcet" && !isPg && (
-            <div className="fee-input-wrap">
-              <input
-                type="text"
-                className="fee-form-input"
-                placeholder="Enter TG / AP EAPCET Rank (e.g. 12500)"
-                value={rankInput}
-                onChange={(e) => {
-                  setRankInput(e.target.value);
-                  setErrorMsg(null);
-                }}
-              />
-            </div>
-          )}
-
-          {activeScoreType === "jee" && !isPg && (
-            <div className="fee-input-wrap">
-              <input
-                type="text"
-                className="fee-form-input"
-                placeholder="Enter JEE Main Percentile (e.g. 91.5)"
-                value={scoreInput}
-                onChange={(e) => {
-                  setScoreInput(e.target.value);
-                  setErrorMsg(null);
-                }}
-              />
-            </div>
-          )}
-
-          {errorMsg && <div className="fee-form-error">{errorMsg}</div>}
-        </div>
-
-        {/* Submit Button */}
-        <div className="fee-form-actions">
-          <button type="submit" className="fee-form-submit-btn">
-            Calculate Fee & Scholarship →
-          </button>
-        </div>
-      </form>
     </div>
   );
 }
@@ -2362,10 +2166,6 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
   if (!card || !card.type) return null;
 
   switch (card.type) {
-    case "session_recovery":
-      // Replaced by the welcome-back panel (components/WelcomeBackPanel.tsx); this card was only ever
-      // created in the browser, so nothing saved needs it.
-      return null;
     case "welcome_actions":
       return <WelcomeActionsCard card={card} onSelect={onSelect} />;
     case "academic_details_form":
@@ -2382,8 +2182,6 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
       return <CounsellorRouteCard card={card} onSelect={onSelect} />;
     case "counsellor_program_selection":
       return <CounsellorProgramCard card={card} onSelect={onSelect} />;
-    case "fee_scholarship_form":
-      return <FeeScholarshipFormCard card={card} onSelect={onSelect} />;
     case "school_selection":
       return <SchoolSelectionCard card={card} onSelect={onSelect} />;
     case "course_selection":
@@ -2412,11 +2210,8 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
       return <CounsellorConnectCard card={card} onSelect={onSelect} />;
     case "request_counsellor_callback":
       return <AgentCallbackCard card={card} />;
-    case "book_campus_visit": // older chats only
-      return <AgentCampusVisitCard card={card} />;
     case "request_campus_visit_callback":
       return <VisitRequestCard card={card} />;
-    case "campus_visit_form": // older chats: the booking form is gone (visits are never booked here)
     case "campus_visit_contact":
       return <VisitContactCard card={card} />;
     case "find_faculty":
@@ -2435,13 +2230,13 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
       return <VideoRecommendationsCard card={card} />;
     case "placement_highlights":
       return <PlacementHighlightsCard card={card} />;
+    case "library_showcase": // v4.19.3: the library, from the official Library Profile 2025-26
+      return <LibraryShowcaseCard card={card} />;
     case "event_highlights": // events' photo cards (v4.14.0, Admin -> Campus media -> Events)
       return <EventHighlightsCard card={card} />;
-    case "sru_comparison":
     case "programs_offered":
       return null;
     case "application_ad":
-    case "ad":
       return <ApplicationAdCard card={card} />;
     default:
       return null;
