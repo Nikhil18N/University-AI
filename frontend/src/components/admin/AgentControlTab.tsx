@@ -220,8 +220,8 @@ function SettingsPanel({ adminKey }: { adminKey: string }) {
         <div>
           <div className="agc-setting-title">"Talk to a counsellor" rings this panel</div>
           <div className="agc-muted">
-            On: during office hours the student waits while this panel rings, then gets a callback if nobody answers.
-            Off: the callback is arranged straight away.
+            On: the student waits while this panel rings, then gets a callback if nobody answers. Off: the callback is
+            arranged straight away.
           </div>
         </div>
         <button
@@ -234,6 +234,27 @@ function SettingsPanel({ adminKey }: { adminKey: string }) {
         >
           <span />
           {settings.connect_enabled ? "On" : "Off"}
+        </button>
+      </div>
+
+      <div className={`agc-setting ${settings.connect_enabled ? "" : "is-disabled"}`}>
+        <div>
+          <div className="agc-setting-title">Ring every time (24×7)</div>
+          <div className="agc-muted">
+            On: every "Talk to a counsellor" request rings this panel, at any hour. Off: only during the office hours
+            below; outside them the callback is arranged straight away.
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.connect_any_time}
+          className={`agc-switch ${settings.connect_any_time ? "is-on" : ""}`}
+          disabled={busy || !settings.connect_enabled}
+          onClick={() => save({ connect_any_time: !settings.connect_any_time })}
+        >
+          <span />
+          {settings.connect_any_time ? "On" : "Off"}
         </button>
       </div>
 
@@ -471,7 +492,7 @@ export default function AgentControlTab({ adminKey }: { adminKey: string }) {
         <div className="agc-row">
           <h3 className="panel-headline">Students waiting now</h3>
           <span className={`agc-hours ${inHours ? "is-open" : ""}`}>
-            {inHours === null ? "" : inHours ? "Office hours: ringing is on" : "Outside office hours: callbacks only"}
+            {inHours === null ? "" : inHours ? "Ringing is on" : "Not ringing now: callbacks only"}
           </span>
         </div>
         <label className="agc-name">

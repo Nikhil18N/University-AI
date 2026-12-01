@@ -274,6 +274,11 @@ def _broad_program(message: str) -> tuple[str | None, bool]:
             for form in {alias.lower(), _norm(alias)}:          # "B.Des" is "b des" once the message is normalised
                 if form:
                     rest = re.sub(rf"(?<![a-z]){re.escape(form)}(?![a-z])", " ", rest)
+    if key:
+        # "M.Tech VLSI" (the specialisation card): the specialisation is part of the programme's name (v4.19.2)
+        spec = fees.named_specialisation(key, low)
+        if spec:
+            rest = re.sub(rf"(?<![a-z]){re.escape(_norm(spec))}(?![a-z])", " ", rest)
     rest = _DEGREE_WORDS.sub(" ", rest)
     rest = re.sub(r"\b(?:b\s?sc|bsc|hons|bachelor|degree|engineering|school|department|dept)\b", " ", rest)
     rest = _strip_filler(rest)
@@ -395,6 +400,9 @@ _CSE_SPECS = (("AI & ML", r"\bai\s*(?:&|and)?\s*ml\b|\baiml\b|artificial\s+intel
 
 def _named(key: str) -> str:
     p = short_name(key)
+    spec = fees.named_specialisation(key, _MESSAGE.get() or "") if key in ("mtech", "msc") else None
+    if spec:
+        return f"{p} ({spec})"
     if key == "btech_cse":
         for label, pattern in _CSE_SPECS:
             if re.search(pattern, _MESSAGE.get() or "", re.I):

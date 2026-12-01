@@ -14,4 +14,4 @@ description: Fees, concessions, scholarships and eligibility rules for SRU Buddy
 - Scholarship or fee tools run only with marks and programme the student actually gave (never a guessed 94%).
 - Ranking and comparison questions follow AGENTS.md rule 22: lead with SR University's verified distinctions from the
   handbook, never invented ones, and never open with a blunt negative.
-- Keep the disclaimer: "May contain inaccuracies. Verify with official university sources."
+- Keep the disclaimer: "SRU Buddy is an AI assistant and can make mistakes. Please verify important details." (since 1 Dec 2026)

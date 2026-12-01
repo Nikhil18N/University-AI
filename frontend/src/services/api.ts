@@ -1167,6 +1167,8 @@ export function fetchChatAds(): Promise<{ rotate_seconds: number; items: ChatAd[
 export interface ChatSettings {
   concession_picker: "grouped" | "table";
   connect_enabled: boolean;
+  /** Ring every time (24x7); off: only during office hours. */
+  connect_any_time: boolean;
   ai_answers: boolean;
   suggestion_chips: "questions_only" | "always";
   fee_questions: "evaluate_first" | "fee_card";
@@ -1251,7 +1253,7 @@ export interface LiveRequest {
 }
 
 export function fetchLiveRequests(adminKey: string) {
-  return adminJson<{ requests: LiveRequest[]; in_office_hours: boolean }>(adminKey, "/live-requests");
+  return adminJson<{ requests: LiveRequest[]; in_office_hours: boolean; rings_now?: boolean }>(adminKey, "/live-requests");
 }
 
 export function acceptLiveRequest(adminKey: string, requestId: string, counsellor?: string) {

@@ -43,7 +43,7 @@ async def run_action(name: str, args: dict, ctx: dict, used: list, cards: list) 
         log.error("tool %s failed: %s", name, error)
     log.info("tool=%s status=%s session=%s (direct)", name, result.get("status"), ctx.get("session_id"))
     used.append({"name": name, "status": result.get("status"), "is_action": name in tools.ACTION_TOOLS})
-    if name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok"):
+    if name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") and not result.get("already_saved"):
         cards.append({"type": name, "data": result})
     return result
 
@@ -51,7 +51,7 @@ async def run_action(name: str, args: dict, ctx: dict, used: list, cards: list) 
 def tool_events(name: str, result: dict) -> list[dict]:
     """Emit running + done tool SSE events for a pre-executed or direct tool call."""
     label = tools.TOOLS[name][1] if name in tools.TOOLS else "Working"
-    card_ready = name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok")
+    card_ready = name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") and not result.get("already_saved")
     return [
         {"type": "tool", "name": name, "status": "running", "label": label},
         {

@@ -22,7 +22,7 @@ This document defines the production security standards, defense-in-depth archit
 ### 3. Injection Prevention - OWASP Top 10 A03
 - **SQL / NoSQL Injection**: All database queries are executed using SQLAlchemy parameterized queries (`select().where(...)`) with strict typing. Raw string concatenation in SQL queries is strictly prohibited.
 - **DOM-based XSS in Widget (`widget.js`)**: All DOM construction in `widget.js` uses standard DOM APIs (`document.createElement`, `textContent`) avoiding `innerHTML`. Parameters (`data-color`, `data-app-url`) are strictly validated against hex color regex and URL scheme validators.
-- **Iframe Sandboxing**: Embedded iframes enforce `sandbox="allow-scripts allow-same-origin allow-forms allow-popups"` to prevent top-level navigation and unpermitted DOM access.
+- **Iframe Sandboxing**: Embedded iframes enforce `sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"` to prevent top-level navigation and unpermitted DOM access. Links the student opens (YouTube, the apply page) open as normal tabs: a popup that inherited the sandbox was refused by sites that send Cross-Origin-Opener-Policy ("www.youtube.com is blocked", v4.19.2). The widget frame itself still cannot navigate the host page.
 - **Cross-Window Messaging**: `postMessage` targets are strictly constrained to the validated host origin (`base`) rather than wildcard `*`.
 
 ### 4. LLM Security & Guardrails - OWASP LLM01 / LLM06

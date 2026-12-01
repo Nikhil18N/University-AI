@@ -325,7 +325,7 @@ from .response_builder import (  # noqa: E402, F401
 
 async def _counsellor_connect(message, session_id, conversation_id, profile, ctx):
     """'Talk to a counsellor': save the callback first, then ring the admin panel for a short wait (office hours)."""
-    from app.services import app_settings, live_connect
+    from app.services import live_connect
 
     phone = tools.clean_phone(profile.get("phone") or "")
     name = str(profile.get("name") or "").strip()
@@ -370,7 +370,7 @@ async def _counsellor_connect(message, session_id, conversation_id, profile, ctx
                              message, session_id, conversation_id, used=used, resume=False):
             yield ev
         return
-    if not app_settings.get("connect_enabled") or not live_connect.in_office_hours():
+    if not live_connect.rings_now():
         when = (f"{live_connect.next_opening()} or soon after" if not live_connect.in_office_hours()
                 else "as soon as possible")
         text = (f"Your callback request has been successfully submitted{who}. Our counsellors are available "
@@ -740,7 +740,9 @@ _SMALL_TALK_BRIEFS = {
     "greeting": "The student's message is a greeting. If this is the start of the chat, welcome them to SR University "
                 "in one short sentence and invite their question. If you have already replied in this chat, do NOT "
                 "welcome them or introduce yourself again: acknowledge briefly and carry on (the open step or topic, "
-                "if any). One or two short sentences, no list of topics.",
+                "if any). If they greet again right after your last reply, never reuse that wording: offer one useful "
+                "next step from this conversation (their programme, an open step). One or two short sentences, no "
+                "list of topics.",
     "greeting_ask_name": "The student's message is a greeting and their name is not known yet. Welcome them to SR "
                          "University in one short sentence and ask their name (once). Nothing else.",
     "how_are_you": "The student asks how you are. Answer warmly in a few words and carry the conversation on "
@@ -900,14 +902,14 @@ async def _run_action(name: str, args: dict, ctx: dict, used: list, cards: list)
         log.error("tool %s failed: %s", name, error)
     log.info("tool=%s status=%s session=%s (direct)", name, result.get("status"), ctx.get("session_id"))
     used.append({"name": name, "status": result.get("status"), "is_action": name in tools.ACTION_TOOLS})
-    if name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok"):
+    if name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") and not result.get("already_saved"):
         cards.append({"type": name, "data": result})
     return result
 
 
 def _tool_events(name: str, result: dict):
     label = tools.TOOLS[name][1] if name in tools.TOOLS else "Working"
-    card_ready = name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok")
+    card_ready = name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") and not result.get("already_saved")
     return [{"type": "tool", "name": name, "status": "running", "label": label},
             {"type": "tool", "name": name, "status": "done", "result_status": result.get("status"),
              "result": result if card_ready else None}]
@@ -2003,6 +2005,7 @@ async def run_agent(
     step_answer = bool(dlg_busy and not side_q and intake_now.get("waiting_for") not in (None, "done"))
     # v4.15.1: specific questions answered exactly from the fee card's terms / verified facts (quick_facts.py)
     used, cards = [], []
+    spec_chips: list[str] = []      # v4.19.2: a programme with several specialisations -> pick one (see model-first)
 
     async def set_state(**fields):
         conv_state.update(fields)
@@ -2033,7 +2036,9 @@ async def run_agent(
             async for ev in _small_talk_reply(
                 fast_kind, message, session_id, conversation_id,
                 history=history, profile=profile, conv_state=conv_state,
-                suggestions=fast_chips, no_llm=True,
+                # v4.19.2: mid-conversation small talk is written by the model with the history ("Hi" then "Hello"
+                # got the same fixed line); only the very first greeting uses the quick template.
+                suggestions=fast_chips, no_llm=not history,
             ):
                 yield ev
             return
@@ -2132,6 +2137,12 @@ async def run_agent(
                          f"{short} without a specialisation: do not assume one; name these specialisations and ask "
                          f"which one interests them.")
             facts_note = spec_note + ("\n" + facts_note if facts_note else "")
+            # ...and the student picks one from a card, like the programme card (no "Yes / No" chips).
+            from app.services.card_service import build_specialisation_card
+            spec_card = build_specialisation_card(named_prog)
+            if spec_card:
+                cards.append(spec_card)
+                spec_chips = [f"{short} {sp}" for sp in specs[:4]]
         turn_telemetry = observability.PolicyTurnTelemetry(
             session_id=session_id, conversation_id=conversation_id, message=message,
             detected_intent="MODEL_FIRST", response_mode="model",
@@ -2144,8 +2155,10 @@ async def run_agent(
         from . import quick_facts
         # a phone number or callback request goes to the callback flow; several questions go to the multi-question step
         # below, which answers every part (a single quick fact would answer only one of them)
+        # a specialisation picked from its card ("M.Tech VLSI") is a choice, not a question about the programme
+        picked_spec = fees.named_specialisation(fees.find_program(message or ""), message)
         qa = None if (step_answer or tools.find_phone(message) or intents.is_callback_request(message)
-                      or compound.model_note(message)) else quick_facts.answer(message, profile)
+                      or compound.model_note(message) or picked_spec) else quick_facts.answer(message, profile)
         if qa:
             async for ev in _reply(qa.text, message, session_id, conversation_id, cards=list(qa.cards or []),
                                    suggestions=qa.chips, exact_chips=True,
@@ -3991,7 +4004,7 @@ async def run_agent(
                         re.I,
                     )
                 )
-                is_card_ready = (call.name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok")
+                is_card_ready = (call.name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") and not result.get("already_saved")
                                  and not is_bus_only_q)
                 if call.name == "calculate_fee":
                     prefetched_fee = None  # the model asked for its own calculation: show that one
@@ -4200,8 +4213,13 @@ async def run_agent(
         if fac:
             department = fac.get("department") or next(
                 (p.get("department") for p in fac.get("faculty") or [] if p.get("department")), None)
-        base_suggestions = followups.suggest(
-            message, used, ctx.get("profile"), department,
+        # The programme being discussed now (a typed "M.Tech" sets active_program, not the saved interest): chips
+        # never offer the earlier programme (v4.19.2: "B.Tech CSE fee and scholarship" after switching to M.Tech).
+        chip_profile = dict(ctx.get("profile") or {})
+        if (conv_state or {}).get("active_program"):
+            chip_profile["program_interest"] = conv_state["active_program"]
+        base_suggestions = spec_chips or followups.suggest(
+            message, used, chip_profile, department,
             history=history, active_topic=active_topic, answer=final,
         )
 

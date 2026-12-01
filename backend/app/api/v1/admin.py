@@ -127,7 +127,8 @@ async def get_live_requests(_admin: str = Depends(verify_admin_key)) -> dict:
     """Students waiting for a counsellor right now (each for up to the connect wait time)."""
     from app.services import live_connect
 
-    return {"requests": await live_connect.waiting(), "in_office_hours": live_connect.in_office_hours()}
+    return {"requests": await live_connect.waiting(), "in_office_hours": live_connect.in_office_hours(),
+            "rings_now": live_connect.rings_now()}
 
 
 @router.post("/live-requests/{request_id}/accept")

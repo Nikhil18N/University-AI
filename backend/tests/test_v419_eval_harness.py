@@ -119,7 +119,8 @@ def test_new_telemetry_fields_reach_response_meta():
 
 
 def test_disclaimer_text_is_unchanged():
-    text = "May contain inaccuracies. Verify with official university sources."
+    # wording approved by the project owner on 1 Dec 2026 (was "May contain inaccuracies. Verify with official ...")
+    text = "SRU Buddy is an AI assistant and can make mistakes. Please verify important details."
     page = (ROOT / "frontend/src/pages/ChatPage.tsx").read_text(encoding="utf-8")
     assert text in page
 
