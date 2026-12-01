@@ -23,6 +23,9 @@ a completed eligibility check restarted with separate board, year, route and ran
 confirmation, 10+2 group, entrance score) belong to one conversation. Every flow reads them from the same place, so
 eligibility, scholarship and fee answers reuse them. A new conversation starts clean; the previous details are kept as
 `saved_academic` and offered as "Use my saved details (...)". Switching back to an earlier chat restores its details.
+A PG applicant's qualifying-degree percentage (`degree_percent`) is saved the same way (Dec 2026 audit, finding 10)
+and offered for a PG fee or scholarship question as "Use my saved details (78% in your degree)"; it is never merged
+with the Class 12 marks (`percent`, `raw_marks`), and saved 12th marks are never offered as a degree percentage.
 Stored in the existing key-value profile rows (no schema change).
 
 **Consolidated form** (`card_service.build_academic_details_form`, `AcademicDetailsFormCard` in `Cards.tsx`):

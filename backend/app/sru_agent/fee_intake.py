@@ -685,10 +685,13 @@ def is_fee_enquiry(message: str) -> bool:
     return False
 
 
-def _counsellor_pg(prog_key: str, known: dict, said: dict, state: dict, intake: dict) -> dict:
+def _counsellor_pg(prog_key: str, known: dict, said: dict, state: dict, intake: dict,
+                   saved_degree: str | None = None) -> dict:
     """Scholarship counselling for a PG programme: one question (the degree %), then the result.
-    No board, year of study or entrance exam: PG slabs use the qualifying-degree percentage."""
+    No board, year of study or entrance exam: PG slabs use the qualifying-degree percentage.
+    `saved_degree` ('78% in your degree', from an earlier chat) is offered as a one-tap reuse, never applied."""
     degree_pct = known.get("degree_percent")
+    reuse = [f"Use my saved details ({saved_degree})"] if saved_degree else []
     prog_name = fees.clean_program_name(
         prog_key, specialization=known.get("specialization"), user_text=known.get("program_raw"),
     )
@@ -704,7 +707,7 @@ def _counsellor_pg(prog_key: str, known: dict, said: dict, state: dict, intake: 
             subtitle="Enter your aggregate percentage in the qualifying degree (final or expected).",
             step_label="Step 1: Degree Percentage",
         )
-        return {"action": "ask", "text": text, "chips": ["70%", "80%", "90%", "Just the standard fee"],
+        return {"action": "ask", "text": text, "chips": reuse + ["70%", "80%", "90%", "Just the standard fee"],
                 "cards": [card], "state": state}
     if degree_pct is None and not wants_standard:
         state["waiting_for"] = "degree_percent"
@@ -719,7 +722,7 @@ def _counsellor_pg(prog_key: str, known: dict, said: dict, state: dict, intake: 
             subtitle="Enter your aggregate percentage in the qualifying degree (final or expected).",
             step_label="Step 1: Degree Percentage",
         )
-        return {"action": "ask", "text": text, "chips": ["70%", "80%", "90%", "Just the standard fee"],
+        return {"action": "ask", "text": text, "chips": reuse + ["70%", "80%", "90%", "Just the standard fee"],
                 "cards": [card], "state": state}
 
     state["waiting_for"] = "done"
@@ -1099,7 +1102,9 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
     # =========================================================================
     if counsellor_mode:
         if pg_counsellor:
-            return _counsellor_pg(prog_key, known, said, state, intake)
+            from . import journey
+            return _counsellor_pg(prog_key, known, said, state, intake,
+                                  saved_degree=journey.saved_degree_summary(profile))
 
         if known.get("eapcet_rank") is not None:
             if not known.get("board"):
