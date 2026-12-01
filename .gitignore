@@ -48,3 +48,13 @@ backend/data/stress_test_results.json
 
 # Playwright MCP working output (page snapshots, console logs, screenshots)
 .playwright-mcp/
+
+# Real conversation exports and everything derived from them: never committed (finding 1, Dec 2026).
+# Keep them in evaluation/private/; scripts/check_no_conversation_exports.py fails CI if one is committed.
+evaluation/private/
+evaluation/all_conversations*.json
+evaluation/all_conversations*.jsonl
+evaluation/original_conversations*.md
+evaluation/conversation_analysis.json
+evaluation/corrected_examples.jsonl
+evaluation/thumbs_up_pairs.jsonl

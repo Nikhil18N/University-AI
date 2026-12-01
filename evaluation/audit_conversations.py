@@ -2,26 +2,31 @@
 """
 SRU Buddy — Conversation Audit & Dataset Builder
 ================================================
-Reads evaluation/all_conversations_raw.json produced by the admin export endpoint.
-Outputs:
+Reads a conversation export produced by the admin export endpoint and writes, to an output folder:
   - all_conversations.jsonl          (one line per message)
   - conversation_analysis.json       (aggregate stats + error flags)
   - corrected_examples.jsonl         (template — empty answers or suspected errors)
-  - evaluation_dataset.jsonl         (golden Q/A pairs from conversations with positive feedback)
+  - thumbs_up_pairs.jsonl            (answers students rated thumbs-up, to review for the benchmark)
+
+Real exports contain student messages and session IDs. They live ONLY in evaluation/private/ (git-ignored):
+    python evaluation/audit_conversations.py                                  # private/ -> private/out/
+    python evaluation/audit_conversations.py --input evaluation/fixtures/synthetic_conversations_raw.json \
+        --out-dir /tmp/audit-out                                              # synthetic fixture (tests)
+The curated benchmark evaluation/evaluation_dataset.jsonl is never written here (it used to be overwritten), and
+scripts/check_no_conversation_exports.py fails the tests and CI if an export is ever committed.
 """
 
+import argparse
 import json
 import re
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 EVAL_DIR = Path(__file__).parent
-RAW_JSON = EVAL_DIR / "all_conversations_raw.json"
-JSONL_OUT = EVAL_DIR / "all_conversations.jsonl"
-ANALYSIS_OUT = EVAL_DIR / "conversation_analysis.json"
-CORRECTED_OUT = EVAL_DIR / "corrected_examples.jsonl"
-EVAL_DATASET_OUT = EVAL_DIR / "evaluation_dataset.jsonl"
+PRIVATE_DIR = EVAL_DIR / "private"                       # git-ignored: real exports and everything derived from them
+DEFAULT_INPUT = PRIVATE_DIR / "all_conversations_raw.json"
+DEFAULT_OUT_DIR = PRIVATE_DIR / "out"
 
 
 # ── Heuristics ──────────────────────────────────────────────────────────────
@@ -65,10 +70,21 @@ def has_suspected_hallucination(text: str, evidence_hint: str = "") -> bool:
 
 # ── Main ─────────────────────────────────────────────────────────────────────
 
-def main():
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--input", type=Path, default=DEFAULT_INPUT)
+    ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    args = ap.parse_args(argv)
+    RAW_JSON = args.input
+    out_dir = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    JSONL_OUT = out_dir / "all_conversations.jsonl"
+    ANALYSIS_OUT = out_dir / "conversation_analysis.json"
+    CORRECTED_OUT = out_dir / "corrected_examples.jsonl"
+    EVAL_DATASET_OUT = out_dir / "thumbs_up_pairs.jsonl"
     if not RAW_JSON.exists():
-        print(f"ERROR: {RAW_JSON} not found. Run the export curl command first.")
-        return
+        print(f"ERROR: {RAW_JSON} not found. Save the admin export to {DEFAULT_INPUT} (git-ignored) first.")
+        return 1
 
     with RAW_JSON.open() as f:
         data = json.load(f)
@@ -190,12 +206,12 @@ def main():
     with EVAL_DATASET_OUT.open("w") as f:
         for pair in eval_pairs:
             f.write(json.dumps(pair) + "\n")
-    print(f"Wrote {len(eval_pairs)} golden eval pairs to {EVAL_DATASET_OUT}")
+    print(f"Wrote {len(eval_pairs)} thumbs-up pairs (to review, not the benchmark) to {EVAL_DATASET_OUT}")
 
     # ── Build analysis report ──
     analysis = {
-        "generated_at": datetime.utcnow().isoformat() + "Z",
-        "source": "evaluation/all_conversations_raw.json",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source": RAW_JSON.name,
         "summary": {
             "total_conversations": len(conversations),
             "total_messages": total_messages,
@@ -224,15 +240,10 @@ def main():
             "avg_messages": round(sum(conversation_lengths) / len(conversation_lengths), 1) if conversation_lengths else 0,
         },
         "data_files": {
-            "original_verbatim": "evaluation/original_conversations.md",
-            "all_messages_jsonl": "evaluation/all_conversations.jsonl",
-            "corrected_examples": "evaluation/corrected_examples.jsonl",
-            "evaluation_dataset": "evaluation/evaluation_dataset.jsonl",
+            "all_messages_jsonl": JSONL_OUT.name,
+            "corrected_examples": CORRECTED_OUT.name,
+            "thumbs_up_pairs": EVAL_DATASET_OUT.name,
         },
-        "preservation_note": (
-            "All 64 conversations are preserved verbatim in original_conversations.md. "
-            "No conversations or messages have been deleted, modified, or truncated."
-        ),
     }
 
     with ANALYSIS_OUT.open("w") as f:
@@ -252,7 +263,8 @@ def main():
     for topic, count in sorted(topic_counts.items(), key=lambda x: -x[1]):
         print(f"    {topic:15s}: {count} messages")
     print("="*60)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

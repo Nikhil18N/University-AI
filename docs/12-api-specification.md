@@ -97,7 +97,7 @@ DELETE /api/v1/admin/documents/{id}
 GET /api/v1/admin/stats
 GET /api/v1/admin/feedback
 GET /api/v1/admin/conversations
-GET /api/v1/admin/conversations/export
+GET /api/v1/admin/conversations/export      # real student data: save only to evaluation/private/ (git-ignored), never commit
 GET /api/v1/admin/conversations/{conversation_id}
 DELETE /api/v1/admin/conversations/{conversation_id}
 POST /api/v1/admin/exemplars/promote

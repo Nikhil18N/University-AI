@@ -1,0 +1,82 @@
+[
+  {
+    "conversation_id": "synthetic-conv-0001",
+    "session_id": "synthetic-session-0001",
+    "title": "Hostel question",
+    "created_at": "2027-01-01T10:00:00",
+    "updated_at": "2027-01-01T10:05:00",
+    "messages": [
+      {
+        "id": "synthetic-msg-0001",
+        "role": "user",
+        "content": "Is there a hostel curfew?",
+        "created_at": "2027-01-02T10:01:00"
+      },
+      {
+        "id": "synthetic-msg-0002",
+        "role": "assistant",
+        "content": "Yes. Hostel students follow the in-time rules set by the warden; please confirm the current timing with the hostel office.",
+        "created_at": "2027-01-03T10:02:00",
+        "sources": [
+          {
+            "title": "Synthetic hostel rules",
+            "page": 1
+          }
+        ],
+        "feedback": {
+          "rating": "thumbs_up"
+        }
+      }
+    ]
+  },
+  {
+    "conversation_id": "synthetic-conv-0002",
+    "session_id": "synthetic-session-0002",
+    "title": "Fee question",
+    "created_at": "2027-01-02T10:00:00",
+    "updated_at": "2027-01-02T10:05:00",
+    "messages": [
+      {
+        "id": "synthetic-msg-0003",
+        "role": "user",
+        "content": "What is the tuition fee for the synthetic programme?",
+        "created_at": "2027-01-04T10:03:00"
+      },
+      {
+        "id": "synthetic-msg-0004",
+        "role": "assistant",
+        "content": "It is about 3.4 lakh a year.",
+        "created_at": "2027-01-05T10:04:00"
+      }
+    ]
+  },
+  {
+    "conversation_id": "synthetic-conv-0003",
+    "session_id": "synthetic-session-0002",
+    "title": "Empty reply",
+    "created_at": "2027-01-03T10:00:00",
+    "updated_at": "2027-01-03T10:05:00",
+    "messages": [
+      {
+        "id": "synthetic-msg-0005",
+        "role": "user",
+        "content": "Tell me about placements and the library",
+        "created_at": "2027-01-06T10:05:00"
+      },
+      {
+        "id": "synthetic-msg-0006",
+        "role": "assistant",
+        "content": "",
+        "created_at": "2027-01-07T10:06:00"
+      }
+    ]
+  },
+  {
+    "conversation_id": "synthetic-conv-0004",
+    "session_id": "synthetic-session-0003",
+    "title": "No messages",
+    "created_at": "2027-01-04T10:00:00",
+    "updated_at": "2027-01-04T10:00:00",
+    "messages": []
+  }
+]
