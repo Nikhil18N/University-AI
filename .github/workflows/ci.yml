@@ -41,6 +41,8 @@ jobs:
 
     env:
       REDIS_URL: redis://localhost:6379/0
+      # The tests never use REDIS_URL; they clear only this disposable database (tests/conftest.py).
+      TEST_REDIS_URL: redis://localhost:6379/15
       ADMIN_API_KEY: ci-admin-key-not-for-production
       GEMINI_API_KEY: ci-dummy-gemini-key
       AUTO_CREATE_SCHEMA: "true"
