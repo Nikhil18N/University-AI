@@ -150,8 +150,19 @@ async def test_agent_stream_invokes_conversation_resolver_and_propagates_conv_id
     async def fake_logger(session_id, conversation_id, user_text, answer, tools_used):
         recorded_turns.append((session_id, conversation_id, user_text, answer))
 
+    from app.sru_agent import router as agent_router
+    prev_resolver, prev_logger = agent_router._conversation_resolver, agent_router._on_turn_complete
     set_conversation_resolver(fake_resolver)
     set_turn_logger(fake_logger)
+    try:
+        await _stream_with_fakes(resolved_conv_id, recorded_turns)
+    finally:
+        # later tests use the production wiring (app.main): never leave these fakes installed
+        agent_router._conversation_resolver, agent_router._on_turn_complete = prev_resolver, prev_logger
+
+
+async def _stream_with_fakes(resolved_conv_id, recorded_turns):
+    from app.sru_agent.router import AgentRequest, agent_stream
 
     async def fake_run_agent(message, session_id, conversation_id=None, **kw):
         yield {"type": "start", "conversation_id": conversation_id}

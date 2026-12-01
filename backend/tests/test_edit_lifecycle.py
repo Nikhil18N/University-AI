@@ -29,6 +29,16 @@ async def _fresh_db_connections():
     await engine.dispose(close=False)
 
 
+@pytest.fixture(autouse=True)
+def production_wiring():
+    """The production conversation resolver and turn logger (another test may have left fakes installed)."""
+    from app.services.agent_bridge import wire_agent_callbacks
+    prev = (agent_router._conversation_resolver, agent_router._on_turn_complete)
+    wire_agent_callbacks()
+    yield
+    agent_router._conversation_resolver, agent_router._on_turn_complete = prev
+
+
 @pytest.fixture
 def model(monkeypatch):
     rec = Recorder()

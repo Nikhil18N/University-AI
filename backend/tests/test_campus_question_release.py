@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 import app.main  # noqa: F401  (wires the turn logger, conversation resolver and history loader)
 from app.sru_agent import agent, memory
 from app.sru_agent import router as agent_router
-from tests.test_edit_lifecycle import _fresh_db_connections, _turn  # noqa: F401  (fixture + stream helper)
+from tests.test_edit_lifecycle import _fresh_db_connections, _turn, production_wiring  # noqa: F401  (fixtures + stream helper)
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
