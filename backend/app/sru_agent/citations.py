@@ -28,8 +28,11 @@ INSUFFICIENT_NOTE = ("I couldn't verify this in SR University's official sources
                      "Admissions Office (833 100 3030).")
 
 _ID = r"P[0-9a-f]{4}"
+_FACT_ID = r"fact(?:\.[a-z0-9_]+)+"
+_ANY_ID = rf"(?:{_ID}|{_FACT_ID})"
 _MARKER = re.compile(rf"[ \t]?\[({_ID}(?:\s*[,;]\s*{_ID})*)\]")
-_OPEN_BRACKET_TAIL = re.compile(r"\[[^\]\n]{0,12}$")
+_ANY_MARKER = re.compile(rf"[ \t]?\[({_ANY_ID}(?:\s*[,;]\s*{_ANY_ID})*)\]", re.IGNORECASE)
+_OPEN_BRACKET_TAIL = re.compile(r"\[(?:P[0-9a-f]{0,4}|f(?:a(?:c(?:t(?:\.[a-z0-9_]*)*)?)?)?)$", re.IGNORECASE)
 
 
 def passage_id(title: str, text: str) -> str:
@@ -38,7 +41,7 @@ def passage_id(title: str, text: str) -> str:
 
 
 def strip_markers(text: str) -> str:
-    return _MARKER.sub("", text or "")
+    return _ANY_MARKER.sub("", text or "")
 
 
 def safe_stream_cut(text: str, limit: int) -> int:

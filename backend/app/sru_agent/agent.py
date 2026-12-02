@@ -321,6 +321,7 @@ from .response_builder import (  # noqa: E402, F401
     _done,
     _is_personal_eligibility,
     _reply_brief,
+    build_target_capture_brief,
 )
 
 
@@ -1759,6 +1760,52 @@ def _switch_target_level(message: str) -> str | None:
     return fees.said_study_level(m.group("target")) if m else None
 
 
+_ADMISSION_INTENT_RE = re.compile(
+    r"\b(?:want\s+to\s+join|join\s+(?:sru|sr\s+university)|looking\s+for\s+admission|take\s+admission|"
+    r"admission\s+(?:in|for|to)|enroll|apply(?:ing)?\s+(?:for|to)|interested\s+in\s+(?:joining|studying|taking|pursuing|"
+    r"b\.?\s?tech|m\.?\s?tech|bba|mba|bca|mca|b\.?\s?com|b\.?\s?des|b\.?\s?sc|m\.?\s?sc|agri\w*)|"
+    r"want\s+to\s+(?:study|do|pursue|take)|i'?ll\s+go\s+with|let'?s\s+go\s+with|how\s+(?:do\s+i|to)\s+join)\b",
+    re.IGNORECASE,
+)
+
+_NARROW_NON_TARGET_RE = re.compile(
+    r"\b(?:fees?|tuition|cost|how\s+much|per\s+sem\w*|scholarship\w*|waiver|slab\w*|"
+    r"eligib\w*|qualif\w*|minimum\s+marks?|"
+    r"vs|versus|compare|comparison|difference\s+between|cheaper|"
+    r"faculty|faculties|professors?|lecturers?|hod|dean|head\s+of|"
+    r"hostels?|mess|warden|curfew|bus|buses|transport|"
+    r"placements?|package|lpa|ctc|recruiters?|"
+    r"visit|tour|videos?|youtube|cancel|withdraw|change\s+my\s+(?:number|name)|"
+    r"syllabus|curriculum|subjects?|credits?|programme\s+structure|program\s+structure|cut-?offs?|closing\s+rank|seats?)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_admission_intent(message: str) -> bool:
+    return bool(_ADMISSION_INTENT_RE.search(message or ""))
+
+
+def _is_target_capture_turn(
+    message: str,
+    named_prog: str | None,
+    conv_state: dict | None,
+    specs: list | None = None,
+) -> bool:
+    """True when a student locks in a target programme for admission capture without disrupting narrow side topics."""
+    if not named_prog or named_prog not in fees.load_data()["programs"] or specs:
+        return False
+    st = conv_state or {}
+    if st.get("target_channels_for") == named_prog:
+        return False
+    msg = (message or "").strip()
+    if _NARROW_NON_TARGET_RE.search(msg):
+        return False
+    if st.get("admission_intent") or _has_admission_intent(msg):
+        return True
+    # A crisp direct programme selection ("btech civil", "MBA", "B.Tech CSE AIML") also captures as target
+    return len(msg.split()) <= 6
+
+
 async def _sync_conversation_scope(
     message: str,
     session_id: str,
@@ -1813,6 +1860,7 @@ async def _sync_conversation_scope(
             "offer": None,
             "pending_concession": None,
             "selected_concession": None,
+            "target_channels_for": None,
             "last_fee_args": None,
             "last_tools": [],
             fee_journey.KEY: None,
@@ -2204,6 +2252,10 @@ async def run_agent(
     # v4.15.1: specific questions answered exactly from the fee card's terms / verified facts (quick_facts.py)
     used, cards = [], []
     spec_chips: list[str] = []      # v4.19.2: a programme with several specialisations -> pick one (see model-first)
+    target_chips: list[str] = []
+    target_capture_brief: str | None = None
+    target_capture_evidence: list[dict] = []
+    target_suppress_guided = False
 
     async def set_state(**fields):
         conv_state.update(fields)
@@ -2351,6 +2403,46 @@ async def run_agent(
             if spec_card:
                 cards.append(spec_card)
                 spec_chips = [f"{short} {sp}" for sp in specs[:4]]
+        admission_intent_now = bool(conv_state.get("admission_intent") or _has_admission_intent(message))
+        if admission_intent_now and not conv_state.get("admission_intent"):
+            await set_state(admission_intent=True)
+        if _is_target_capture_turn(message, named_prog, conv_state, specs=specs):
+            short = fees.short_name(named_prog)
+            picked_sp = fees.named_specialisation(named_prog, message)
+            target_label = f"{short} ({picked_sp})" if picked_sp else fees.clean_program_name(named_prog)
+            contact_info = await tools.tool_get_contact_and_apply_links(
+                {"topic": f"{target_label} Admission", "include_visit": True}, ctx
+            )
+            prog_info = await tools.tool_get_program_info({"program": named_prog}, ctx)
+            elig_info = None
+            try:
+                elig_probe = await tools.tool_check_eligibility({"program": named_prog}, ctx)
+                if isinstance(elig_probe, dict) and elig_probe.get("status") == "ok":
+                    elig_info = elig_probe
+            except Exception:
+                elig_info = None
+            target_capture_evidence.extend([
+                {"tool": "get_contact_and_apply_links", "result": contact_info},
+                {"tool": "get_program_info", "result": prog_info},
+                *([{"tool": "check_eligibility", "result": elig_info}] if elig_info else []),
+            ])
+            used.extend([
+                {"name": "get_contact_and_apply_links", "status": contact_info.get("status", "ok"), "is_action": False},
+                {"name": "get_program_info", "status": prog_info.get("status", "ok"), "is_action": False},
+                *([{"name": "check_eligibility", "status": elig_info.get("status", "ok"), "is_action": False}]
+                  if elig_info else []),
+            ])
+            target_capture_brief = build_target_capture_brief(
+                target_label, contact_info, prog_info, elig_info, is_pg=fees.is_pg_program(named_prog)
+            )
+            target_chips = [
+                f"Check {short} eligibility & scholarship",
+                f"{short} fee with my marks",
+                "Special category concessions",
+                "Talk to a counsellor",
+            ]
+            target_suppress_guided = True
+            await set_state(admission_intent=True, target_channels_for=named_prog)
         turn_telemetry = observability.PolicyTurnTelemetry(
             session_id=session_id, conversation_id=conversation_id, message=message,
             detected_intent="MODEL_FIRST", response_mode="model",
@@ -4078,6 +4170,8 @@ async def run_agent(
             return
 
     selected_tools = tools.select_tools_for_message(message, conv_state, ctx.get("profile"), history=history)
+    if target_suppress_guided:
+        selected_tools = [t for t in selected_tools if t != "start_guided_check"]
     tool_decl = _tool_declarations(selected_tools)
     models, tier_thinking, model_tier = llm_loop.select_model_tier(
         message,
@@ -4100,7 +4194,9 @@ async def run_agent(
     live_ok = not (pending or action_note or _CANCEL_ASK.search(message) or intents.is_callback_request(message))
     streamed = ""
     shown, hold_from = 0, None        # live text shown so far / where the first sensitive detail starts
-    turn_evidence: list = [{"tool": "replied_message", "result": reply_context}] if reply_context else []
+    turn_evidence: list = list(target_capture_evidence) + (
+        [{"tool": "replied_message", "result": reply_context}] if reply_context else []
+    )
     # (every tool result of this turn is the self-check's evidence; a replied-to estimate is too)
     try:
         if link["fixed"] is None and get_client is not _DEFAULT_GET_CLIENT:
@@ -4141,7 +4237,13 @@ async def run_agent(
                 handbook_passages=passages, fee_result=fee_note, faculty_result=faculty_note,
                 persona=persona, name_used_recently=name_used_recently,
                 conversation_note=_conversation_note(conv_state, ctx["profile"], history),
-                reply_brief=_reply_brief(message, reply_context, conv_state=conv_state, profile=ctx["profile"]),  # several questions / subtle hints / reply context
+                reply_brief=_reply_brief(
+                    message,
+                    reply_context,
+                    conv_state=conv_state,
+                    profile=ctx["profile"],
+                    target_capture_brief=target_capture_brief,
+                ),  # several questions / target capture / subtle hints / reply context
                 focus_program=_focus_prog_name,
                 exemplar_block=exemplar_block or None,
             )
@@ -4483,7 +4585,7 @@ async def run_agent(
             chip_profile["program_interest"] = conv_state["active_program"]
         elif act_level and chip_profile.get("program_interest") and fees.program_level(chip_profile["program_interest"]) != act_level:
             chip_profile.pop("program_interest", None)
-        base_suggestions = spec_chips or followups.suggest(
+        base_suggestions = spec_chips or target_chips or followups.suggest(
             message, used, chip_profile, department,
             history=history, active_topic=active_topic, answer=final,
             active_level=act_level,

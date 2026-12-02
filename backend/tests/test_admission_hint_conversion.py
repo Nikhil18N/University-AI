@@ -1,16 +1,42 @@
-"""Tests for consultative 1% admission hint conversion and strict domain/level relevance."""
+"""Tests for consultative 1% admission hint conversion, target capture, citation stripping, and strict relevance."""
 from __future__ import annotations
 
-import pytest
+import uuid
 
-from app.sru_agent import agent, followups, quick_facts, response_builder, tools
+import pytest
+from google.genai import types
+
+from app.sru_agent import agent, citations, config, followups, memory, quick_facts, response_builder, tools
 from app.sru_agent.prompt import PROMPT_VERSION, build_static_prefix, build_system_prompt
+
+
+class _FakeGemini:
+    def __init__(self, script):
+        self.script = list(script)
+        self.prompts: list[str] = []
+        self.tool_names: list[list[str]] = []
+        self.aio = self
+        self.models = self
+
+    async def generate_content(self, model, contents, config):
+        self.prompts.append(config.system_instruction or "")
+        names = []
+        for t in config.tools or []:
+            for fd in getattr(t, "function_declarations", None) or []:
+                names.append(fd.name)
+        self.tool_names.append(names)
+        text = self.script.pop(0) if self.script else "Happy to help with your SR University admission."
+        return types.GenerateContentResponse(
+            candidates=[types.Candidate(content=types.Content(role="model", parts=[types.Part.from_text(text=text)]))]
+        )
 
 
 def test_prompt_enforces_relevant_admission_conversion_and_keeps_scope():
     static = build_static_prefix()
-    assert PROMPT_VERSION == "2026-12-02.1"
+    assert PROMPT_VERSION == "2026-12-02.2"
     assert "CONSULTATIVE ADMISSION CONVERSION (RELEVANT ONLY, GEMINI STYLE)" in static
+    assert "TARGET ADMISSION CAPTURE" in static
+    assert "ELIGIBILITY PROGRESSION" in static
     assert "NEVER ASSUME OR DUMP UNRELATED COURSES" in static
     assert "suggest B.Tech, MBA, BBA, B.Sc Agriculture" not in static
     # SCOPE contract remains intact and positioned before TOOLS FIRST
@@ -120,3 +146,76 @@ def test_model_prompt_receives_pg_hint_without_ug_bleed():
     prompt = build_system_prompt(profile={}, reply_brief=brief)
     assert "ADMISSION HINT DETECTED" in prompt
     assert "MBA" in prompt and "get_special_concessions" in prompt
+
+
+def test_fact_and_passage_markers_are_stripped_in_text_and_stream():
+    raw = (
+        "SR University ranked 701–710 in QS Asia 2027 [fact.rankings.qs_asia_2027]. "
+        "It holds 9,300+ papers [fact.research.publications_patents] and open labs [Pa3f1]."
+    )
+    cleaned = citations.strip_markers(raw)
+    assert "[fact." not in cleaned and "[Pa3f1]" not in cleaned
+    assert "QS Asia 2027" in cleaned and "9,300+" in cleaned
+
+    partial = "Ranked globally [fact.about.young"
+    assert citations.safe_stream_cut(partial, len(partial)) == len("Ranked globally ")
+
+
+def test_non_target_narrow_queries_are_never_hijacked():
+    assert agent._is_target_capture_turn("What is the B.Tech Civil fee?", "btech_civil", {"admission_intent": True}) is False
+    assert agent._is_target_capture_turn("What is the eligibility for MBA?", "mba", {"admission_intent": True}) is False
+    assert agent._is_target_capture_turn("Hostel rules for B.Tech CSE", "btech_cse", {"admission_intent": True}) is False
+    assert agent._is_target_capture_turn("Placements for MBA", "mba", {"admission_intent": True}) is False
+    assert agent._is_target_capture_turn("M.Tech", "mtech", {"admission_intent": True}, specs=["VLSI", "CSE"]) is False
+    assert agent._is_target_capture_turn(
+        "Tell me about the M.Tech VLSI programme structure", "mtech", {"admission_intent": True}
+    ) is False
+
+
+@pytest.mark.asyncio
+async def test_target_admission_capture_flow_works_across_ug_and_pg_without_hardcoding():
+    sid = f"tgt-{uuid.uuid4().hex[:8]}"
+    conv = f"conv-{uuid.uuid4().hex[:8]}"
+    client = _FakeGemini([
+        "Welcome from Bihar! You may qualify for the ₹15,000/year other-state concession (subject to verification). Which programme would you like to target?",
+        (
+            f"Great choice—**B.Tech Civil Engineering** is locked as your target for {config.ADMISSION_YEAR}! "
+            f"Apply online at {config.APPLY_URL} or [Chat on WhatsApp](https://wa.me/{config.ADMISSIONS_WHATSAPP}) "
+            f"(helpline **{config.ADMISSIONS_PHONE}**).\n\n"
+            "B.Tech Civil is a 4-year programme. What is your 10+2 board and percentage?"
+        ),
+        "Placements for B.Tech Civil are supported by CSSP with 1,300+ offers across recruiters.",
+    ])
+
+    turn1 = [e async for e in agent.run_agent("as am form Bihar, and I want to join sru", sid, conv, client=client, source="typed")][-1]
+    assert config.APPLY_URL in client.prompts[0]
+    assert "Bihar" in turn1["answer"] or "concession" in turn1["answer"]
+
+    turn2 = [e async for e in agent.run_agent("btech civil", sid, conv, client=client, source="typed")][-1]
+    target_prompt = client.prompts[1]
+    assert "ADMISSION TARGET CAPTURE FOR: B.Tech Civil Engineering" in target_prompt
+    assert config.APPLY_URL in target_prompt
+    assert f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" in target_prompt
+    assert config.ADMISSIONS_PHONE in target_prompt
+    assert "start_guided_check" not in client.tool_names[1]  # ensures portal/WhatsApp response isn't overwritten
+    assert "start_guided_check" not in [t["name"] for t in turn2["tools_used"]]
+    assert config.APPLY_URL in turn2["answer"]
+    assert any("Civil" in c or "counsellor" in c.lower() for c in turn2["suggestions"])
+
+    # Subsequent narrow question for same programme should NOT re-run target capture
+    [e async for e in agent.run_agent("Placements for B.Tech Civil", sid, conv, client=client, source="typed")][-1]
+    assert "ADMISSION TARGET CAPTURE FOR:" not in client.prompts[2]
+
+    # Separate PG chat captures PG target and asks qualifying degree % (not 10+2)
+    pg_sid = f"pg-{uuid.uuid4().hex[:8]}"
+    pg_conv = f"conv-{uuid.uuid4().hex[:8]}"
+    pg_client = _FakeGemini([
+        f"M.Tech (VLSI) is your target for {config.ADMISSION_YEAR}. Apply at {config.APPLY_URL} or message {config.ADMISSIONS_PHONE}. What is your degree percentage?"
+    ])
+    await memory.update_profile(pg_sid, name="Asha", phone="9876543210", degree_percent=78.0, welcome_actions_shown=True)
+    [e async for e in agent.run_agent("I want admission in M.Tech VLSI", pg_sid, pg_conv, client=pg_client, source="typed")][-1]
+    pg_prompt = pg_client.prompts[0]
+    assert "ADMISSION TARGET CAPTURE FOR: M.Tech (VLSI)" in pg_prompt
+    assert f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" in pg_prompt
+    assert "eligibility_status" in pg_prompt and "meets_minimum" in pg_prompt
+

@@ -913,14 +913,28 @@ async def tool_book_campus_visit(args, ctx):
     return await tool_request_campus_visit_callback(args, ctx)
 
 
+def _display_whatsapp(raw: str | None, fallback_phone: str) -> str:
+    """Format configured WhatsApp digits cleanly without hardcoding numbers."""
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        num = digits[2:]
+        return f"+91 {num[:3]} {num[3:6]} {num[6:]}"
+    return digits or fallback_phone
+
+
 async def tool_get_contact_and_apply_links(args, ctx):
     out = {"status": "ok", "apply_online": config.APPLY_URL, "phone": config.ADMISSIONS_PHONE,
            "email": config.ADMISSIONS_EMAIL, "fee_calculator": config.FEE_PORTAL_URL}
-    if re.search(r"visit|tour|campus", str(args.get("topic") or ""), re.IGNORECASE):
+    topic = str((args or {}).get("topic") or "").strip()
+    if (args or {}).get("include_visit") or re.search(r"visit|tour|campus", topic, re.IGNORECASE):
         out["campus_visit"] = campus_visit_contacts()
     if config.ADMISSIONS_WHATSAPP:
-        text = urllib.parse.quote("Hi, I have a question about SR University admissions: "
-                                  + (args.get("topic") or ""))
+        text = urllib.parse.quote(
+            f"Hi, I want admission details for {topic} at SR University"
+            if topic and "admission" not in topic.lower()
+            else ("Hi, I have a question about SR University admissions" + (f": {topic}" if topic else ""))
+        )
+        out["whatsapp_number"] = _display_whatsapp(config.ADMISSIONS_WHATSAPP, config.ADMISSIONS_PHONE)
         out["whatsapp"] = f"https://wa.me/{config.ADMISSIONS_WHATSAPP}?text={text}"
     return out
 
@@ -1268,6 +1282,8 @@ def select_tools_for_message(
     add("start_guided_check")
     if not pending:
         add("request_counsellor_callback")
+    if (st.get("admission_intent") or fees.find_program(text)) and len(selected) < max_tools:
+        add("get_contact_and_apply_links")
 
     if not selected:
         add("search_university_info")

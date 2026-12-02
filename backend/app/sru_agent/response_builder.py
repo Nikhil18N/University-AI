@@ -117,6 +117,80 @@ _ADMISSION_HINTS: tuple[tuple[str, str, str], ...] = (
 )
 
 
+def _display_whatsapp_number() -> str:
+    digits = "".join(ch for ch in str(config.ADMISSIONS_WHATSAPP or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        n = digits[2:]
+        return f"+91 {n[:3]} {n[3:6]} {n[6:]}"
+    return digits or config.ADMISSIONS_PHONE
+
+
+def build_target_capture_brief(
+    target_label: str,
+    contact_info: dict,
+    prog_info: dict | None = None,
+    elig_info: dict | None = None,
+    *,
+    is_pg: bool = False,
+) -> str:
+    """Turn-only conversion instruction when a student picks or targets a programme for admission."""
+    apply_url = contact_info.get("apply_online") or config.APPLY_URL
+    wa_url = contact_info.get("whatsapp") or ""
+    wa_num = contact_info.get("whatsapp_number") or _display_whatsapp_number()
+    phone = contact_info.get("phone") or config.ADMISSIONS_PHONE
+    email = contact_info.get("email") or config.ADMISSIONS_EMAIL
+    visit_info = contact_info.get("campus_visit") or {}
+    visit_phone = visit_info.get("phone") if isinstance(visit_info, dict) else ""
+
+    lines = [
+        f"ADMISSION TARGET CAPTURE FOR: {target_label} ({config.ADMISSION_YEAR})",
+        "Follow this exact conversion order in your reply (stay strictly focused on this target programme):",
+        f"1. **Grab Into Admissions FIRST**: Confirm **{target_label}** as their admission target for {config.ADMISSION_YEAR}, and give these exact official channels right up front, inviting them to chat on WhatsApp:",
+        f"   - Apply Online: {apply_url}",
+        (f"   - WhatsApp Admissions Chat: [Chat on WhatsApp]({wa_url}) (WhatsApp / Helpline: **{wa_num}**)"
+         if wa_url else f"   - WhatsApp / Admissions Helpline: **{wa_num}**"),
+        f"   - Admissions Phone & Email: **{phone}** | {email}" + (f" | Campus Visits: **{visit_phone}**" if visit_phone else ""),
+    ]
+    if isinstance(prog_info, dict) and prog_info.get("status") == "ok":
+        lines.append(
+            "2. **Concise Target Brief**: Share 2–3 short highlights strictly about "
+            f"{target_label} using this verified info (do NOT add other courses or citation ids): "
+            + json.dumps({
+                "program": prog_info.get("program"),
+                "duration_years": prog_info.get("duration_years"),
+                "tuition_per_year": prog_info.get("tuition_per_year"),
+                "eligibility_note": prog_info.get("eligibility_note"),
+                "specialisations": prog_info.get("specialisations") or prog_info.get("specializations"),
+            }, ensure_ascii=False, default=str)[:1200]
+        )
+    else:
+        lines.append(f"2. **Concise Target Brief**: Share 2–3 tight verified points ONLY about {target_label} (no unrelated courses).")
+
+    if isinstance(elig_info, dict) and elig_info.get("status") == "ok":
+        verdict = elig_info.get("eligibility_status") or "checked"
+        lines.append(
+            f"3. **Move Forward by Verified Eligibility ({verdict})**: State their verified eligibility summary below cleanly, "
+            "then direct them to their best next step (apply/WhatsApp/calculate scholarship fee if `meets_minimum`, "
+            "or eligible SRU alternatives + Admissions/WhatsApp verification if `below_minimum` or `needs_confirmation`): "
+            + json.dumps({
+                "eligibility_status": verdict,
+                "your_percent": elig_info.get("your_percent"),
+                "lowest_listed_minimum": elig_info.get("lowest_listed_minimum"),
+                "requirement": elig_info.get("requirement"),
+                "explanation": elig_info.get("explanation"),
+            }, ensure_ascii=False, default=str)[:900]
+        )
+    else:
+        ask = (
+            f"ask ONE crisp question at the end for their qualifying degree and percentage so you can check their {target_label} eligibility and merit scholarship next."
+            if is_pg else
+            f"ask ONE crisp question at the end for their 10+2 / Intermediate board and percentage/marks (or EAPCET/JEE score) so you can check their {target_label} eligibility and merit scholarship next."
+        )
+        lines.append(f"3. **Move Into Eligibility Next**: After the channels and brief, {ask}")
+    lines.append("IMPORTANT: Do NOT call start_guided_check on this turn so these admission channels and target brief reach the student completely.")
+    return "\n".join(lines)
+
+
 def _admission_hint_note(message: str, conv_state: dict | None = None, profile: dict | None = None) -> str | None:
     """Return a concise turn-only cue when a subtle admission hint is detected, strictly matched to user level."""
     text = (message or "").strip()
@@ -140,7 +214,22 @@ def _admission_hint_note(message: str, conv_state: dict | None = None, profile: 
             if len(hints) >= 2:
                 break
     if not hints:
+        if re.search(r"\b(?:want\s+to\s+join|join\s+sru|looking\s+for\s+admission|take\s+admission|apply\s+(?:to|for)\s+sru)\b", text, re.I) and not named_prog:
+            wa_num = _display_whatsapp_number()
+            wa_link = f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" if config.ADMISSIONS_WHATSAPP else ""
+            wa_part = f"[Chat on WhatsApp]({wa_link}) ({wa_num})" if wa_link else wa_num
+            return (
+                "ADMISSION INTENT (no target programme chosen yet):\n"
+                f"- Warmly welcome their interest, give official admission links/channels concisely "
+                f"(Apply: {config.APPLY_URL} | WhatsApp: {wa_part} | Phone: {config.ADMISSIONS_PHONE}), "
+                "and ask which specific programme or field they want to target."
+            )
         return None
+    if re.search(r"\b(?:want\s+to\s+join|join\s+sru|looking\s+for\s+admission|take\s+admission)\b", text, re.I) and not named_prog:
+        wa_num = _display_whatsapp_number()
+        wa_link = f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" if config.ADMISSIONS_WHATSAPP else ""
+        wa_part = f"[Chat on WhatsApp]({wa_link}) ({wa_num})" if wa_link else wa_num
+        hints.append(f"Join intent: mention Apply Online ({config.APPLY_URL}) + WhatsApp ({wa_part}) + Helpline ({config.ADMISSIONS_PHONE}) concisely and ask which target programme they want.")
     return "ADMISSION HINT DETECTED (stay strictly relevant to what the student hinted):\n- " + "\n- ".join(hints)
 
 
@@ -150,9 +239,16 @@ def _reply_brief(
     *,
     conv_state: dict | None = None,
     profile: dict | None = None,
+    target_capture_brief: str | None = None,
 ) -> str | None:
-    """Build prompt notes for compound questions, subtle admission hints, and reply-to-message context."""
-    notes = [n for n in [compound.model_note(message), _admission_hint_note(message, conv_state, profile)] if n]
+    """Build prompt notes for target admission capture, compound questions, subtle hints, and reply context."""
+    notes = [
+        n for n in [
+            target_capture_brief,
+            compound.model_note(message),
+            None if target_capture_brief else _admission_hint_note(message, conv_state, profile),
+        ] if n
+    ]
     if reply_context:
         cards = reply_context.get("fee_cards") or []
         note = (
@@ -210,12 +306,25 @@ def _source_candidates(evidence: list, passages: str = "") -> list[dict]:
                     "title": k.get("title", ""),
                     "text": k.get("text", ""),
                 })
-        elif tool in ("calculate_fee", "compare_programs", "check_eligibility", "get_special_concessions", "get_program_info"):
-            text = json.dumps(r, ensure_ascii=False, default=str)
+        elif tool in ("calculate_fee", "compare_programs", "check_eligibility", "get_special_concessions",
+                      "get_program_info", "get_contact_and_apply_links"):
+            if tool == "get_contact_and_apply_links":
+                visit = r.get("campus_visit") or {}
+                visit_txt = f" Campus Visit: {visit.get('phone', '')} {visit.get('whatsapp', '')}" if isinstance(visit, dict) else ""
+                text = (
+                    f"Apply Online: {r.get('apply_online', '')} "
+                    f"Admissions Phone: {r.get('phone', '')} "
+                    f"WhatsApp: {r.get('whatsapp_number', '')} {r.get('whatsapp', '')} "
+                    f"Email: {r.get('email', '')}.{visit_txt}"
+                )
+            else:
+                text = json.dumps(r, ensure_ascii=False, default=str)
             cands.append({
                 "passage_id": passage_id(tool, text),
-                "document_id": "fee-policy-2027-28",
-                "title": r.get("source") or "SR University Fee Circular 2027-28",
+                "document_id": "fee-policy-contacts" if tool == "get_contact_and_apply_links" else "fee-policy-2027-28",
+                "title": r.get("source") or ("SR University Official Admissions Contacts"
+                                             if tool == "get_contact_and_apply_links"
+                                             else "SR University Fee Circular 2027-28"),
                 "text": text,
             })
     for m in re.finditer(r"^\[(.+?) \| source: (.+?)(?: \| id: (P[0-9a-f]{4}))?\]\n(.*?)(?=^\[|\Z)",
