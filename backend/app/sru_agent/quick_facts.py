@@ -266,13 +266,64 @@ def _programme_list() -> str:
             f"• **Postgraduate:** {', '.join(dict.fromkeys(groups['PG']))}, and Ph.D.")
 
 
+_NOT_OFFERED_PIVOTS = {
+    "Pharmacy (B.Pharm / Pharm.D)": (
+        "For biology, healthcare, and drug-discovery careers, SRU offers **B.Tech Biotechnology with AI**, "
+        "**B.Tech Applied Chemistry (with AI, Robotics & Drug Discovery)**, **B.Tech Food Technology**, and "
+        "**B.Sc Agriculture (ICAR-accredited)** (or **M.Sc** in life sciences for PG).\n\n"
+        "Would you like to check eligibility or fees for one of these programmes?",
+        ["B.Tech Biotechnology fees", "B.Sc Agriculture details", "Programmes for BiPC", "Check my eligibility"],
+    ),
+    "MBBS / medicine": (
+        "For biology, healthcare, and life-science careers, SRU offers **B.Tech Biotechnology with AI**, "
+        "**B.Tech Applied Chemistry (with AI, Robotics & Drug Discovery)**, **B.Tech Food Technology**, and "
+        "**B.Sc Agriculture (ICAR-accredited)** — with BiPC / PCB eligibility on Biotechnology, Applied Chemistry, "
+        "and Agriculture.\n\nWould you like to check eligibility or fees for one of these programmes?",
+        ["Programmes for BiPC", "B.Tech Biotechnology fees", "B.Sc Agriculture details", "Check my eligibility"],
+    ),
+    "Nursing": (
+        "For biology and health-science careers, SRU offers **B.Tech Biotechnology with AI**, "
+        "**B.Tech Food Technology**, **B.Tech Applied Chemistry (Drug Discovery)**, and **B.Sc Agriculture "
+        "(ICAR-accredited)**.\n\nWould you like to explore one of these options?",
+        ["Programmes for BiPC", "B.Tech Biotechnology fees", "Check my eligibility"],
+    ),
+    "Architecture (B.Arch)": (
+        "For design and built-environment careers, SRU offers **B.Des (Design)** and **B.Tech Civil "
+        "Engineering**.\n\nWould you like fees or eligibility for B.Des or B.Tech Civil?",
+        ["B.Des programme & fees", "B.Tech Civil Engineering fees", "Check my eligibility"],
+    ),
+    "Law (LLB)": (
+        "For management, corporate governance, tech, or interdisciplinary careers, SRU offers **BBA**, **B.Com.**, "
+        "**B.Des**, **BCA**, **B.Tech**, and postgraduate **MBA**, **MCA**, **M.Tech**, and **M.Sc** programmes.\n\n"
+        "Which field are you considering?",
+        ["BBA programme & fees", "MBA programme & fees", "B.Com details", "Talk to a counsellor"],
+    ),
+    "Online / distance programmes": (
+        "SRU offers **full-time on-campus UG and PG programmes** (including **B.Tech**, **BBA**, **B.Com.**, "
+        "**B.Des**, **B.Sc**, **MBA**, **MCA**, **M.Tech**, and **M.Sc**) with optional hostel and bus transport.\n\n"
+        "Which field would you like to explore?",
+        ["Explore UG programmes", "Explore PG programmes", "Hostel & campus life", "Talk to a counsellor"],
+    ),
+}
+
+
 def _not_offered(message: str) -> QuickAnswer | None:
     low = (message or "").lower()
     hit = next((label for rx, label in _NOT_OFFERED if re.search(rx, low)), None)
     if not hit:
         return None
-    return QuickAnswer(f"**{hit}** isn't among the programmes on SR University's 2027-28 fee circular. What SRU offers:\n\n"
-                       f"{_programme_list()}", ["Programmes for MPC", "Programmes for BiPC", "Calculate my fee"])
+    pivot = _NOT_OFFERED_PIVOTS.get(hit)
+    if pivot:
+        detail, chips = pivot
+        return QuickAnswer(
+            f"**{hit}** isn't among the programmes on SR University's 2027-28 fee circular. {detail}",
+            chips,
+        )
+    return QuickAnswer(
+        f"**{hit}** isn't among the programmes on SR University's 2027-28 fee circular. What SRU offers:\n\n"
+        f"{_programme_list()}",
+        ["Programmes for MPC", "Programmes for BiPC", "Calculate my fee"],
+    )
 
 
 def _duration(message: str) -> QuickAnswer | None:
@@ -914,14 +965,13 @@ def _scholarship_for_score(message: str) -> QuickAnswer | None:
                     f"which programme are you considering? I'll work out your semester-wise fee.")
             return QuickAnswer(text, ["Intermediate (state board)", "CBSE / ICSE", "Calculate my fee"])
     if got:
-        text = (f"With {what} you'd get a **{got}% merit scholarship** on tuition (2027-28 fee circular). For example, "
-                f"B.Tech CSE tuition comes to **{fees.inr(base * (100 - got) / 100)} a year** instead of "
-                f"{fees.inr(base)}.{projected} Which programme are you considering? I'll work out your semester-wise fee.")
+        text = (f"With {what} you'd get a **{got}% merit scholarship** on tuition (2027-28 fee circular).{projected} "
+                "Which programme are you considering? I'll calculate your exact semester-wise fee and first-year total.")
     else:
         text = (f"{what[0].upper() + what[1:]} doesn't reach a merit scholarship slab on the 2027-28 fee circular, so "
-                f"the standard fee applies.{projected} Another score (Intermediate %, JEE Main or EAPCET) may still "
-                f"qualify. Which programme are you considering?")
-    return QuickAnswer(text, ["Calculate my fee", "Special concessions"])
+                f"the standard fee applies.{projected} Another score (Intermediate %, JEE Main or EAPCET) or one of "
+                f"SRU's 20 special concessions may still lower your tuition. Which programme are you considering?")
+    return QuickAnswer(text, ["Calculate my fee", "Special concessions", "Check my eligibility"])
 
 
 # v4.19 (P0-5): a quick answer is used only when it covers what the question asks. "What fellowship do Ph.D. scholars

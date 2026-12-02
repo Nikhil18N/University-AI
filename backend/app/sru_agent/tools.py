@@ -1021,9 +1021,9 @@ TOOLS = {
         "parameters_json_schema": _obj({"program": _PROGRAM, "percent": _PERCENT}, ["program"])}),
     "start_guided_check": (tool_start_guided_check, "Starting your eligibility check", {
         "description": "Starts the step-by-step eligibility / scholarship / fee check (board first, then stage, "
-                       "then marks out of that board's total). Call when the student wants to join, check "
-                       "eligibility, know their scholarship or their fee, or agrees to such a check, and their marks "
-                       "with board are not known yet. Never ask for marks, total marks or the board yourself.",
+                       "then marks out of that board's total). Call when the student wants to join, explore admission, "
+                       "check eligibility, know their scholarship or fee, or agrees to such a check, and marks+board "
+                       "are not known yet. Never ask for marks, total marks or the board yourself.",
         "parameters_json_schema": _obj({"program": {"type": "string",
                                                     "description": "programme if the student named one, else empty"}})}),
     "get_program_info": (tool_get_program_info, "Looking up the course", {
@@ -1041,10 +1041,11 @@ TOOLS = {
             ["program_a", "program_b"])}),
     "get_special_concessions": (tool_get_special_concessions, "Checking special concessions", {
         "description": "Official special fee concessions other than merit: sibling, girl child, single "
-                       "parent, defence, sports, disability, staff children and others. Returns the "
-                       "matching categories and the full official list.",
+                       "parent, defence, police, sports, ncc, disability, staff children, other states, AP, lateral "
+                       "entry, and others. Call proactively whenever the student hints at home state, family, sports, "
+                       "or financial need.",
         "parameters_json_schema": _obj({"category": {
-            "type": "string", "description": "What the student asked about, e.g. 'state level sports', 'sibling'."}})}),
+            "type": "string", "description": "What the student asked about or hinted, e.g. 'other states', 'state level sports', 'sibling'."}})}),
     "list_programs": (tool_list_programs, "Looking up programs", {
         "description": "Lists programs with tuition and minimum marks. Filter by level ('ug' or 'pg') when the student "
                        "asks about undergraduate or postgraduate programmes, or when they have not chosen a course.",
@@ -1135,8 +1136,14 @@ ACTION_TOOLS = {"request_counsellor_callback", "request_campus_visit_callback", 
 
 _RE_COMPARE = re.compile(r"\b(?:vs|versus|compare|comparison|cheaper|difference\s+between)\b", re.I)
 _RE_CONCESSION = re.compile(
-    r"\b(?:concession\w*|sibling|girl\s+child|single\s+parent|orphan|defen[cs]e|sports|"
-    r"disab\w*|staff\s+child|alumni|other\s+state|special\s+category)\b", re.I
+    r"\b(?:concession\w*|sibling|brother\s+at\s+sru|sister\s+at\s+sru|only\s+girl|girl\s+child|only\s+daughter|"
+    r"single\s+(?:parent|mother|father)|orphan|defen[cs]e|army|navy|air\s*force|crpf|martyr|police|ncc|"
+    r"sports|athlete|national\s+player|international\s+player|disab\w*|pwd|differently\s+abled|"
+    r"staff\s+child|alumni|sr\s+junior|lateral\s+entry|ecet|diploma|other\s+state|special\s+category|"
+    r"financial\s+(?:problem|issue|help|aid|crisis)|can'?t\s+afford|cannot\s+afford|too\s+expensive|costly|budget|discount|"
+    r"andhra\s+pradesh|from\s+ap|delhi|mumbai|pune|maharashtra|bihar|patna|odisha|kolkata|west\s+bengal|"
+    r"bengaluru|bangalore|karnataka|chennai|tamil\s*nadu|kerala|gujarat|rajasthan|uttar\s+pradesh|madhya\s+pradesh|"
+    r"jharkhand|chhattisgarh|punjab|haryana|assam|nepal|bhutan)\b", re.I
 )
 _RE_SHARE = re.compile(r"\b(?:share|whatsapp|send\s+(?:this|it)\s+to\s+(?:my\s+)?(?:father|mother|parents?|dad|mom))\b", re.I)
 _RE_FEE = re.compile(
@@ -1147,6 +1154,13 @@ _RE_ELIG = re.compile(r"\b(?:eligib\w*|qualify|can\s+i\s+join|minimum\s+marks?|c
 _RE_PROGS = re.compile(
     r"\b(?:programs?|programmes?|courses?|branch(?:es)?|offer(?:ed)?|speciali[sz]ations?|"
     r"ug|pg|under\s*-?\s*grad\w*|post\s*-?\s*grad\w*|bachelor(?:'?s)?|master(?:'?s)?)\b",
+    re.I,
+)
+_RE_DOMAIN_HINT = re.compile(
+    r"\b(?:biolog\w*|biotech\w*|medical|pharma\w*|health\w*|agri\w*|farming|food\s+tech|coding|programming|software|"
+    r"artificial\s+intelligence|robotics|data\s+science|cyber\s*security|quantum|vlsi|embedded|iot|electronics|"
+    r"electrical|ev\b|mechanical|civil|construction|business|management|finance|marketing|commerce|accounting|"
+    r"design|ui\s*/?\s*ux|hospitality|career\s+options?|confused|options\s+after|which\s+stream|exploring)\b",
     re.I,
 )
 _RE_FACULTY = re.compile(
@@ -1240,6 +1254,8 @@ def select_tools_for_message(
     if _RE_PROGS.search(text):
         add("list_programs")
         add("get_program_info")
+    elif _RE_DOMAIN_HINT.search(text):
+        add("list_programs")
     if _RE_REMEMBER.search(text):
         add("remember_student_details")
     # v4.17.1: the read-only tools of the previous answer, so a follow-up or a challenge can re-check its evidence

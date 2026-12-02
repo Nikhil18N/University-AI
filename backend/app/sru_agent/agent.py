@@ -773,24 +773,25 @@ def _conversation_note(conv_state: dict | None, profile: dict | None, history: l
 
 
 _SMALL_TALK_BRIEFS = {
-    "greeting": "The student's message is a greeting. If this is the start of the chat, welcome them to SR University "
-                "in one short sentence and invite their question. If you have already replied in this chat, do NOT "
-                "welcome them or introduce yourself again: acknowledge briefly and carry on (the open step or topic, "
-                "if any). If they greet again right after your last reply, never reuse that wording: offer one useful "
-                "next step from this conversation (their programme, an open step). One or two short sentences, no "
-                "list of topics.",
-    "greeting_ask_name": "The student's message is a greeting and their name is not known yet. Welcome them to SR "
+    "greeting": "The student's message is a greeting. If this is the start of the chat, welcome them warmly to SR "
+                "University in one short sentence and invite their field, stream, or admission question. If you have "
+                "already replied in this chat, do NOT welcome them or introduce yourself again: acknowledge briefly and "
+                "carry on with the open step, programme discussed, or one relevant admission next step. One or two "
+                "short sentences, no list of unrelated topics.",
+    "greeting_ask_name": "The student's message is a greeting and their name is not known yet. Welcome them warmly to SR "
                          "University in one short sentence and ask their name (once). Nothing else.",
-    "how_are_you": "The student asks how you are. Answer warmly in a few words and carry the conversation on "
-                   "naturally (the open step or topic if any). One or two short sentences.",
-    "thanks": "The student says thanks. Reply briefly and warmly. If a step is unfinished (CONVERSATION STATE), "
-              "mention it as the natural next step; otherwise ask nothing. One short sentence.",
+    "how_are_you": "The student asks how you are. Answer warmly in a few words and carry the admissions conversation "
+                   "forward (the open step, programme discussed, or what field they are exploring). One or two short sentences.",
+    "thanks": "The student says thanks. Reply briefly and warmly. If a step is unfinished or a programme/interest was "
+              "discussed (CONVERSATION STATE), nudge one natural next step toward admission (checking eligibility, "
+              "scholarship, or applying); otherwise ask what admission question they want to explore next. One or two short sentences.",
     "bye": "The student says goodbye. One short warm sentence; if a step is unfinished, say they can come back to it.",
     "who_are_you": "The student asks who or what you are. Say in one or two sentences that you are SRU Buddy, SR "
-                   "University's AI admissions assistant, and what you can do for them now (fees, scholarships, "
-                   "eligibility, campus, callbacks).",
+                   "University's AI admissions guide, and invite what field, eligibility/scholarship check, or campus "
+                   "question they want to explore now.",
     "name_given": "The student has just told you their name. Greet them by first name once, in one sentence, and "
-                  "continue: answer their earlier question if they asked one, otherwise invite their question.",
+                  "continue: answer their earlier question if they asked one, otherwise ask what field or admission "
+                  "question they'd like to start with.",
     "ask_name_first": "The student asked a question as their first message, and their name is not known. Tell them "
                       "in one short sentence that you'll answer it right away, and ask their name first. Do not answer "
                       "the question yet.",
@@ -809,6 +810,20 @@ _SMALL_TALK_FALLBACK = {
     "name_given": "Nice to meet you, {name}. What would you like to know about SR University?",
     "ask_name_first": "I'll help you with that right away. May I know your name first?",
 }
+
+
+def _small_talk_chips(profile: dict | None = None, conv_state: dict | None = None) -> list[str]:
+    """Contextual chips for small-talk turns without forcing an unrequested B.Tech CSE default."""
+    st, pr = conv_state or {}, profile or {}
+    act_level = st.get("active_level")
+    cand = st.get("active_program") or pr.get("program_interest")
+    prog_key = fees.find_program(str(cand)) if cand else None
+    if prog_key and (not act_level or fees.program_level(prog_key) == act_level):
+        short = fees.short_name(prog_key)
+        return [f"{short} fees & scholarship", f"Eligibility for {short}", "Placements at SRU", "Plan a campus visit"]
+    if act_level == "pg":
+        return ["MBA fees & scholarship", "M.Tech specialisations", "PG eligibility check", "Talk to a counsellor"]
+    return ["Explore UG & PG programmes", "Check my eligibility & scholarship", "Placements at SRU", "Plan a campus visit"]
 
 
 def _facts_brief(facts: str, cards=(), note: str | None = None) -> str:
@@ -2215,7 +2230,7 @@ async def run_agent(
             fast_kind = fast_chat if fast_chat in _SMALL_TALK_BRIEFS else "greeting"
             if fast_chat == "greeting" and not profile.get("name"):
                 fast_kind = "greeting_ask_name"
-            fast_chips = [] if fast_chat in ("thanks", "bye") else _SMALL_TALK_CHIPS
+            fast_chips = [] if fast_chat in ("thanks", "bye") else _small_talk_chips(profile, conv_state)
             async for ev in _small_talk_reply(
                 fast_kind, message, session_id, conversation_id,
                 history=history, profile=profile, conv_state=conv_state,
@@ -2984,7 +2999,7 @@ async def run_agent(
                     # User had only sent a greeting in Turn 1
                     async for ev in _small_talk_reply("name_given", message, session_id, conversation_id, client=client,
                                                       history=history, profile=profile, conv_state=conv_state,
-                                                      suggestions=_SMALL_TALK_CHIPS,
+                                                      suggestions=_small_talk_chips(profile, conv_state),
                                                       name=_first_name(extracted_name)):
                         yield ev
                     return
@@ -3074,7 +3089,7 @@ async def run_agent(
                     yield ev
                 return
             # Starting points after a greeting; nothing after "thanks" / "bye" (the student is wrapping up).
-            chips = [] if chat in ("thanks", "bye") else _SMALL_TALK_CHIPS
+            chips = [] if chat in ("thanks", "bye") else _small_talk_chips(profile, conv_state)
             async for ev in _small_talk_reply(kind, message, session_id, conversation_id, client=client, history=history,
                                               profile=profile, conv_state=conv_state, suggestions=chips):
                 yield ev
@@ -3624,7 +3639,7 @@ async def run_agent(
                 await set_state(pending_user_question=message, awaiting_name=True, name_asked=True)
                 async for ev in _small_talk_reply("ask_name_first", message, session_id, conversation_id, client=client,
                                                   history=history, profile=profile, conv_state=conv_state,
-                                                  suggestions=_SMALL_TALK_CHIPS):
+                                                  suggestions=_small_talk_chips(profile, conv_state)):
                     yield ev
                 return
 
@@ -4126,7 +4141,7 @@ async def run_agent(
                 handbook_passages=passages, fee_result=fee_note, faculty_result=faculty_note,
                 persona=persona, name_used_recently=name_used_recently,
                 conversation_note=_conversation_note(conv_state, ctx["profile"], history),
-                reply_brief=_reply_brief(message, reply_context),  # several questions / a reply to a message
+                reply_brief=_reply_brief(message, reply_context, conv_state=conv_state, profile=ctx["profile"]),  # several questions / subtle hints / reply context
                 focus_program=_focus_prog_name,
                 exemplar_block=exemplar_block or None,
             )

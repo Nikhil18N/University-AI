@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import ai_guard, compound, config, fee_journey, fee_plan, followups
+from . import ai_guard, compound, config, fee_journey, fee_plan, fees, followups
 
 _CHIP_STOP = {
     "would", "like", "know", "more", "about", "want", "your", "this", "that", "with", "have", "tell",
@@ -64,7 +64,7 @@ def _chips_for(answer, suggestions, options: bool) -> list:
         return others + resume
     if _OPEN_INVITE.search(question):
         return others[:3] + resume
-    if re.match(r"^\W*(?:which|what\s+(?:kind|type))\b", question, re.I):
+    if re.match(r"^\W*(?:which|what\s+(?:kind|type|stream|field|subject|area|course|programme|level))\b", question, re.I):
         return others[:4] + resume
     last_paragraph = text.split("\n\n")[-1]
     asked = _chip_words(question) | _chip_words(last_paragraph)
@@ -72,9 +72,87 @@ def _chips_for(answer, suggestions, options: bool) -> list:
     return fitting[:3] + resume
 
 
-def _reply_brief(message: str, reply_context: dict | None) -> str | None:
-    """Build prompt notes for compound questions and reply-to-message context."""
-    notes = [n for n in [compound.model_note(message)] if n]
+# Subtle domain/background/concern cues mapped to STRICTLY relevant SRU admission pathways & next steps.
+_ADMISSION_HINTS: tuple[tuple[str, str, str], ...] = (
+    (
+        r"\b(?:biolog\w*|biotech\w*|medical|mbbs|pharma\w*|health\w*|drug\w*|genetics|agri\w*|farming|food\s+tech)\b",
+        "Bio/health/life-science hint: suggest ONLY relevant SRU UG programmes (B.Tech Biotechnology with AI, B.Tech Applied Chemistry Drug Discovery, B.Tech Food Technology, B.Sc Agriculture ICAR-accredited) and invite eligibility/fee check; do NOT mention unrelated CSE/MBA/core engineering.",
+        "Bio/life-science PG hint: suggest ONLY M.Sc (Agronomy/Genetics & Plant Breeding/Plant Pathology/Horticulture/Soil Science/Agri) or MBA in Agri Business Management; never suggest UG programmes.",
+    ),
+    (
+        r"\b(?:design|creative|ui\s*/?\s*ux|animation|fashion|architecture|sketch\w*)\b",
+        "Design/creative hint: focus ONLY on B.Des (Design) (plus B.Tech Civil if architecture/buildings mentioned) and invite eligibility/fee check; avoid unrelated software/business lists.",
+        "PG design/engineering hint: keep suggestions strictly within PG offerings matching their background and clarify exact degree focus.",
+    ),
+    (
+        r"\b(?:business|management|finance|marketing|commerce|accounting|hr|bank\w*|entrepr\w*|startup)\b",
+        "Business/commerce/startup hint: focus ONLY on BBA (General or Specialised), B.Com., and SRiX startup support (avoid unrelated engineering lists unless coding/tech was also asked), and invite eligibility/scholarship check.",
+        "PG management hint: focus ONLY on MBA (Finance/Operations/HR/Business Analytics/Marketing) or MBA Agri Business Management and SRiX; never mention UG.",
+    ),
+    (
+        r"\b(?:coding|programming|software|apps?|web\s*dev|ai\b|artificial\s+intelligence|machine\s+learning|data\s+science|cyber\s*security|computers?)\b",
+        "Computing/AI hint: focus ONLY on computing tracks (B.Tech CSE/AI & Robotics, BCA (Hons.), B.Sc. (Hons.) CS/Maths & AI) and invite an eligibility/scholarship check.",
+        "PG computing hint: focus ONLY on M.Tech (CSE/Data Science/AIML) or MCA or M.Sc Computer Science; never mention UG.",
+    ),
+    (
+        r"\b(?:vlsi|embedded|iot|electronics|electrical|ev\b|electric\s+vehicle|mechanical|civil|construction|robotics|machines?)\b",
+        "Hardware/core engineering hint: match ONLY the hinted branch (B.Tech ECE, EEE, Mechanical, Civil, or AI & Robotics) and invite eligibility/fee check.",
+        "PG engineering hint: match ONLY the relevant M.Tech specialisation (VLSI, Embedded Systems, Electronic Design, Power Electronics, Advanced Manufacturing, Thermal, Construction Tech); never mention UG.",
+    ),
+    (
+        r"\b(?:low\s+marks|less\s+marks|not\s+good\s+marks|average\s+marks|weak\s+in\s+math\w*|not\s+good\s+at\s+math\w*|worried\s+about\s+(?:marks|score|rank|eligibility))\b",
+        "Score/maths concern hint: reassure concisely without promising a seat; mention non-MPC/flexible eligibility programmes or score-based pathways (check_eligibility / start_guided_check).",
+        "Score/eligibility worry (PG): invite checking qualifying degree eligibility via check_eligibility / start_guided_check or a counsellor callback.",
+    ),
+    (
+        r"\b(?:can'?t\s+afford|cannot\s+afford|too\s+expensive|costly|budget|middle\s+class|financial\s+(?:problem|issue|help)|loan|emi|from\s+(?:ap|andhra|delhi|mumbai|pune|maharashtra|bihar|odisha|karnataka|bengaluru|chennai|kerala|bengal|kolkata|rajasthan|uttar\s+pradesh|madhya\s+pradesh|gujarat|other\s+state)|girl\s+child|only\s+daughter|single\s+(?:parent|mother|father)|defen[cs]e|army|navy|air\s*force|police|sports|ncc|sibling|diploma|ecet)\b",
+        "Budget/background concession hint: highlight merit scholarships (up to 40%) AND call get_special_concessions for matching category concessions; invite a personalised fee calculation.",
+        "Budget/background concession hint (PG): call get_special_concessions to check applicable concessions alongside PG tuition and offer calculate_fee / counsellor guidance.",
+    ),
+    (
+        r"\b(?:my\s+parents|parents\s+(?:are|want|worry|worried)|campus\s+safety|safe\s+for\s+(?:girls|students))\b",
+        "Parent/safety reassurance hint: lead with verified hostel security (biometric roll call, curfews, 24/7 wardens, zero-tolerance anti-ragging), accreditation/placements, and offer a counsellor callback.",
+        "Parent/safety reassurance hint (PG): highlight verified hostel/campus security, PG accreditation/placements, and offer a counsellor callback.",
+    ),
+)
+
+
+def _admission_hint_note(message: str, conv_state: dict | None = None, profile: dict | None = None) -> str | None:
+    """Return a concise turn-only cue when a subtle admission hint is detected, strictly matched to user level."""
+    text = (message or "").strip()
+    if not text:
+        return None
+    st, pr = conv_state or {}, profile or {}
+    lvl = fees.said_study_level(text) or st.get("active_level")
+    if not lvl and st.get("active_program"):
+        lvl = fees.program_level(str(st["active_program"]))
+    if not lvl and pr.get("program_interest"):
+        lvl = fees.program_level(str(pr["program_interest"]))
+    named_prog = fees.find_program(text)
+    hints = []
+    for idx, (pattern, ug_note, pg_note) in enumerate(_ADMISSION_HINTS):
+        # Skip generic field-recommendation hints when the student already named an exact programme,
+        # while still keeping score-worry and budget/concession cues active.
+        if named_prog and idx < 5:
+            continue
+        if re.search(pattern, text, re.I):
+            hints.append(pg_note if lvl == "pg" else ug_note)
+            if len(hints) >= 2:
+                break
+    if not hints:
+        return None
+    return "ADMISSION HINT DETECTED (stay strictly relevant to what the student hinted):\n- " + "\n- ".join(hints)
+
+
+def _reply_brief(
+    message: str,
+    reply_context: dict | None,
+    *,
+    conv_state: dict | None = None,
+    profile: dict | None = None,
+) -> str | None:
+    """Build prompt notes for compound questions, subtle admission hints, and reply-to-message context."""
+    notes = [n for n in [compound.model_note(message), _admission_hint_note(message, conv_state, profile)] if n]
     if reply_context:
         cards = reply_context.get("fee_cards") or []
         note = (

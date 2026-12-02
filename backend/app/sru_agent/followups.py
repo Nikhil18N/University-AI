@@ -22,6 +22,8 @@ _TOPICS = [
     ("hostel", r"\b(?:hostels?|mess|warden|curfew|in-?time|room\s+(?:type|sharing)|ac\s+room|non-?ac)\b"),
     ("compare", r"\b(?:vs|versus|compare|comparison|difference\s+between|better\s+than)\b"),
     ("career_guidance", r"\b(?:confused|not\s+sure|don'?t\s+know|what\s+(?:to|should\s+i)\s+study|which\s+(?:course|branch|stream)|options?\s+after\s+(?:mpc|bipc|inter|12th)|career\s+options?|suggest\s+a\s+course|what\s+clicks)\b"),
+    ("affordability", r"\b(?:can'?t\s+(?:afford|pay)|cannot\s+(?:afford|pay)|too\s+expensive|costly|pricey|budget|"
+                      r"financial\s+(?:problem|issue|help|aid|crisis)|loan|emi|discount|reduce\s+fee)\b"),
     ("scholarship", r"\b(?:scholarships?|waiver|merit)\b"),
     ("fee", r"\b(?:fee|fees|fess|tuition|cost|how\s+much|per\s+sem\w*)\b"),
     ("eligibility", r"\b(?:eligib\w*|cut-?off|minimum\s+marks|can\s+i\s+(?:join|get|apply))\b"),
@@ -34,10 +36,15 @@ _TOPICS = [
                   r"curriculum|subjects?)\b"),
     ("about", r"\b(?:rank|ranking|rankings|nirf|naac|nba|accredit\w*|ugc|why\s+sru|why\s+choose|about\s+sru|"
               r"reputation|good\s+university|is\s+sru\s+good|recogni[sz]ed|valid)\b"),
+    ("parent_concern", r"\b(?:my\s+(?:son|daughter|child|ward|kid)|(?:my\s+)?parents?|guardian|ragging)\b"),
     ("campus", r"\b(?:campus|library|labs?|sports|gym|wifi|facilities|infrastructure|canteen)\b"),
     ("programs", r"\b(?:courses?|programmes?|programs?|branches?|speciali[sz]ations?|b\.?\s?tech|m\.?\s?tech|"
                  r"mba|bba|mca|bca|b\.?\s?com|b\.?\s?des|ph\.?\s?d|agriculture|"
                  r"ug|pg|under\s*-?\s*grad\w*|post\s*-?\s*grad\w*|bachelor(?:'?s)?|master(?:'?s)?)\b"),
+    ("interest_hint", r"\b(?:biolog\w*|biotech\w*|medical|pharma\w*|health\w*|agri\w*|farming|food\s+tech|"
+                      r"coding|programming|software|data\s+science|cyber|vlsi|embedded|iot|robotics|mechanical|ev\b|"
+                      r"civil|business|management|finance|marketing|commerce|accounting|design|ui\s*/?\s*ux|"
+                      r"hospitality|startup|exploring|thinking\s+about)\b"),
 ]
 _TOOL_TOPIC = {"calculate_fee": "fee_personal", "share_fee_estimate": "fee_personal",
                "check_eligibility": "eligibility", "get_program_info": "programs", "compare_programs": "compare",
@@ -62,6 +69,32 @@ def _short_dept(name: str) -> str:
             .replace("Astra School of Business", "the business school").replace("School of ", ""))
 
 
+def _domain_hint_chips(message: str, lvl: str | None) -> list[str]:
+    """Build strictly relevant follow-up chips from an implicit domain hint without assuming unrelated courses."""
+    low = (message or "").lower()
+    if re.search(r"\b(?:biolog\w*|biotech\w*|medical|pharma\w*|health\w*|agri\w*|farming|food\s+tech|bipc|pcb)\b", low):
+        return (["M.Sc Agronomy & Sciences", "MBA Agri Business", "PG eligibility check", "Talk to a counsellor"]
+                if lvl == "pg" else
+                ["B.Tech Biotechnology fees", "B.Sc Agriculture details", "Programmes for BiPC", "Check my eligibility"])
+    if re.search(r"\b(?:design|creative|ui\s*/?\s*ux|architecture|animation|fashion)\b", low):
+        return ["B.Des programme & fees", "B.Des eligibility criteria", "Check my eligibility", "Plan a campus visit"]
+    if re.search(r"\b(?:business|management|finance|marketing|commerce|accounting|hr|bank\w*|law)\b", low):
+        return (["MBA programme & fees", "MBA Agri Business fees", "PG eligibility check", "How do I apply for 2027-28?"]
+                if lvl == "pg" else
+                ["BBA programme & fees", "B.Com details", "Check my eligibility", "How do I apply for 2027-28?"])
+    if re.search(r"\b(?:coding|programming|software|data\s+science|cyber|ai|artificial\s+intelligence|computing)\b", low):
+        return (["M.Tech specialisations", "MCA eligibility & fees", "M.Sc Computer Science", "How do I apply for 2027-28?"]
+                if lvl == "pg" else
+                ["B.Tech CSE tracks", "B.Tech AI & Robotics", "BCA (Hons.) & B.Sc CS", "Check my eligibility"])
+    if re.search(r"\b(?:robotics|vlsi|embedded|iot|electronics|electrical|ev\b|mechanical|civil|construction)\b", low):
+        return (["M.Tech specialisations", "PG eligibility check", "Placements & research", "How do I apply for 2027-28?"]
+                if lvl == "pg" else
+                ["B.Tech ECE & VLSI", "B.Tech Core (Mech/Civil/EEE)", "B.Tech AI & Robotics", "Check my eligibility"])
+    return (["MBA eligibility & fees", "M.Tech specialisations", "MCA eligibility & fees", "Talk to a counsellor"]
+            if lvl == "pg" else
+            ["Explore UG programmes", "Check my eligibility & scholarship", "Special category concessions", "Talk to a counsellor"])
+
+
 def _chips(topic: str, program: str | None, department: str | None, message: str = "",
            level: str | None = None) -> list[str]:
     lvl = fees.said_study_level(message) or level or (fees.program_level(program) if program else None)
@@ -69,7 +102,7 @@ def _chips(topic: str, program: str | None, department: str | None, message: str
         p = "MBA"
         mine = "my PG course"
     else:
-        p = program or "B.Tech CSE"
+        p = program
         mine = program or "my course"
     low = (message or "").lower()
 
@@ -88,29 +121,41 @@ def _chips(topic: str, program: str | None, department: str | None, message: str
     pg_unselected = lvl == "pg" and not program
     table = {
         "fee_personal": ["Special category concessions", f"Add hostel to my {mine} fee",
-                         "📋 Prepare my full fee chart", f"Eligibility for {p}", "How do I apply for 2027-28?"],
+                         "📋 Prepare my full fee chart", f"Eligibility for {p}" if p else "Check my eligibility",
+                         "How do I apply for 2027-28?"],
         "fee": (["Calculate PG scholarship", "MBA fees", "M.Tech fees", "Hostel fees"]
                 if pg_unselected else
-                ["Scholarship for my marks", "Special category concessions", "Hostel fees", "How do I apply for 2027-28?"]),
+                (["Scholarship for my marks", "Special category concessions", "Hostel fees", "How do I apply for 2027-28?"]
+                 if p else
+                 ["Calculate scholarship for my marks", "Explore UG programmes", "Special category concessions",
+                  "How do I apply for 2027-28?"])),
         "scholarship": (["Calculate PG scholarship", "Special category concessions",
                          "Do I keep my scholarship every year?", "MBA fee after scholarship"]
                         if pg_unselected else
                         ["Scholarship for my marks", "Special category concessions",
-                         "Do I keep my scholarship every year?", f"{p} fee after scholarship"]),
+                         "Do I keep my scholarship every year?",
+                         f"{p} fee after scholarship" if p else "Calculate my fee"]),
         "concessions": ["Calculate my fee with scholarship", "Documents for a concession", "How do I apply for 2027-28?",
                         "Talk to a counsellor"],
         "next_gen": ["Fee for AI & Robotics", "B.Tech CSE fee structure", "Calculate my scholarship", "How do I apply for 2027-28?"],
         "eligibility": (["MBA eligibility", "M.Tech eligibility", "MCA eligibility", "How do I apply for 2027-28?"]
                         if pg_unselected else
-                        [f"{p} fee with my marks", "How do I apply for 2027-28?", "Documents needed for admission",
-                         f"Placements for {p}"]),
+                        ([f"{p} fee with my marks", "How do I apply for 2027-28?", "Documents needed for admission",
+                          f"Placements for {p}"] if p else _domain_hint_chips(message, lvl))),
         "programs": (["MBA fee and scholarship", "M.Tech fee and scholarship", "MCA eligibility & fees", "M.Sc programmes"]
                      if pg_unselected else
-                     [f"{p} fee and scholarship", f"Eligibility for {p}", "Who are the faculty?", f"Placements for {p}"]),
+                     ([f"{p} fee and scholarship", f"Eligibility for {p}", "Who are the faculty?", f"Placements for {p}"]
+                      if p else _domain_hint_chips(message, lvl))),
         "compare": ["Scholarship for my marks", "Placement record by branch", "Faculty in each department",
                     "How do I apply for 2027-28?"],
         "career_guidance": ["I like computers", "I like building things", "People and numbers", "Still not sure"],
-        "faculty": ([f"Faculty research areas in {_short_dept(department)}", f"Placements for {p}",
+        "interest_hint": _domain_hint_chips(message, lvl),
+        "affordability": ["Calculate scholarship for my marks", "Check 20 special concessions",
+                          "Talk to a counsellor", "How do I apply for 2027-28?"],
+        "parent_concern": ["Curfew & biometric security", "Total course cost", "Placements & career support",
+                           "Talk to a counsellor"],
+        "faculty": ([f"Faculty research areas in {_short_dept(department)}",
+                     f"Placements for {p}" if p else "Research centres at SRU",
                      "Heads of all departments",
                      "Deans of all schools"] if department else
                     ["Heads of all departments", "Deans of all schools", "Faculty working on AI",
@@ -132,7 +177,11 @@ def _chips(topic: str, program: str | None, department: str | None, message: str
         "campus": ["🎥 Virtual Tour (Videos & Info)", "🏛️ In-Person Campus Visit", "Sports facilities", "Hostel details"],
         "after_request": ["Scholarship for my marks", "Documents needed for admission", "How to reach the campus",
                           "Hostel details"],
-        "default": ["Fee and scholarship for my marks", "Placement record", "Why choose SRU?", "Plan a campus visit"],
+        "default": (["MBA fee and scholarship", "M.Tech specialisations", "PG eligibility check", "Talk to a counsellor"]
+                    if lvl == "pg" else
+                    [f"{p} fee and scholarship" if p else "Check my eligibility & scholarship",
+                     f"Eligibility for {p}" if p else "Explore UG programmes",
+                     "Placements at SRU", "Talk to a counsellor"]),
     }
     return table.get(topic, table["default"])
 
