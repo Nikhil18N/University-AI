@@ -590,6 +590,21 @@ def _strip_unasked_fees(data: dict, ctx: dict | None, *, include_fees: bool = Fa
             else:
                 stripped.append(item)
         cleaned["programs"] = stripped
+    if isinstance(cleaned.get("comparison"), list):
+        fee_keys = (
+            "tuition_first_year", "tuition_first_year_after_scholarship", "per_semester_after_scholarship",
+            "sem1_total_payable", "sem2_total_payable", "first_year_total_payable", "yearly_increase",
+            "full_course_total",
+        )
+        cleaned["comparison"] = [
+            ({k: v for k, v in row.items() if k not in fee_keys} if isinstance(row, dict) else row)
+            for row in cleaned["comparison"]
+        ]
+        cleaned["instruction"] = (
+            "Compare strictly the two named options in a crisp side-by-side Markdown table (focus, core subjects, "
+            "labs, eligibility, duration, career paths). Do NOT mention rupee fee figures or ask about tuition "
+            "because the student did not ask for fees."
+        )
     cleaned["fee_disclosure"] = (
         "Withheld because the student did not ask for fees yet. Do NOT quote tuition figures; "
         "highlight value/outcomes, Apply Online, WhatsApp connect, and eligibility or merit scholarships (up to 40%)."
@@ -613,12 +628,12 @@ async def tool_get_special_concessions(args, ctx):
 async def tool_compare_programs(args, ctx):
     p = ctx.get("profile") or {}
     scores = _student_scores(args, ctx, "compare_programs")
-    return fees.compare_programs(
+    return _strip_unasked_fees(fees.compare_programs(
         args.get("program_a") or "", args.get("program_b") or "",
         percent=scores["percent"],
         board=args.get("board") or p.get("board") or "state_board",
         eapcet_rank=scores["eapcet_rank"],
-        jee_percentile=scores["jee_percentile"])
+        jee_percentile=scores["jee_percentile"]), ctx)
 
 
 async def tool_share_fee_estimate(args, ctx):
@@ -1093,8 +1108,9 @@ TOOLS = {
                        "'scholarship slabs for B.Tech'.",
         "parameters_json_schema": _obj({"program": _PROGRAM}, ["program"])}),
     "compare_programs": (tool_compare_programs, "Comparing the two courses", {
-        "description": "Side-by-side cost of two courses for the same student (tuition, scholarship, "
-                       "year 1 total, full course total). Use for 'CSE vs ECE fee', 'which is cheaper'.",
+        "description": "Side-by-side comparison of ANY two SRU programmes or specialisations (focus, core curriculum, "
+                       "labs, eligibility, careers, plus tuition/scholarship only when fees are asked). "
+                       "Use for 'CSE AIML vs CSE Robotics', 'CSE vs ECE fee', 'which is better'.",
         "parameters_json_schema": _obj({
             "program_a": _PROGRAM, "program_b": _PROGRAM, "percent": _PERCENT,
             "board": {"type": "string", "enum": ["state_board", "cbse"]},

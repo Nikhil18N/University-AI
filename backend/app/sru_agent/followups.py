@@ -147,8 +147,11 @@ def _chips(topic: str, program: str | None, department: str | None, message: str
                      ([f"{p} eligibility & admission", f"How to apply for {p}", f"Who teaches {p}?",
                        f"{p} placements & recruiters"]
                       if p else _domain_hint_chips(message, lvl))),
-        "compare": ["Scholarship for my marks", "Placement record by branch", "Faculty in each department",
-                    "How do I apply for 2027-28?"],
+        "compare": (
+            ["Scholarship for my marks", "Placement record by branch", "Faculty in each department", "How do I apply for 2027-28?"]
+            if re.search(r"\b(?:fee|fees|cost|tuition|scholarship|cheap)\b", low) else
+            ["Check my eligibility", "How do I apply for 2027-28?", "Placement record by branch", "Talk to a counsellor"]
+        ),
         "career_guidance": ["I like computers", "I like building things", "People and numbers", "Still not sure"],
         "interest_hint": _domain_hint_chips(message, lvl),
         "affordability": ["Calculate scholarship for my marks", "Check 20 special concessions",

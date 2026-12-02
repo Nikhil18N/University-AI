@@ -328,5 +328,78 @@ async def test_official_admission_and_whatsapp_links_are_clean():
     assert "+91 833 100 3030" not in repaired
 
 
+@pytest.mark.asyncio
+async def test_dynamic_comparisons_cover_exact_branches_without_hardcoding():
+    from app.services.card_service import generate_cards
+    from app.sru_agent import comparisons
+
+    # 1. CSE (AIML) vs CSE (Robotics & Automation) never triggers Core CSE vs AIML card or leaks unasked fees
+    cards_robo = generate_cards(user_message="compare cse aiml and cse robotics", answer="Focus and careers...")
+    comp_card = next(c for c in cards_robo if c.get("type") == "comparison")
+    assert "CSE vs CSE (AI & ML)" not in comp_card["title"]
+    assert "AI & ML" in comp_card["title"] and "Robotics" in comp_card["title"]
+    col_names = [col["name"] for col in comp_card["columns"]]
+    assert "B.Tech CSE (AI & ML)" in col_names
+    assert "B.Tech CSE (Robotics & Automation)" in col_names
+    assert not any("Computer Science (Core)" in n for n in col_names)
+    assert all("₹" not in str(col) for col in comp_card["columns"])
+
+    # 2. tool_compare_programs distinguishes specialisations of the same branch & strips unasked fees
+    tool_res = await tools.run_tool(
+        "compare_programs",
+        {"program_a": "cse aiml", "program_b": "cse robotics"},
+        {"session_id": "cmp-t", "profile": {}, "message": "compare cse aiml and cse robotics"},
+    )
+    assert [r["program"] for r in tool_res["comparison"]] == [
+        "B.Tech CSE (AI & ML)",
+        "B.Tech CSE (Robotics & Automation)",
+    ]
+    for r in tool_res["comparison"]:
+        assert "tuition_first_year" not in r and "sem1_total_payable" not in r
+        assert r.get("focus") and r.get("labs") and r.get("careers")
+
+    # 3. Works generically across arbitrary UG, PG, inter-branch & intra-branch comparisons
+    dynamic_cases = [
+        ("compare cse vs aiml", "Branch Comparison: CSE vs CSE (AI & ML)"),
+        ("compare ece vlsi and eee ev", "Comparison: B.Tech ECE (VLSI) vs B.Tech EEE (Electrical Vehicles)"),
+        ("compare btech ai and robotics vs cse robotics and automation", "Comparison: B.Tech AI & Robotics vs B.Tech CSE (Robotics & Automation)"),
+        ("compare mtech vlsi and data science", "Comparison: M.Tech (VLSI) vs M.Tech (Data Science)"),
+        ("compare mba vs mba agri business", "Comparison: MBA vs MBA in Agri Business Management"),
+        ("compare bca vs btech cse", "Comparison: BCA vs B.Tech CSE (Core)"),
+    ]
+    for q, expected_title in dynamic_cases:
+        cards = generate_cards(user_message=q, answer="")
+        comp = next((c for c in cards if c.get("type") == "comparison"), None)
+        assert comp is not None, f"Expected dynamic comparison card for: {q}"
+        assert comp["title"] == expected_title
+
+    # University-vs-college comparison must NOT invent a branch comparison card
+    assert comparisons.extract_targets("compare sru with other colleges") is None
+    assert generate_cards(user_message="compare sru with other colleges", answer="") == []
+
+    # 4. Full agent flow injects strict comparison brief, suppresses single-branch focus & keeps non-fee closer chips
+    sid, conv = f"cmp-{uuid.uuid4().hex[:8]}", f"conv-cmp-{uuid.uuid4().hex[:8]}"
+    await memory.update_profile(sid, name="Kiran", phone="9876543210", program_interest="btech_ece", welcome_actions_shown=True)
+    fake_table = (
+        "**B.Tech CSE (AI & ML)** centers on machine learning and software AI, while **B.Tech CSE (Robotics & Automation)** combines CSE coding with sensors, PLC/SCADA, and physical automation.\n\n"
+        "| Aspect | B.Tech CSE (AI & ML) | B.Tech CSE (Robotics & Automation) |\n"
+        "|---|---|---|\n"
+        "| Focus | Statistical ML, Deep Learning, GenAI | Robotics software, PLC/SCADA, IoT control |\n"
+        "| Labs | CAIDL & GPU Clusters | EIoT, Robotics & SRiX Prototyping Labs |\n"
+        "| Careers | AI/ML Engineer, Data Scientist | Robotics Software / Automation Engineer |\n\n"
+        "Which pathway matches the roles you're aiming for?"
+    )
+    client = _FakeGemini([fake_table])
+    out = [e async for e in agent.run_agent("compare cse aiml and cse robotics", sid, conv, client=client, source="typed")][-1]
+    prompt_used = client.prompts[0]
+    assert "STRICT PROGRAMME COMPARISON BRIEF:" in prompt_used
+    assert "B.Tech CSE (AI & ML)" in prompt_used and "B.Tech CSE (Robotics & Automation)" in prompt_used
+    assert "CURRENT FOCUS: the student is asking about" not in prompt_used
+    assert not any(c.get("type") == "comparison" for c in out["cards"])  # table present -> no duplicate card
+    assert "insufficient" not in out["answer"].lower()
+    assert not any("scholarship" in s.lower() or "fee" in s.lower() for s in out["suggestions"])
+
+
+
 
 

@@ -258,6 +258,38 @@ def _admission_hint_note(message: str, conv_state: dict | None = None, profile: 
     return "ADMISSION HINT DETECTED (stay strictly relevant to what the student hinted):\n- " + "\n- ".join(hints)
 
 
+def _comparison_brief(message: str) -> str | None:
+    """Strict, dynamic side-by-side comparison instructions scoped ONLY to the two queried options."""
+    from . import comparisons, tools
+
+    targets = comparisons.extract_targets(message)
+    if not targets:
+        return None
+    ta, tb = targets
+    pa = comparisons.comparison_profile(ta)
+    pb = comparisons.comparison_profile(tb)
+    ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(message or ""))
+
+    lines = [
+        f"STRICT PROGRAMME COMPARISON BRIEF: Compare ONLY **{pa['name']}** vs **{pb['name']}**.",
+        "- Present ONE crisp 1-sentence direct comparison summary first, followed by a clean 3-column Markdown comparison table (`| Aspect | "
+        f"{pa['short_label']} | {pb['short_label']} |`, 4–5 tight rows: Focus, Core Subjects, Labs & Exposure, Eligibility & Duration, Career Paths"
+        + (", Fee & Scholarship" if ask_fee else "")
+        + ").",
+        "- NEVER introduce Core CSE or any other branch/programme that the student did not ask to compare.",
+        f"- Verified Profile A ({pa['name']}): Focus: {pa['focus']} | Core: {pa['core_subjects']} | Labs: {pa['labs']} | Eligibility: {pa['eligibility']} | Careers: {pa['careers']}",
+        f"- Verified Profile B ({pb['name']}): Focus: {pb['focus']} | Core: {pb['core_subjects']} | Labs: {pb['labs']} | Eligibility: {pb['eligibility']} | Careers: {pb['careers']}",
+    ]
+    if ask_fee:
+        lines.append("- The student asked about fees/cost: call `compare_programs` for verified figures.")
+    else:
+        lines.append(
+            "- NO UNASKED FEE DISCLOSURE: Do NOT quote rupee tuition figures or ask 'Would you like the tuition fee structure?' at the end. "
+            "Close with ONE short admission-oriented question (which track fits their career goal, or offer to check their eligibility / apply / chat on WhatsApp)."
+        )
+    return "\n".join(lines)
+
+
 def _reply_brief(
     message: str,
     reply_context: dict | None,
@@ -266,12 +298,14 @@ def _reply_brief(
     profile: dict | None = None,
     target_capture_brief: str | None = None,
 ) -> str | None:
-    """Build prompt notes for target admission capture, compound questions, subtle hints, and reply context."""
+    """Build prompt notes for target admission capture, comparison, compound questions, subtle hints, and reply context."""
+    comp_brief = None if target_capture_brief else _comparison_brief(message)
     notes = [
         n for n in [
             target_capture_brief,
+            comp_brief,
             compound.model_note(message),
-            None if target_capture_brief else _admission_hint_note(message, conv_state, profile),
+            None if (target_capture_brief or comp_brief) else _admission_hint_note(message, conv_state, profile),
         ] if n
     ]
     if reply_context:

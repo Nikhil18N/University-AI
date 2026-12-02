@@ -887,23 +887,42 @@ def rankings() -> dict:
 
 
 def compare_programs(program_a: str, program_b: str, **score) -> dict:
-    """Side-by-side fee summary of two programs for the same student."""
+    """Side-by-side academic, eligibility & fee comparison of two SRU programmes or specialisations."""
+    from . import comparisons
+
     rows = []
-    for name in (program_a, program_b):
-        r = calculate_fee(name, **score)
+    for raw_name in (program_a, program_b):
+        target = comparisons.resolve_target(str(raw_name or ""))
+        fee_input = target["key"] if target else raw_name
+        r = calculate_fee(fee_input, **score)
         if r.get("status") != "ok":
-            return {"status": "unknown_program", "unknown": name,
+            return {"status": "unknown_program", "unknown": raw_name,
                     "known_programs": list_programs()["programs"]}
-        rows.append({k: r.get(k) for k in (
+        row = {k: r.get(k) for k in (
             "program", "scholarship_percent", "tuition_first_year",
             "tuition_first_year_after_scholarship", "per_semester_after_scholarship", "sem1_total_payable",
             "sem2_total_payable", "first_year_total_payable", "yearly_increase", "duration_years",
-            "full_course_total")})
+            "full_course_total")}
+        if target:
+            prof = comparisons.comparison_profile(target)
+            row.update({
+                "program": prof["name"],
+                "short_label": prof["short_label"],
+                "level": prof["level"],
+                "eligibility": prof["eligibility"],
+                "minimum_percent": prof["minimum_percent"],
+                "focus": prof["focus"],
+                "core_subjects": prof["core_subjects"],
+                "labs": prof["labs"],
+                "careers": prof["careers"],
+                "key_advantage": prof["key_advantage"],
+            })
+        rows.append(row)
     data = load_data()
     return {"status": "ok", "academic_year": data["academic_year"], "source": data["source"],
             "comparison": rows,
-            "instruction": "Compare on fees only. Do not say which branch has better jobs unless a "
-                           "search result supports it."}
+            "instruction": "Compare strictly the two named programmes/specialisations in a concise Markdown table. "
+                           "Include tuition figures ONLY if the student explicitly asked about fees or cost."}
 
 
 def fee_config() -> dict:

@@ -66,6 +66,14 @@ export function ComparisonCard({ card }: CardProps) {
               </span>
               <p>{col.labs}</p>
             </div>
+            {col.eligibility && (
+              <div className="col-section">
+                <span className="section-label">
+                  <AwardIcon size={13} /> Eligibility &amp; Duration:
+                </span>
+                <p>{col.eligibility}</p>
+              </div>
+            )}
             <div className="col-advantage">
               <span><SparklesIcon size={13} /> Key Edge:</span> {col.key_advantage}
             </div>

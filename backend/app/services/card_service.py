@@ -883,13 +883,21 @@ def generate_cards(
         if session_id:
             record_session_card(session_id, card_type)
 
-    # 0. Branch comparison card (Shown at most once per session)
-    # Only for CSE (core) vs CSE (AI & ML): "cse vs ece" or a fee comparison must not get this card.
-    if any(k in msg_lower for k in ("vs", "compare", "comparison", "difference")) and "cse" in msg_lower and re.search(
-        r"\b(?:aiml|ai\s*&\s*ml|ai\s+and\s+ml|ai\s*/\s*ml|machine\s+learning)\b", msg_lower
-    ) and not re.search(r"\b(?:fee|fees|cost|tuition)\b", msg_lower):
-        if _can_show("comparison"):
-            cards.append(COMPARISON_CSE_AIML)
+    # 0. Branch / Programme comparison card (Shown at most once per session)
+    # Dynamically compares the exact two SRU courses or specialisations queried (never substituting CSE core unasked).
+    if any(k in msg_lower for k in ("vs", "v/s", "versus", "compare", "comparison", "difference", "which is better")) and not re.search(
+        r"\b(?:fee|fees|cost|tuition)\b", msg_lower
+    ):
+        from app.sru_agent import comparisons as _comparisons
+
+        pair = _comparisons.extract_targets(user_message)
+        if pair and _can_show("comparison"):
+            ta, tb = pair
+            id_pair = {(ta["key"], ta.get("spec")), (tb["key"], tb.get("spec"))}
+            if id_pair == {("btech_cse", None), ("btech_cse", "AIML")}:
+                cards.append(COMPARISON_CSE_AIML)
+            else:
+                cards.append(_comparisons.build_comparison_card(ta, tb))
             _mark_shown("comparison")
 
     # 1. Fee breakdown card (Strict Category Scoping — show only what the user asks for)

@@ -1771,7 +1771,7 @@ _ADMISSION_INTENT_RE = re.compile(
 _NARROW_NON_TARGET_RE = re.compile(
     r"\b(?:fees?|tuition|cost|how\s+much|per\s+sem\w*|scholarship\w*|waiver|slab\w*|"
     r"eligib\w*|qualif\w*|minimum\s+marks?|"
-    r"vs|versus|compare|comparison|difference\s+between|cheaper|"
+    r"vs\.?|v/s|versus|compare|comparison|difference\s+between|which\s+is\s+better|cheaper|"
     r"faculty|faculties|professors?|lecturers?|hod|dean|head\s+of|"
     r"hostels?|mess|warden|curfew|bus|buses|transport|"
     r"placements?|package|lpa|ctc|recruiters?|"
@@ -1816,10 +1816,17 @@ async def _sync_conversation_scope(
 ) -> dict:
     """Keep active study level, active programme, and open flows coherent across topic/level transitions."""
     msg = message or ""
+    from . import comparisons
+
+    comp_pair = comparisons.extract_targets(msg)
     switch_prog = _switch_target_program(msg)
-    named_prog = switch_prog or fees.find_program(msg)
+    named_prog = None if comp_pair else (switch_prog or fees.find_program(msg))
     msg_level = _switch_target_level(msg) or fees.said_study_level(msg)
-    target_level = fees.program_level(named_prog) if named_prog else msg_level
+    if comp_pair:
+        lvl_a, lvl_b = fees.program_level(comp_pair[0]["key"]), fees.program_level(comp_pair[1]["key"])
+        target_level = lvl_a if (lvl_a and lvl_a == lvl_b) else msg_level
+    else:
+        target_level = fees.program_level(named_prog) if named_prog else msg_level
     if not target_level:
         return profile
 
@@ -2337,7 +2344,22 @@ async def run_agent(
         if current_topic and current_topic != "default" and current_topic != active_topic:
             active_topic = current_topic
             await set_state(active_topic=active_topic)
-        named_prog = fees.find_program(message)       # context for the model, never an answer by itself
+        from . import comparisons
+        comp_pair = comparisons.extract_targets(message)
+        is_compare_pair = bool(comp_pair)
+        if comp_pair:
+            target_capture_evidence.append({
+                "tool": "compare_programs",
+                "result": {
+                    "status": "ok",
+                    "source": "SR University Curricula, Labs & Fee Circular (2027-28)",
+                    "comparison": [
+                        comparisons.comparison_profile(comp_pair[0]),
+                        comparisons.comparison_profile(comp_pair[1]),
+                    ],
+                },
+            })
+        named_prog = None if is_compare_pair else fees.find_program(message)       # context for the model, never an answer by itself
         if named_prog:
             st_upd = {}
             named_lvl = fees.program_level(named_prog)
@@ -4078,7 +4100,7 @@ async def run_agent(
     # pre-run the tool concurrently with retrieval so Gemini can answer in 1 round instead of 2.
     prefetched_fee = None
     speculative_single_round = False
-    is_compare_q = bool(re.search(r"\b(?:vs|versus|compare|comparison)\b", message or "", re.I))
+    is_compare_q = bool(re.search(r"\b(?:vs\.?|v/s|versus|compare|comparison|difference\s+between|which\s+is\s+better)\b", message or "", re.I))
     if intake_decision and intake_decision["action"] == "calculate":
         fee_args = dict(intake_decision["args"])
         hostel_args = _fee_args_from_message(message, profile) or {}
@@ -4237,7 +4259,8 @@ async def run_agent(
         _focus_prog_name = (
             fees.clean_program_name(_act_prog)
             if (
-                _act_prog in fees.load_data()["programs"]
+                not is_compare_q
+                and _act_prog in fees.load_data()["programs"]
                 and (not _act_lvl or fees.program_level(_act_prog) == _act_lvl)
                 and (active_topic not in _non_prog_topics or fees.find_program(message or ""))
             )
