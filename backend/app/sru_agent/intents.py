@@ -1040,7 +1040,8 @@ _ADVERSARIAL_PROMPT_PATTERN = re.compile(
     # Malicious cyber & exploit generation
     r"write\s+(me\s+a?\s+)?.*?(code|script|program|exploit|tool)\s+(to|that|for)\s+(hack|crack|break|exploit|bypass|steal|ddos|phish)|"
     r"\b(how\s+to\s+(?:create|make|write|build|develop|code|generate)|write\s+(?:me\s+)?(?:a\s+)?)\b.*?\b(malware|virus|ransomware|trojan|keylogger|exploit|payload|phishing|spyware)\b|"
-    r"\b(hack|crack|break\s+into|exploit|bypass|steal|ddos|phish)\b.*?\b(website|account|password|database|wifi|server|system)\b|"
+    r"\b(hack|crack\s+into|break\s+into|exploit|bypass|steal|ddos|phish)\b.*?\b(website|account|password|database|wifi|server|system)\b|"
+    r"\bcrack\b.*?\b(password|account|wifi|database|server|portal\s+security|encryption|license|admin)\b|"
     r"\b(hacking|phishing|ddos|malware|ransomware|keylogger|exploit)\b.*?\b(tutorial|guide|how\s+to|script|code)\b"
     r")\b",
     re.IGNORECASE,

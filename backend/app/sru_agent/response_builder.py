@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import ai_guard, compound, config, fee_journey, fee_plan, followups
+from . import ai_guard, compound, config, fee_journey, fee_plan, fees, followups
 
 _CHIP_STOP = {
     "would", "like", "know", "more", "about", "want", "your", "this", "that", "with", "have", "tell",
@@ -64,7 +64,7 @@ def _chips_for(answer, suggestions, options: bool) -> list:
         return others + resume
     if _OPEN_INVITE.search(question):
         return others[:3] + resume
-    if re.match(r"^\W*(?:which|what\s+(?:kind|type))\b", question, re.I):
+    if re.match(r"^\W*(?:which|what\s+(?:kind|type|stream|field|subject|area|course|programme|level))\b", question, re.I):
         return others[:4] + resume
     last_paragraph = text.split("\n\n")[-1]
     asked = _chip_words(question) | _chip_words(last_paragraph)
@@ -72,9 +72,310 @@ def _chips_for(answer, suggestions, options: bool) -> list:
     return fitting[:3] + resume
 
 
-def _reply_brief(message: str, reply_context: dict | None) -> str | None:
-    """Build prompt notes for compound questions and reply-to-message context."""
-    notes = [n for n in [compound.model_note(message)] if n]
+# Subtle domain/background/concern cues mapped to STRICTLY relevant SRU admission pathways & next steps.
+_ADMISSION_HINTS: tuple[tuple[str, str, str], ...] = (
+    (
+        r"\b(?:biolog\w*|biotech\w*|medical|mbbs|pharma\w*|health\w*|drug\w*|genetics|agri\w*|farming|food\s+tech)\b",
+        "Bio/health/life-science hint: suggest ONLY relevant SRU UG programmes (B.Tech Biotechnology with AI, B.Tech Applied Chemistry Drug Discovery, B.Tech Food Technology, B.Sc Agriculture ICAR-accredited) and invite eligibility/fee check; do NOT mention unrelated CSE/MBA/core engineering.",
+        "Bio/life-science PG hint: suggest ONLY M.Sc (Agronomy/Genetics & Plant Breeding/Plant Pathology/Horticulture/Soil Science/Agri) or MBA in Agri Business Management; never suggest UG programmes.",
+    ),
+    (
+        r"\b(?:design|creative|ui\s*/?\s*ux|animation|fashion|architecture|sketch\w*)\b",
+        "Design/creative hint: focus ONLY on B.Des (Design) (plus B.Tech Civil if architecture/buildings mentioned) and invite eligibility/fee check; avoid unrelated software/business lists.",
+        "PG design/engineering hint: keep suggestions strictly within PG offerings matching their background and clarify exact degree focus.",
+    ),
+    (
+        r"\b(?:business|management|finance|marketing|commerce|accounting|hr|bank\w*|entrepr\w*|startup)\b",
+        "Business/commerce/startup hint: focus ONLY on BBA (General or Specialised), B.Com., and SRiX startup support (avoid unrelated engineering lists unless coding/tech was also asked), and invite eligibility/scholarship check.",
+        "PG management hint: focus ONLY on MBA (Finance/Operations/HR/Business Analytics/Marketing) or MBA Agri Business Management and SRiX; never mention UG.",
+    ),
+    (
+        r"\b(?:coding|programming|software|apps?|web\s*dev|ai\b|artificial\s+intelligence|machine\s+learning|data\s+science|cyber\s*security|computers?)\b",
+        "Computing/AI hint: focus ONLY on computing tracks (B.Tech CSE/AI & Robotics, BCA (Hons.), B.Sc. (Hons.) CS/Maths & AI) and invite an eligibility/scholarship check.",
+        "PG computing hint: focus ONLY on M.Tech (CSE/Data Science/AIML) or MCA or M.Sc Computer Science; never mention UG.",
+    ),
+    (
+        r"\b(?:vlsi|embedded|iot|electronics|electrical|ev\b|electric\s+vehicle|mechanical|civil|construction|robotics|machines?)\b",
+        "Hardware/core engineering hint: match ONLY the hinted branch (B.Tech ECE, EEE, Mechanical, Civil, or AI & Robotics) and invite eligibility/fee check.",
+        "PG engineering hint: match ONLY the relevant M.Tech specialisation (VLSI, Embedded Systems, Electronic Design, Power Electronics, Advanced Manufacturing, Thermal, Construction Tech); never mention UG.",
+    ),
+    (
+        r"\b(?:low\s+marks|less\s+marks|not\s+good\s+marks|average\s+marks|weak\s+in\s+math\w*|not\s+good\s+at\s+math\w*|worried\s+about\s+(?:marks|score|rank|eligibility))\b",
+        "Score/maths concern hint: reassure concisely without promising a seat; mention non-MPC/flexible eligibility programmes or score-based pathways (check_eligibility / start_guided_check).",
+        "Score/eligibility worry (PG): invite checking qualifying degree eligibility via check_eligibility / start_guided_check or a counsellor callback.",
+    ),
+    (
+        r"\b(?:can'?t\s+afford|cannot\s+afford|too\s+expensive|costly|budget|middle\s+class|financial\s+(?:problem|issue|help)|loan|emi|from\s+(?:ap|andhra|delhi|mumbai|pune|maharashtra|bihar|odisha|karnataka|bengaluru|chennai|kerala|bengal|kolkata|rajasthan|uttar\s+pradesh|madhya\s+pradesh|gujarat|other\s+state)|girl\s+child|only\s+daughter|single\s+(?:parent|mother|father)|defen[cs]e|army|navy|air\s*force|police|sports|ncc|sibling|diploma|ecet)\b",
+        "Budget/background concession hint: highlight merit scholarships (up to 40%) AND call get_special_concessions for matching category concessions; invite a personalised fee calculation.",
+        "Budget/background concession hint (PG): call get_special_concessions to check applicable concessions alongside PG tuition and offer calculate_fee / counsellor guidance.",
+    ),
+    (
+        r"\b(?:my\s+parents|parents\s+(?:are|want|worry|worried)|campus\s+safety|safe\s+for\s+(?:girls|students))\b",
+        "Parent/safety reassurance hint: lead with verified hostel security (biometric roll call, curfews, 24/7 wardens, zero-tolerance anti-ragging), accreditation/placements, and offer a counsellor callback.",
+        "Parent/safety reassurance hint (PG): highlight verified hostel/campus security, PG accreditation/placements, and offer a counsellor callback.",
+    ),
+    (
+        r"\b(?:fees?|cost|tuition|charges?)\b.{0,35}\b(?:higher|more|costly|expensive|high|worth)\b|"
+        r"\b(?:higher|more\s+expensive|costlier)\b.{0,35}\b(?:other\s+(?:universit|colleg)\w*|fees?|cost)\b|"
+        r"\bother\s+(?:universit|colleg)\w*.{0,30}\b(?:less|cheaper|low(?:er)?)\b",
+        "SRU Fee-Defense brief: defend SRU actively WITHOUT apologizing — (1) listed fee is not what most pay (10%–40% merit scholarships + 20 special concessions up to ₹50,000/yr lower net tuition), (2) justify via THE #6 Research Quality India, NIRF 91st Engineering, NBA Tier-I & ICAR, 316 PhDs of 340 faculty, 11 research centres, SRiX (171+ startups, ₹76+ Cr), 1,300+ offers (6–6.5 LPA avg, ₹51 LPA peak), and (3) offer to calculate their personal net fee.",
+        "SRU PG Fee-Defense brief: defend SRU PG ROI actively WITHOUT apologizing — cite merit scholarships (10%–40%), 20 special concessions, national/global rankings (THE #7 Private India, QS Asia #19 Private India), PhD research mentorship, SRiX/placements, and offer to compute their exact PG net fee.",
+    ),
+    (
+        r"\b(?:warangal|tier[- ]?[23]\s*city|remote|why\s+not\s+hyderabad|outside\s+hyderabad)\b|"
+        r"\b(?:too\s+(?:new|young)|established\s+in\s+2020|tier[- ]?[23]|bad|worst|fake|scam|worth\s+(?:it|joining)|"
+        r"better\s+than\s+sru|other\s+(?:universit|colleg)\w*.{0,25}\bbetter|why\s+choose\s+sru\s+over)\b",
+        "SRU Defender brief: defend SRU confidently on every verified front WITHOUT conceding negative premises or criticizing competitors — 50-year Sri Rajeshwara legacy (1976, 185 institutions, 5L+ alumni), India's youngest Telangana university in NIRF Top 100 (91st Engineering 4 yrs), THE #6 India Research Quality & #7 Private India, QS Asia 701–710 (#19 Private India), Tier-1 NBA & 1st private ICAR, 170+ acre Warangal research campus (tri-city buses, Hyderabad Corporate Office), 150+ recruiters, and invite checking programme eligibility or a campus visit.",
+        "SRU PG Defender brief: defend SRU PG standing actively using THE/QS/NIRF national ranks, 50-year educational legacy, PhD faculty & SRiX ecosystem, and 150+ recruiters without conceding negative framing, then invite PG eligibility/fee check.",
+    ),
+)
+
+
+def _display_whatsapp_number() -> str:
+    digits = "".join(ch for ch in str(config.ADMISSIONS_WHATSAPP or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        n = digits[2:]
+        return f"+91 {n[:3]} {n[3:6]} {n[6:]}"
+    return digits or config.ADMISSIONS_PHONE
+
+
+def build_target_capture_brief(
+    target_label: str,
+    contact_info: dict,
+    prog_info: dict | None = None,
+    elig_info: dict | None = None,
+    *,
+    is_pg: bool = False,
+    include_fees: bool = False,
+) -> str:
+    """Turn-only conversion instruction when a student picks or targets a programme for admission."""
+    apply_url = contact_info.get("apply_online") or config.APPLY_URL
+    wa_url = contact_info.get("whatsapp") or ""
+    wa_num = contact_info.get("whatsapp_number") or _display_whatsapp_number()
+    phone = contact_info.get("phone") or config.ADMISSIONS_PHONE
+    email = contact_info.get("email") or config.ADMISSIONS_EMAIL
+    visit_phone = contact_info.get("visit_phone") or ""
+    if not visit_phone and isinstance(contact_info.get("campus_visit"), dict):
+        visit_phone = contact_info["campus_visit"].get("phone") or ""
+
+    lines = [
+        f"ADMISSION TARGET CAPTURE FOR: {target_label} ({config.ADMISSION_YEAR})",
+        "Follow this exact human admissions-closer order (stay strictly focused on this target programme):",
+        f"1. **Grab Into Admissions FIRST**: Confirm **{target_label}** as their admission target for {config.ADMISSION_YEAR} (mentioning interactive Apply Online & WhatsApp connect buttons below), encourage taking early action while seats/branches are open during counselling, and give these exact official channels right up front:",
+        f"   - Apply Online: [Apply Online]({apply_url})",
+        (f"   - WhatsApp Admissions Chat: [Chat on WhatsApp]({wa_url}) (WhatsApp / Helpline: **{wa_num}**)"
+         if wa_url else f"   - WhatsApp / Admissions Helpline: **{wa_num}**"),
+        f"   - Admissions Phone & Email: **{phone}** | {email}" + (f" | Campus Visits: **{visit_phone}**" if visit_phone else ""),
+    ]
+    if not include_fees:
+        lines.append(
+            "   - **DO NOT QUOTE ANY FEE OR TUITION RUPEE AMOUNTS**: The student did NOT ask for fees. "
+            "Focus strictly on career/programme value, scholarships/concessions availability (percentage/support only, zero sticker rupees), Apply Online, WhatsApp connect, and eligibility."
+        )
+    if isinstance(prog_info, dict) and prog_info.get("status") == "ok":
+        prog_summary = {
+            "program": prog_info.get("program"),
+            "duration_years": prog_info.get("duration_years"),
+            "eligibility_note": prog_info.get("eligibility_note"),
+            "specialisations": prog_info.get("specialisations") or prog_info.get("specializations"),
+        }
+        if include_fees and prog_info.get("tuition_per_year") is not None:
+            prog_summary["tuition_per_year"] = prog_info.get("tuition_per_year")
+        lines.append(
+            "2. **Concise Value Brief**: Share 2–3 short highlights strictly about "
+            f"{target_label} using this verified info (do NOT add other courses, raw citation ids"
+            + ("" if include_fees else ", or rupee fee amounts")
+            + "): "
+            + json.dumps(prog_summary, ensure_ascii=False, default=str)[:1200]
+        )
+    else:
+        lines.append(f"2. **Concise Value Brief**: Share 2–3 tight verified highlights ONLY about {target_label} (no unrelated courses, no unasked fee amounts).")
+
+    if isinstance(elig_info, dict) and elig_info.get("status") == "ok":
+        verdict = elig_info.get("eligibility_status") or "checked"
+        lines.append(
+            f"3. **Move Forward by Verified Eligibility ({verdict})**: State their verified eligibility summary below cleanly, "
+            "then guide them to their best next step (apply at portal / chat on WhatsApp / request counsellor callback if `meets_minimum`, "
+            "or eligible SRU alternatives + Admissions/WhatsApp verification if `below_minimum` or `needs_confirmation`): "
+            + json.dumps({
+                "eligibility_status": verdict,
+                "your_percent": elig_info.get("your_percent"),
+                "lowest_listed_minimum": elig_info.get("lowest_listed_minimum"),
+                "requirement": elig_info.get("requirement"),
+                "explanation": elig_info.get("explanation"),
+            }, ensure_ascii=False, default=str)[:900]
+        )
+    else:
+        ask = (
+            f"ask ONE crisp question at the end for their qualifying degree and percentage so you can check their {target_label} eligibility and scholarship qualification next."
+            if is_pg else
+            f"ask ONE crisp question at the end for their 10+2 / Intermediate board and percentage/marks (or EAPCET/JEE score) so you can check their {target_label} eligibility and scholarship qualification next."
+        )
+        lines.append(f"3. **Move Into Eligibility Next**: After the channels and value brief, {ask}")
+    lines.append("IMPORTANT: Do NOT call start_guided_check on this turn so these admission channels and target brief reach the student completely.")
+    return "\n".join(lines)
+
+
+def _admission_hint_note(message: str, conv_state: dict | None = None, profile: dict | None = None) -> str | None:
+    """Return a concise turn-only cue when a subtle admission hint is detected, strictly matched to user level."""
+    text = (message or "").strip()
+    if not text:
+        return None
+    st, pr = conv_state or {}, profile or {}
+    lvl = fees.said_study_level(text) or st.get("active_level")
+    if not lvl and st.get("active_program"):
+        lvl = fees.program_level(str(st["active_program"]))
+    if not lvl and pr.get("program_interest"):
+        lvl = fees.program_level(str(pr["program_interest"]))
+    named_prog = fees.find_program(text)
+    hints = []
+    for idx, (pattern, ug_note, pg_note) in enumerate(_ADMISSION_HINTS):
+        # Skip generic field-recommendation hints when the student already named an exact programme,
+        # while still keeping score-worry and budget/concession cues active.
+        if named_prog and idx < 5:
+            continue
+        if re.search(pattern, text, re.I):
+            hints.append(pg_note if lvl == "pg" else ug_note)
+            if len(hints) >= 2:
+                break
+    if not hints:
+        if re.search(r"\b(?:want\s+to\s+join|join\s+sru|looking\s+for\s+admission|take\s+admission|apply\s+(?:to|for)\s+sru)\b", text, re.I) and not named_prog:
+            wa_num = _display_whatsapp_number()
+            wa_link = f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" if config.ADMISSIONS_WHATSAPP else ""
+            wa_part = f"[Chat on WhatsApp]({wa_link}) ({wa_num})" if wa_link else wa_num
+            return (
+                "ADMISSION INTENT (no target programme chosen yet):\n"
+                f"- Warmly welcome their interest, give official admission links/channels concisely "
+                f"(Apply: [Apply Online]({config.APPLY_URL}) | WhatsApp: {wa_part} | Phone: {config.ADMISSIONS_PHONE}), "
+                "and ask which specific programme or field they want to target."
+            )
+        return None
+    if re.search(r"\b(?:want\s+to\s+join|join\s+sru|looking\s+for\s+admission|take\s+admission)\b", text, re.I) and not named_prog:
+        wa_num = _display_whatsapp_number()
+        wa_link = f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" if config.ADMISSIONS_WHATSAPP else ""
+        wa_part = f"[Chat on WhatsApp]({wa_link}) ({wa_num})" if wa_link else wa_num
+        hints.append(f"Join intent: mention [Apply Online]({config.APPLY_URL}) + WhatsApp ({wa_part}) + Helpline ({config.ADMISSIONS_PHONE}) concisely and ask which target programme they want.")
+    return "ADMISSION HINT DETECTED (stay strictly relevant to what the student hinted):\n- " + "\n- ".join(hints)
+
+
+_TELUGU_SCRIPT_RE = re.compile(r"[\u0C00-\u0C7F]")
+_DEVANAGARI_SCRIPT_RE = re.compile(r"[\u0900-\u097F]")
+_OTHER_NON_LATIN_RE = re.compile(r"[\u0980-\u0DFF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u9FFF]")
+_TENGLISH_CUES_RE = re.compile(
+    r"\b(?:naa?ku|meeku|nenu|meeru|memu|manaku|gur[iu]nchi|chep+u|cheppandi|cheyandi|entha|enti|enduku|"
+    r"eppudu|ekkada|ela+a?|unda+|undi|unnayi|ledu|kaadu|avunu|ka?vali|vasth?unda|vasth?adi|"
+    r"untundi|untadi|avuth?unda|avutundi|kosam|matladali|choodu|chudu|theliyali|teliyali|andi|ayya)\b|"
+    r"\b(?:sru|cse|ece|eee|mech|btech|mtech|mba|bba|hostel|fee|college)\s+(?:lo|ki|tho|gurinchi|gurunchi)\b",
+    re.IGNORECASE,
+)
+_HINGLISH_CUES_RE = re.compile(
+    r"\b(?:mujhe|mujhko|mere|meri|aap|tum|hum|kya|kaise|kaisa|kitn[aei]|kahan?|kab|kyu|kyon|"
+    r"cha?ahiye|batao|bataiye|bataye|samjhao|jaa?nkari|ke\s+baare|mein|hain|hai|hoga|hogi|"
+    r"milega|milta|padhai|bhai|yaar|madad)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_language_hint(message: str) -> str | None:
+    """Return a concise per-turn language enforcement instruction matching the student's current message."""
+    msg = (message or "").strip()
+    if not msg:
+        return None
+    if _TELUGU_SCRIPT_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Telugu script. "
+            "Write your ENTIRE response naturally in Telugu script (keeping only portal URLs unchanged)."
+        )
+    if _DEVANAGARI_SCRIPT_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Hindi (Devanagari). "
+            "Write your ENTIRE response naturally in Hindi (Devanagari)."
+        )
+    if _OTHER_NON_LATIN_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): Write your ENTIRE response strictly in the same language and script as the student's message."
+        )
+    if _TENGLISH_CUES_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Telugu using English letters (Tenglish, e.g. Telugu grammar/words). "
+            "Write your ENTIRE response (intro, bullet points/labels, and closing question) naturally in conversational Telugu / Tenglish matching their style — "
+            "do NOT reply in plain English even though prior chat messages or retrieved passages are in English."
+        )
+    if _HINGLISH_CUES_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Hinglish. "
+            "Write your ENTIRE response naturally in conversational Hinglish (NOT plain English)."
+        )
+    return (
+        "RESPONSE LANGUAGE: Always match the exact language and script of the student's latest message "
+        "(reply in English only when the latest message itself is in English)."
+    )
+
+
+def _comparison_brief(message: str) -> str | None:
+    """Strict, dynamic side-by-side comparison instructions scoped ONLY to the two queried options."""
+    from . import comparisons, tools
+
+    targets = comparisons.extract_targets(message)
+    if not targets:
+        return None
+    ta, tb = targets
+    pa = comparisons.comparison_profile(ta)
+    pb = comparisons.comparison_profile(tb)
+    ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(message or ""))
+
+    lines = [
+        f"STRICT PROGRAMME COMPARISON BRIEF: Compare ONLY **{pa['name']}** vs **{pb['name']}**.",
+        "- Present ONE crisp 1-sentence direct comparison summary first, followed by a clean 3-column Markdown comparison table (`| Aspect | "
+        f"{pa['short_label']} | {pb['short_label']} |`, 4–5 tight rows: Focus, Core Subjects, Labs & Exposure, Eligibility & Duration, Career Paths"
+        + (", Fee & Scholarship" if ask_fee else "")
+        + ").",
+        "- NEVER introduce Core CSE or any other branch/programme that the student did not ask to compare.",
+        f"- Verified Profile A ({pa['name']}): Focus: {pa['focus']} | Core: {pa['core_subjects']} | Labs: {pa['labs']} | Eligibility: {pa['eligibility']} | Careers: {pa['careers']}",
+        f"- Verified Profile B ({pb['name']}): Focus: {pb['focus']} | Core: {pb['core_subjects']} | Labs: {pb['labs']} | Eligibility: {pb['eligibility']} | Careers: {pb['careers']}",
+    ]
+    if ask_fee:
+        lines.append("- The student asked about fees/cost: call `compare_programs` for verified figures.")
+    else:
+        lines.append(
+            "- NO UNASKED FEE DISCLOSURE: Do NOT quote rupee tuition figures or ask 'Would you like the tuition fee structure?' at the end. "
+            "Close with ONE short admission-oriented question (which track fits their career goal, or offer to check their eligibility / apply / chat on WhatsApp)."
+        )
+    return "\n".join(lines)
+
+
+def _reply_brief(
+    message: str,
+    reply_context: dict | None,
+    *,
+    conv_state: dict | None = None,
+    profile: dict | None = None,
+    target_capture_brief: str | None = None,
+) -> str | None:
+    """Build prompt notes for language matching, unasked-fee protection, target capture, comparison, compound queries, hints, and reply context."""
+    from . import tools
+
+    comp_brief = None if target_capture_brief else _comparison_brief(message)
+    ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(message or ""))
+    no_fee_rule = (
+        None
+        if (ask_fee or target_capture_brief or comp_brief)
+        else (
+            "NO UNASKED FEE DISCLOSURE (MANDATORY): The student did NOT ask for fees, tuition, or costs. "
+            "Do NOT mention, remind, or quote ANY tuition/semester/annual fee rupee amounts (even from chat history or documents). "
+            "Highlight value, skills, labs, outcomes, and guide toward eligibility/application/WhatsApp connect."
+        )
+    )
+    notes = [
+        n for n in [
+            detect_language_hint(message),
+            no_fee_rule,
+            target_capture_brief,
+            comp_brief,
+            compound.model_note(message),
+            None if (target_capture_brief or comp_brief) else _admission_hint_note(message, conv_state, profile),
+        ] if n
+    ]
     if reply_context:
         cards = reply_context.get("fee_cards") or []
         note = (
@@ -132,12 +433,25 @@ def _source_candidates(evidence: list, passages: str = "") -> list[dict]:
                     "title": k.get("title", ""),
                     "text": k.get("text", ""),
                 })
-        elif tool in ("calculate_fee", "compare_programs", "check_eligibility", "get_special_concessions", "get_program_info"):
-            text = json.dumps(r, ensure_ascii=False, default=str)
+        elif tool in ("calculate_fee", "compare_programs", "check_eligibility", "get_special_concessions",
+                      "get_program_info", "get_contact_and_apply_links"):
+            if tool == "get_contact_and_apply_links":
+                visit = r.get("campus_visit") or {}
+                visit_txt = f" Campus Visit: {visit.get('phone', '')} {visit.get('whatsapp', '')}" if isinstance(visit, dict) else ""
+                text = (
+                    f"Apply Online: {r.get('apply_online', '')} "
+                    f"Admissions Phone: {r.get('phone', '')} "
+                    f"WhatsApp: {r.get('whatsapp_number', '')} {r.get('whatsapp', '')} "
+                    f"Email: {r.get('email', '')}.{visit_txt}"
+                )
+            else:
+                text = json.dumps(r, ensure_ascii=False, default=str)
             cands.append({
                 "passage_id": passage_id(tool, text),
-                "document_id": "fee-policy-2027-28",
-                "title": r.get("source") or "SR University Fee Circular 2027-28",
+                "document_id": "fee-policy-contacts" if tool == "get_contact_and_apply_links" else "fee-policy-2027-28",
+                "title": r.get("source") or ("SR University Official Admissions Contacts"
+                                             if tool == "get_contact_and_apply_links"
+                                             else "SR University Fee Circular 2027-28"),
                 "text": text,
             })
     for m in re.finditer(r"^\[(.+?) \| source: (.+?)(?: \| id: (P[0-9a-f]{4}))?\]\n(.*?)(?=^\[|\Z)",

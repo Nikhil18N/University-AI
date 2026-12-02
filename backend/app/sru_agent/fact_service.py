@@ -91,20 +91,27 @@ def format_evidence_block(facts: List[VerifiedFact]) -> str:
 # placements"); a broad one ("why SRU?") touches none and gets the strongest facts across aspects.
 ASPECT_WORDS: Dict[str, tuple] = {
     "rankings": ("rank", "nirf", "qs ", "qs asia", "times higher", "the world", "top 100", "top 1000",
-                 "number one", "no.1", "no 1", "#1", "rated", "position", "best university", "global"),
+                 "number one", "no.1", "no 1", "#1", "rated", "position", "best university", "global",
+                 "tier 3", "tier-3", "other college", "other universit", "better than", "worth joining"),
     "accreditation": ("accredit", "nba", "icar", "ugc", "naac", "recogni", "approved", "valid degree",
                       "legit", "fake"),
-    "placements": ("placement", "package", "lpa", "salary", "job", "recruit", "compan", "hire", "offer"),
-    "research": ("research", "paper", "publication", "patent", "journal"),
+    "placements": ("placement", "package", "lpa", "salary", "job", "recruit", "compan", "hire", "offer",
+                   "roi", "return on investment", "worth"),
+    "research": ("research", "paper", "publication", "patent", "journal", "phd"),
     "innovation": ("startup", "start-up", "srix", "incubat", "innovation", "entrepreneur"),
     "international": ("international", "abroad", "foreign", "exchange", "collaborat", "partner universit",
                       "2+2", "3+1", "usa", "new zealand"),
-    "campus": ("campus", "club", "sport", "fest", "event", "student life", "facilit", "lab", "green"),
+    "campus": ("campus", "club", "sport", "fest", "event", "student life", "facilit", "lab", "green", "warangal"),
     "academics": ("curriculum", "industry", "project", "internship", "teaching", "mentor", "skill"),
-    "scholarships": ("scholarship", "concession", "discount", "waiver", "afford"),
-    "about": ("youngest", "history", "established", "founded"),
+    "scholarships": ("scholarship", "concession", "discount", "waiver", "afford", "higher", "expensive", "costly"),
+    "about": ("youngest", "history", "established", "founded", "too new", "too young", "new university"),
 }
 _WORD = re.compile(r"[a-z0-9+#.]+")
+_DEFENSE_QUERY = re.compile(
+    r"\b(?:higher|expensive|costly|worth\s+(?:it|joining|the\s+fee)|other\s+(?:universit|colleg)\w*|"
+    r"better\s+than|tier[- ]?[23]|too\s+(?:new|young)|warangal|why\s+not)\b",
+    re.IGNORECASE,
+)
 
 
 def _is_active(fact: VerifiedFact, today: Optional[date] = None) -> bool:
@@ -125,7 +132,12 @@ def detect_aspects(question: str) -> List[str]:
         positions = [q.find(w) for w in words if w in q]
         if positions:
             found.append((min(positions), aspect))
-    return [a for _, a in sorted(found)]
+    aspects = [a for _, a in sorted(found)]
+    if _DEFENSE_QUERY.search(question or ""):
+        for pillar in ("scholarships", "placements", "rankings", "innovation", "research", "accreditation", "campus"):
+            if pillar not in aspects:
+                aspects.append(pillar)
+    return aspects
 
 
 def retrieve(question: str, k: int = 4, exclude: Iterable[str] = (), aspects: Optional[List[str]] = None,

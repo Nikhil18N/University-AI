@@ -76,7 +76,7 @@ async def test_upload_serve_and_reject():
 
 
 def test_ads_and_events_accept_an_uploaded_image_or_an_https_link_only():
-    ok = {"id": "a1", "title": "Admissions open", "link_url": "https://apply.sru.edu.in"}
+    ok = {"id": "a1", "title": "Admissions open", "link_url": "https://admission.sru.edu.in/"}
     assert app_settings.ChatAd(**ok, image_url="/api/v1/agent/media/" + "a" * 20).image_url.endswith("a" * 20)
     assert app_settings.ChatAd(**ok, image_url="https://sru.edu.in/x.webp")
     for bad in ("http://x.com/a.png", "/api/v1/agent/media/../../etc", "javascript:alert(1)"):

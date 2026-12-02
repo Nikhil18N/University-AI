@@ -78,16 +78,20 @@ type MessageAction = {
   restoreOnRefusal?: MessageData[];
 };
 
-/** Tell the page that embeds the widget to close it (public/widget.js listens for this). */
-function closeWidget() {
+function postToParentWidget(type: string) {
   try {
-    // Only when embedded. The message carries no data, so the parent's origin need not be known.
+    // Only when embedded. Signals carry no user data, so the parent's origin need not be known.
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: "sru-buddy:close" }, "*");
+      window.parent.postMessage({ type }, "*");
     }
   } catch {
     /* not embedded */
   }
+}
+
+/** Tell the page that embeds the widget to close it (public/widget.js listens for this). */
+function closeWidget() {
+  postToParentWidget("sru-buddy:close");
 }
 
 const LOCKED_WELCOME_CONTENT =
@@ -612,7 +616,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     };
   }, [sessionId]);
 
-  // Listen for messages from parent window (e.g. public/widget.js register button)
+  // Listen for messages from parent window (e.g. public/widget.js register button) and announce readiness
   useEffect(() => {
     const handleWidgetMessage = (e: MessageEvent) => {
       // Only the page that embeds this chat (public/widget.js) may ask for the registration form;
@@ -620,11 +624,37 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
       if (window.parent === window || e.source !== window.parent) return;
       if (e.data?.type === "sru-buddy:register") {
         setShowLeadAuthModal(true);
+      } else if (e.data?.type === "sru-buddy:ping") {
+        postToParentWidget("sru-buddy:ready");
       }
     };
     window.addEventListener("message", handleWidgetMessage);
+    postToParentWidget("sru-buddy:ready");
     return () => window.removeEventListener("message", handleWidgetMessage);
   }, []);
+
+  // Close topmost modal or the embedded widget on Escape while focus is inside the iframe
+  useEffect(() => {
+    if (!isWidget || window.parent === window) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (showSettings) {
+        setShowSettings(false);
+        return;
+      }
+      if (showLeadAuthModal) {
+        setShowLeadAuthModal(false);
+        return;
+      }
+      if (isCalculatorOpen) {
+        setIsCalculatorOpen(false);
+        return;
+      }
+      closeWidget();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [isWidget, showSettings, showLeadAuthModal, isCalculatorOpen]);
 
   // Dynamically bind to visualViewport for mobile virtual keyboards to prevent blank screen & panning
   useEffect(() => {

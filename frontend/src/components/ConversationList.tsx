@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ConversationSummary } from "../services/api";
-import { APP_VERSION, APP_VERSION_LABEL } from "../version";
+import { APP_VERSION, APP_VERSION_LABEL, IS_BETA } from "../version";
 import "./ConversationList.css";
 
 interface Props {
@@ -80,7 +80,7 @@ export default function ConversationList({
       <div className="sidebar-top-bar">
         <div className="sidebar-brand-title-box">
           <span className="sidebar-brand-title">SRU Buddy</span>
-          <span className="brand-version-pill" title={`Version ${APP_VERSION}`}>BETA</span>
+          {IS_BETA && <span className="brand-version-pill" title={`Version ${APP_VERSION}`}>BETA</span>}
         </div>
 
         <button

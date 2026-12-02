@@ -3,7 +3,7 @@
 import asyncio
 import re
 
-from . import ai_guard, knowledge, semantic_router, tools
+from . import ai_guard, fees, knowledge, semantic_router, tools
 
 
 def _has_word(text: str, *words: str) -> bool:
@@ -18,6 +18,7 @@ def _contextual_query(
     history: list | None = None,
     active_topic: str | None = None,
     active_program: str | None = None,
+    active_level: str | None = None,
 ) -> str:
     """Build a search query enriched with conversational context for follow-up questions."""
     low = (message or "").lower().strip()
@@ -28,6 +29,14 @@ def _contextual_query(
 
     additions = []
     topic = active_topic
+    msg_level = fees.said_study_level(message)
+    target_level = msg_level or active_level
+    msg_prog = fees.find_program(message or "")
+    scoped_prog = msg_prog or (
+        active_program
+        if (active_program and (not target_level or fees.program_level(active_program) == target_level))
+        else None
+    )
 
     is_other_fee_inquiry = bool(
         re.search(
@@ -44,6 +53,10 @@ def _contextual_query(
         additions.append(
             "Other fees and charges enrolment fee application fee other academic university charges examination fee specialisation fee phd fee"
         )
+    elif msg_level == "pg" and not msg_prog:
+        additions.append("postgraduate PG programmes MBA MCA M.Tech M.Sc eligibility fees scholarship")
+    elif msg_level == "ug" and not msg_prog and not _has_word(low, "b.tech", "btech"):
+        additions.append("undergraduate UG programmes B.Tech BBA BCA B.Sc B.Com B.Des eligibility fees")
     elif topic == "hostel" or _has_word(low, "hostel", "mess", "curfew", "warden", "ac", "non-ac", "sharing", "double", "table", "bed", "in-time"):
         if not _has_word(low, "hostel", "hostels"):
             additions.append("hostel accommodation")
@@ -60,16 +73,20 @@ def _contextual_query(
             additions.append("placements assistance career")
         if _has_word(low, "guarantee", "guaranteed", "98%", "100%"):
             additions.append("100% placement assistance policy readiness CSSP")
-    elif topic in ("btech", "programs") or _has_word(low, "btech", "b.tech", "branch", "branches", "stream", "engineering", "ai"):
+    elif (topic in ("btech", "programs") and target_level != "pg" and not (msg_prog and not msg_prog.startswith("btech_"))) or _has_word(low, "btech", "b.tech", "branch", "branches", "stream", "engineering", "ai"):
         if not _has_word(low, "b.tech", "btech", "engineering"):
             additions.append("B.Tech engineering programs branches")
         if _has_word(low, "ai"):
             additions.append("Artificial Intelligence AI CSE AI Robotics")
     elif topic in ("fee", "scholarship") or _has_word(low, "fee", "fees", "scholarship", "scholarships", "waiver", "concession", "eligible", "eligibility", "60%", "85%", "90%"):
         if _has_word(low, "scholarship", "scholarships", "concession", "waiver", "discount"):
-            additions.append("merit scholarships fee concessions slabs intermediate cbse jee eapcet")
-        if active_program:
-            additions.append(str(active_program))
+            additions.append(
+                "merit scholarships qualifying degree PG slabs"
+                if target_level == "pg"
+                else "merit scholarships fee concessions slabs intermediate cbse jee eapcet"
+            )
+        if scoped_prog:
+            additions.append(str(scoped_prog))
         if _has_word(low, "eligible", "eligibility", "cutoff", "minimum"):
             additions.append("eligibility criteria minimum marks")
 
@@ -82,8 +99,8 @@ def _contextual_query(
             if item.get("role") in ("assistant", "model") and (item.get("text") or "").strip():
                 last_bot = item.get("text") or ""
                 break
-        if active_program:
-            additions.append(str(active_program))
+        if scoped_prog:
+            additions.append(str(scoped_prog))
         if re.search(r"\b(?:tuition|fee|fees|scholarship|concession|cost)\b", last_bot, re.I):
             additions.append("annual tuition fee scholarship")
         elif re.search(r"\b(?:eligib|minimum|qualifying|marks)\b", last_bot, re.I):
@@ -92,6 +109,27 @@ def _contextual_query(
     if additions:
         return message + " " + " ".join(additions)
     return message
+
+
+def _is_fee_schedule_passage(item: dict) -> bool:
+    """True when a retrieved chunk is purely a tuition/fee circular table or FEE-001 figure block."""
+    title = str(item.get("title") or "")
+    text = str(item.get("text") or "")
+    return bool(
+        re.search(
+            r"Tuition\s+Fee\s+Structure|Semester-wise\s+fee|tuition\s+fee\s+per\s+year|"
+            r"Other\s+fees\s+and\s+charges|FACT-ID:\s*FEE-001|Undergraduate\s+\(UG\)\s+programs:\s+tuition\s+fee",
+            f"{title}\n{text}",
+            re.IGNORECASE,
+        )
+    )
+
+
+def _filter_fee_passages(items: list[dict], query: str) -> list[dict]:
+    """Omit raw tuition schedule chunks when the user did not ask about fees/cost."""
+    if not items or tools._EXPLICIT_FEE_ASK.search(query or ""):
+        return items
+    return [item for item in items if not _is_fee_schedule_passage(item)]
 
 
 def _handbook_context(query: str) -> str:
@@ -105,7 +143,7 @@ def _handbook_context(query: str) -> str:
     per_sub_top: list[dict] = []
     for idx, q in enumerate(search_queries):
         try:
-            results = knowledge.search(q, k=4, min_score=1.0)
+            results = _filter_fee_passages(knowledge.search(q, k=4, min_score=1.0), query)
             if idx > 0 and results:
                 per_sub_top.extend(results[:2])
             for r in results:
@@ -166,8 +204,11 @@ async def _hybrid_handbook_context(query: str) -> str:
         return_exceptions=True,
     )
 
-    bm25_hits = [item for batch in bm25_per_q for item in batch]
-    sem_hits = [item for batch in sem_batches if isinstance(batch, list) for item in batch]
+    bm25_hits = _filter_fee_passages([item for batch in bm25_per_q for item in batch], query)
+    sem_hits = _filter_fee_passages(
+        [item for batch in sem_batches if isinstance(batch, list) for item in batch],
+        query,
+    )
 
     if not sem_hits and not bm25_hits:
         return ""

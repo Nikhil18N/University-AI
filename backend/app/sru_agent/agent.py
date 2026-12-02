@@ -321,6 +321,7 @@ from .response_builder import (  # noqa: E402, F401
     _done,
     _is_personal_eligibility,
     _reply_brief,
+    build_target_capture_brief,
 )
 
 
@@ -406,16 +407,20 @@ from .flow_helpers import (  # noqa: E402, F401
 async def _with_resume_chip(session_id, conversation_id, chips, text: str = "") -> list:
     """A side question answered while a fee evaluation is unfinished: offer to continue it (one tap)."""
     try:
-        state = (await memory.get_conversation_state(session_id, conversation_id)).get(fee_journey.KEY)
+        conv_state_now = await memory.get_conversation_state(session_id, conversation_id)
     except Exception:
-        state = None
-    chip = fee_journey.resume_chip(state)
+        conv_state_now = {}
+    state = conv_state_now.get(fee_journey.KEY)
+    active_level = conv_state_now.get("active_level")
+    chip = fee_journey.resume_chip(state, active_level=active_level)
     is_step = bool(re.search(r"(?:^|\n|\. )\s*Step\s+\d+\s+of\s+\d|^\s*(?:To work out your exact fee|Before I give you)",
                              text or ""))
     if not chip and not is_step and (_SIDE_TURN.get() or text):
         try:   # a side question while the scholarship / fee steps (fee_intake) wait for an answer
-            intake = (await memory.get_conversation_state(session_id, conversation_id)).get("fee_intake") or {}
-            if intake.get("waiting_for") not in (None, "done"):
+            intake = conv_state_now.get("fee_intake") or {}
+            intake_prog = intake.get("program")
+            level_ok = not (active_level and intake_prog and fees.program_level(intake_prog) != active_level)
+            if level_ok and intake.get("waiting_for") not in (None, "done"):
                 chip = fee_journey.RESUME
         except Exception:
             pass
@@ -452,6 +457,7 @@ async def _counsellor_result(fee_result, details, c_text, chips, message, sessio
     fields = {fee_journey.KEY: fj["state"], "offer": None}
     if fj["state"].get("program"):
         fields["active_program"] = fj["state"]["program"]
+        fields["active_level"] = fees.program_level(fj["state"]["program"])
         if profile_now.get("program_interest") != fj["state"]["program"]:
             ctx["profile"] = await memory.update_profile(session_id, program_interest=fj["state"]["program"])
     await set_state(**fields)
@@ -472,6 +478,7 @@ async def _run_fee_journey(fj: dict, message, session_id, conversation_id, profi
     fields = {fee_journey.KEY: state, "offer": None}
     if state.get("program"):
         fields["active_program"] = state["program"]
+        fields["active_level"] = fees.program_level(state["program"])
     if fj.get("profile_updates"):   # e.g. an EAPCET rank given to the lowest-fee agent
         profile = await memory.update_profile(session_id, **fj["profile_updates"])
     if fj["kind"] == "scholarship_steps":
@@ -689,15 +696,26 @@ def _conversation_note(conv_state: dict | None, profile: dict | None, history: l
     lines = []
     ev = st.get(fee_journey.KEY) or {}
     intake = st.get("fee_intake") or {}
-    ev_prog = (ev.get("program_label") or ev.get("program")) if (ev.get("active") and not ev.get("final_shown")) else None
-    intake_prog = intake.get("program") if intake.get("waiting_for") not in (None, "done") else None
+    active_level = st.get("active_level")
+
+    def _same_level(cand):
+        if not cand:
+            return None
+        if active_level:
+            lvl = fees.program_level(str(cand))
+            if lvl and lvl != active_level:
+                return None
+        return cand
+
+    ev_prog = _same_level((ev.get("program_label") or ev.get("program")) if (ev.get("active") and not ev.get("final_shown")) else None)
+    intake_prog = _same_level(intake.get("program") if intake.get("waiting_for") not in (None, "done") else None)
     program = (
         intake_prog
         or ev_prog
-        or st.get("active_program")
-        or pr.get("program_interest")
-        or ev.get("program_label")
-        or ev.get("program")
+        or _same_level(st.get("active_program"))
+        or _same_level(pr.get("program_interest"))
+        or _same_level(ev.get("program_label"))
+        or _same_level(ev.get("program"))
     )
     prog_key = None
     if program:
@@ -710,7 +728,10 @@ def _conversation_note(conv_state: dict | None, profile: dict | None, history: l
         except Exception:
             pass
         lines.append(f"- Programme being discussed: {label}")
-    is_pg = bool(prog_key and fee_intake._program_level(prog_key) == "pg")
+    elif active_level:
+        lvl_label = "Postgraduate (PG)" if active_level == "pg" else "Undergraduate (UG)"
+        lines.append(f"- Study level being discussed: {lvl_label} (no specific programme selected yet; ask which programme if needed)")
+    is_pg = bool((prog_key and fee_intake._program_level(prog_key) == "pg") or (not prog_key and active_level == "pg"))
     given = []
     if is_pg:
         deg_pct = intake.get("degree_percent") or pr.get("degree_percent")
@@ -725,16 +746,16 @@ def _conversation_note(conv_state: dict | None, profile: dict | None, history: l
             given.append(f"marks {rm}" + (f"/{mm}" if mm else ""))
         elif intake.get("percent") or pr.get("percent"):
             given.append(f"marks {intake.get('percent') or pr.get('percent')}%")
-    for key, label in (("stream", "stream"), ("eapcet_rank", "EAPCET rank"), ("jee_percentile", "JEE percentile")):
-        val = intake.get(key) or pr.get(key)
-        if val:
-            given.append(f"{label} {val}")
+        for key, label in (("stream", "stream"), ("eapcet_rank", "EAPCET rank"), ("jee_percentile", "JEE percentile")):
+            val = intake.get(key) or pr.get(key)
+            if val:
+                given.append(f"{label} {val}")
     if given:
         lines.append("- Details the student already gave: " + ", ".join(given) + " (never ask for these again)")
-    if ev.get("active") and not ev.get("final_shown") and ev.get("awaiting"):
+    if ev.get("active") and not ev.get("final_shown") and ev.get("awaiting") and (not active_level or not ev.get("program") or _same_level(ev.get("program"))):
         lines.append(f"- Open step: the fee evaluation is waiting for the student's answer about "
                      f"{str(ev['awaiting']).replace('_', ' ')}")
-    elif intake.get("waiting_for"):
+    elif intake.get("waiting_for") and (not active_level or not intake.get("program") or _same_level(intake.get("program"))):
         lines.append(f"- Open step: the scholarship steps are waiting for: {str(intake['waiting_for']).replace('_', ' ')}")
     conc = st.get("selected_concession")
     if conc:
@@ -753,24 +774,25 @@ def _conversation_note(conv_state: dict | None, profile: dict | None, history: l
 
 
 _SMALL_TALK_BRIEFS = {
-    "greeting": "The student's message is a greeting. If this is the start of the chat, welcome them to SR University "
-                "in one short sentence and invite their question. If you have already replied in this chat, do NOT "
-                "welcome them or introduce yourself again: acknowledge briefly and carry on (the open step or topic, "
-                "if any). If they greet again right after your last reply, never reuse that wording: offer one useful "
-                "next step from this conversation (their programme, an open step). One or two short sentences, no "
-                "list of topics.",
-    "greeting_ask_name": "The student's message is a greeting and their name is not known yet. Welcome them to SR "
+    "greeting": "The student's message is a greeting. If this is the start of the chat, welcome them warmly to SR "
+                "University in one short sentence and invite their field, stream, or admission question. If you have "
+                "already replied in this chat, do NOT welcome them or introduce yourself again: acknowledge briefly and "
+                "carry on with the open step, programme discussed, or one relevant admission next step. One or two "
+                "short sentences, no list of unrelated topics.",
+    "greeting_ask_name": "The student's message is a greeting and their name is not known yet. Welcome them warmly to SR "
                          "University in one short sentence and ask their name (once). Nothing else.",
-    "how_are_you": "The student asks how you are. Answer warmly in a few words and carry the conversation on "
-                   "naturally (the open step or topic if any). One or two short sentences.",
-    "thanks": "The student says thanks. Reply briefly and warmly. If a step is unfinished (CONVERSATION STATE), "
-              "mention it as the natural next step; otherwise ask nothing. One short sentence.",
+    "how_are_you": "The student asks how you are. Answer warmly in a few words and carry the admissions conversation "
+                   "forward (the open step, programme discussed, or what field they are exploring). One or two short sentences.",
+    "thanks": "The student says thanks. Reply briefly and warmly. If a step is unfinished or a programme/interest was "
+              "discussed (CONVERSATION STATE), nudge one natural next step toward admission (checking eligibility, "
+              "scholarship, or applying); otherwise ask what admission question they want to explore next. One or two short sentences.",
     "bye": "The student says goodbye. One short warm sentence; if a step is unfinished, say they can come back to it.",
     "who_are_you": "The student asks who or what you are. Say in one or two sentences that you are SRU Buddy, SR "
-                   "University's AI admissions assistant, and what you can do for them now (fees, scholarships, "
-                   "eligibility, campus, callbacks).",
+                   "University's AI admissions guide, and invite what field, eligibility/scholarship check, or campus "
+                   "question they want to explore now.",
     "name_given": "The student has just told you their name. Greet them by first name once, in one sentence, and "
-                  "continue: answer their earlier question if they asked one, otherwise invite their question.",
+                  "continue: answer their earlier question if they asked one, otherwise ask what field or admission "
+                  "question they'd like to start with.",
     "ask_name_first": "The student asked a question as their first message, and their name is not known. Tell them "
                       "in one short sentence that you'll answer it right away, and ask their name first. Do not answer "
                       "the question yet.",
@@ -789,6 +811,20 @@ _SMALL_TALK_FALLBACK = {
     "name_given": "Nice to meet you, {name}. What would you like to know about SR University?",
     "ask_name_first": "I'll help you with that right away. May I know your name first?",
 }
+
+
+def _small_talk_chips(profile: dict | None = None, conv_state: dict | None = None) -> list[str]:
+    """Contextual chips for small-talk turns without forcing unrequested B.Tech CSE or fee amounts."""
+    st, pr = conv_state or {}, profile or {}
+    act_level = st.get("active_level")
+    cand = st.get("active_program") or pr.get("program_interest")
+    prog_key = fees.find_program(str(cand)) if cand else None
+    if prog_key and (not act_level or fees.program_level(prog_key) == act_level):
+        short = fees.short_name(prog_key)
+        return [f"Apply for {short}", f"Check {short} eligibility", "Placements at SRU", "Talk to a counsellor"]
+    if act_level == "pg":
+        return ["Explore PG programmes", "M.Tech specialisations", "PG eligibility check", "Talk to a counsellor"]
+    return ["Explore UG & PG programmes", "Check my eligibility", "Placements at SRU", "How do I apply for 2027-28?"]
 
 
 def _facts_brief(facts: str, cards=(), note: str | None = None) -> str:
@@ -1060,6 +1096,7 @@ _shown_offline_titles: dict = {}
 # Details checked before they are shown (see the streaming loop): amounts, percentages, a person's name with an
 # honorific, phone numbers.
 _SENSITIVE_DETAIL = re.compile(r"₹|\bRs\.?\s?\d|\b\d[\d,.]*\s?%|\b\d+(?:\.\d+)?\s?LPA\b|"
+                               r"(?i:\b(?:tuition|semester|annual|yearly)\s+fee\b)|"
                                r"\b(?:Dr|Prof|Mr|Mrs|Ms|Sri|Smt|Col)\.?\s+[A-Z]|\b\d{3}\s?\d{3}\s?\d{4}\b")
 # A Markdown table in an answer (its header separator row, e.g. "|---|---|").
 _HAS_MD_TABLE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$", re.MULTILINE)
@@ -1213,8 +1250,10 @@ _ASKS_OWN_NUMBER = re.compile(
     re.IGNORECASE)
 
 
-_SWITCH_TO = re.compile(r"\b(?:change|switch|move|update|shift|instead)\b.*?\b(?:to|into)\s+(?P<target>.+)$",
-                        re.IGNORECASE)
+_SWITCH_TO = re.compile(
+    r"\b(?:change|switch|move(?:\s+on)?|update|shift|continue|proceed|instead|go\s+back)\b.*?\b(?:to|into|with)\s+(?P<target>.+)$",
+    re.IGNORECASE,
+)
 
 
 _CHANGE_ACADEMIC = re.compile(
@@ -1419,11 +1458,31 @@ def _switch_target_program(message: str):
     return fees.find_program(m.group("target")) if m else None
 
 
-def _prompt_profile(profile: dict | None) -> dict:
-    """What the model is told about the student: without the name in a session started afresh."""
+_UG_PROMPT_KEYS = (
+    "board", "board_label", "board_key", "academic_stage", "stage_label",
+    "raw_marks", "max_marks", "percent", "is_projected", "admission_route",
+    "route_label", "eapcet_rank", "jee_percentile", "ib_score", "stream",
+    "generic_btech", "degree_interest",
+)
+
+
+def _prompt_profile(profile: dict | None, conv_state: dict | None = None) -> dict:
+    """What the model is told about the student: without the name in a session started afresh,
+    and hiding cross-level academic details (10+2 marks during PG turns, degree marks during UG turns)."""
     p = dict(profile or {})
     if p.pop("address_by_name", None) is False and p.get("name"):
         p["name_on_file"] = p.pop("name")      # still known for callbacks; just not used to address them
+    active_level = (conv_state or {}).get("active_level")
+    if active_level == "pg":
+        for k in _UG_PROMPT_KEYS:
+            p.pop(k, None)
+        if p.get("program_interest") and not fees.is_pg_program(p["program_interest"]):
+            p.pop("program_interest", None)
+    elif active_level == "ug":
+        p.pop("degree_percent", None)
+        if p.get("program_interest") and fees.is_pg_program(p["program_interest"]):
+            p.pop("program_interest", None)
+    p.pop("language", None)  # Response language follows the student's current turn message, not stale history
     return p
 
 
@@ -1615,19 +1674,24 @@ async def _sync_marks(message: str, session_id: str, conversation_id, profile: d
         return profile
     if fee_intake._marks_problem(message, d, None, {**profile, **intake}, intake.get("waiting_for") or "marks"):
         return profile                                    # marks that can't be right are never saved
-    target_prog = fees.find_program(str(
-        d.get("program") or intake.get("program") or conv_state.get("active_program")
-        or profile.get("program_interest") or ""
-    ))
+    explicit_prog = fees.find_program(str(d.get("program") or ""))
+    intake_prog = fees.find_program(str(intake.get("program") or ""))
+    active_level = conv_state.get("active_level") or fees.said_study_level(message)
+    fallback_prog = conv_state.get("active_program") or profile.get("program_interest") or ""
+    if active_level and fallback_prog and fees.program_level(str(fallback_prog)) != active_level:
+        fallback_prog = ""
+    target_prog = explicit_prog or intake_prog or fees.find_program(str(fallback_prog))
     is_pg_marks = bool(
         intake.get("waiting_for") == "degree_percent"
         or (
-            target_prog
-            and fee_intake._program_level(target_prog) == "pg"
+            not re.search(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap)\b",
+                          message or "", re.I)
             and new_raw is None
             and not any(d.get(k) for k in ("board", "academic_stage"))
-            and not re.search(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap)\b",
-                              message or "", re.I)
+            and (
+                (target_prog and fee_intake._program_level(target_prog) == "pg")
+                or (not target_prog and active_level == "pg")
+            )
         )
     )
     old_raw = intake.get("raw_marks", profile.get("raw_marks"))
@@ -1684,6 +1748,177 @@ async def _sync_marks(message: str, session_id: str, conversation_id, profile: d
             fields.get("max_marks"),
             fields.get("degree_percent") if (is_pg_marks and new_raw is None) else fields.get("percent"),
         ))
+    return profile
+
+
+_PROGRAM_BOUND_TOPICS = frozenset({"fee", "fee_personal", "scholarship", "eligibility", "programs", "btech", "next_gen"})
+
+
+def _switch_target_level(message: str) -> str | None:
+    """Return 'ug' or 'pg' when a transition phrase ('continue to pg', 'switch to ug') names a study level."""
+    if fee_journey._CONTINUE.search(message or ""):
+        return None
+    m = _SWITCH_TO.search(message or "")
+    return fees.said_study_level(m.group("target")) if m else None
+
+
+_ADMISSION_INTENT_RE = re.compile(
+    r"\b(?:want\s+to\s+join|join\s+(?:sru|sr\s+university)|looking\s+for\s+admission|take\s+admission|"
+    r"admission\s+(?:in|for|to)|enroll|apply(?:ing)?\s+(?:for|to)|interested\s+in\s+(?:joining|studying|taking|pursuing|"
+    r"b\.?\s?tech|m\.?\s?tech|bba|mba|bca|mca|b\.?\s?com|b\.?\s?des|b\.?\s?sc|m\.?\s?sc|agri\w*)|"
+    r"want\s+to\s+(?:study|do|pursue|take)|i'?ll\s+go\s+with|let'?s\s+go\s+with|how\s+(?:do\s+i|to)\s+join)\b",
+    re.IGNORECASE,
+)
+
+_NARROW_NON_TARGET_RE = re.compile(
+    r"\b(?:fees?|tuition|cost|how\s+much|per\s+sem\w*|scholarship\w*|waiver|slab\w*|"
+    r"eligib\w*|qualif\w*|minimum\s+marks?|"
+    r"vs\.?|v/s|versus|compare|comparison|difference\s+between|which\s+is\s+better|cheaper|"
+    r"faculty|faculties|professors?|lecturers?|hod|dean|head\s+of|"
+    r"hostels?|mess|warden|curfew|bus|buses|transport|"
+    r"placements?|package|lpa|ctc|recruiters?|"
+    r"visit|tour|videos?|youtube|cancel|withdraw|change\s+my\s+(?:number|name)|"
+    r"syllabus|curriculum|subjects?|credits?|programme\s+structure|program\s+structure|cut-?offs?|closing\s+rank|seats?)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_admission_intent(message: str) -> bool:
+    return bool(_ADMISSION_INTENT_RE.search(message or ""))
+
+
+def _is_target_capture_turn(
+    message: str,
+    named_prog: str | None,
+    conv_state: dict | None,
+    specs: list | None = None,
+) -> bool:
+    """True when a student locks in a target programme for admission capture without disrupting narrow side topics."""
+    if not named_prog or named_prog not in fees.load_data()["programs"] or specs:
+        return False
+    st = conv_state or {}
+    if st.get("target_channels_for") == named_prog:
+        return False
+    msg = (message or "").strip()
+    if _NARROW_NON_TARGET_RE.search(msg):
+        return False
+    if st.get("admission_intent") or _has_admission_intent(msg):
+        return True
+    # A crisp direct programme selection ("btech civil", "MBA", "B.Tech CSE AIML") also captures as target
+    return len(msg.split()) <= 6
+
+
+async def _sync_conversation_scope(
+    message: str,
+    session_id: str,
+    conversation_id,
+    profile: dict,
+    conv_state: dict,
+    source: str | None = None,
+) -> dict:
+    """Keep active study level, active programme, and open flows coherent across topic/level transitions."""
+    msg = message or ""
+    from . import comparisons
+
+    comp_pair = comparisons.extract_targets(msg)
+    switch_prog = _switch_target_program(msg)
+    named_prog = None if comp_pair else (switch_prog or fees.find_program(msg))
+    msg_level = _switch_target_level(msg) or fees.said_study_level(msg)
+    if comp_pair:
+        lvl_a, lvl_b = fees.program_level(comp_pair[0]["key"]), fees.program_level(comp_pair[1]["key"])
+        target_level = lvl_a if (lvl_a and lvl_a == lvl_b) else msg_level
+    else:
+        target_level = fees.program_level(named_prog) if named_prog else msg_level
+    if not target_level:
+        return profile
+
+    intake = dict(conv_state.get("fee_intake") or {})
+    ev = conv_state.get(fee_journey.KEY) or {}
+    dlg = dict(conv_state.get("dialogue") or {})
+    cur_prog = fees.find_program(str(
+        conv_state.get("active_program")
+        or intake.get("program")
+        or (ev.get("program") if isinstance(ev, dict) else None)
+        or dlg.get("program")
+        or profile.get("program_interest")
+        or ""
+    ))
+    cur_level = conv_state.get("active_level") or fees.program_level(cur_prog)
+    level_changed = bool(cur_level and target_level != cur_level)
+    stale_prog_conflict = bool(
+        not named_prog
+        and (
+            (conv_state.get("active_program") and fees.program_level(conv_state.get("active_program")) != target_level)
+            or (profile.get("program_interest") and fees.program_level(profile.get("program_interest")) != target_level)
+        )
+    )
+
+    state_upd: dict = {}
+    if conv_state.get("active_level") != target_level:
+        state_upd["active_level"] = target_level
+
+    waiting_prog_picker = bool(
+        intake.get("waiting_for") == "program" or dlg.get("step") == "explore_level"
+    )
+
+    if not named_prog and (level_changed or stale_prog_conflict):
+        state_upd.update({
+            "active_program": None,
+            "fee_flow_prog": None,
+            "fee_tree_step": None,
+            "offer": None,
+            "pending_concession": None,
+            "selected_concession": None,
+            "target_channels_for": None,
+            "last_fee_args": None,
+            "last_tools": [],
+            fee_journey.KEY: None,
+        })
+        if waiting_prog_picker:
+            if intake:
+                intake.pop("program", None)
+                intake["level_choice"] = target_level
+                state_upd["fee_intake"] = intake
+            if dlg:
+                dlg.pop("program", None)
+                dlg["level"] = target_level
+                state_upd["dialogue"] = dlg
+        else:
+            state_upd["fee_intake"] = None
+            new_dlg = {"level": target_level}
+            if dlg.get("asked_topics"):
+                new_dlg["asked_topics"] = dlg["asked_topics"]
+            state_upd["dialogue"] = new_dlg
+        if conv_state.get("active_topic") in _PROGRAM_BOUND_TOPICS or not conv_state.get("active_topic"):
+            state_upd["active_topic"] = "programs"
+        if profile.get("program_interest"):
+            profile = await memory.remove_profile_keys(session_id, "program_interest")
+    elif named_prog and (level_changed or switch_prog):
+        state_upd["active_program"] = named_prog
+        if level_changed:
+            state_upd.update({
+                fee_journey.KEY: None,
+                "last_fee_args": None,
+                "fee_flow_prog": named_prog,
+                "fee_tree_step": None,
+                "offer": None,
+                "pending_concession": None,
+                "last_tools": [],
+            })
+            if intake and not (source != "typed" and intake.get("waiting_for") not in (None, "done")):
+                state_upd["fee_intake"] = None
+            if dlg:
+                state_upd["dialogue"] = {
+                    **({"asked_topics": dlg["asked_topics"]} if dlg.get("asked_topics") else {}),
+                    "program": named_prog,
+                    "level": target_level,
+                }
+        if profile.get("program_interest") != named_prog:
+            profile = await memory.update_profile(session_id, program_interest=named_prog)
+
+    if state_upd:
+        conv_state.update(state_upd)
+        await memory.update_conversation_state(session_id, conversation_id, **state_upd)
     return profile
 
 
@@ -1885,6 +2120,10 @@ async def run_agent(
         except Exception:
             log.exception("turn snapshot skipped")
     try:
+        profile = await _sync_conversation_scope(message, session_id, conversation_id, profile, conv_state, source=source)
+    except Exception:
+        log.exception("scope sync failed for session %s", (session_id or "")[:8])
+    try:
         profile = await _sync_marks(message, session_id, conversation_id, profile, conv_state)
     except Exception:
         log.exception("marks sync failed for session %s", (session_id or "")[:8])
@@ -2022,6 +2261,11 @@ async def run_agent(
     # v4.15.1: specific questions answered exactly from the fee card's terms / verified facts (quick_facts.py)
     used, cards = [], []
     spec_chips: list[str] = []      # v4.19.2: a programme with several specialisations -> pick one (see model-first)
+    target_chips: list[str] = []
+    target_capture_brief: str | None = None
+    target_capture_evidence: list[dict] = []
+    provisional_contact_card: dict | None = None
+    target_suppress_guided = False
 
     async def set_state(**fields):
         conv_state.update(fields)
@@ -2048,7 +2292,7 @@ async def run_agent(
             fast_kind = fast_chat if fast_chat in _SMALL_TALK_BRIEFS else "greeting"
             if fast_chat == "greeting" and not profile.get("name"):
                 fast_kind = "greeting_ask_name"
-            fast_chips = [] if fast_chat in ("thanks", "bye") else _SMALL_TALK_CHIPS
+            fast_chips = [] if fast_chat in ("thanks", "bye") else _small_talk_chips(profile, conv_state)
             async for ev in _small_talk_reply(
                 fast_kind, message, session_id, conversation_id,
                 history=history, profile=profile, conv_state=conv_state,
@@ -2060,7 +2304,7 @@ async def run_agent(
             return
         if not compound.model_note(message) and not fees.find_program(message or ""):
             from . import quick_facts
-            fast_qa = quick_facts.answer(message, profile)
+            fast_qa = quick_facts.answer(message, profile, conv_state=conv_state)
             if fast_qa:
                 async for ev in _say(
                     fast_qa.text, message, session_id, conversation_id,
@@ -2098,9 +2342,31 @@ async def run_agent(
         intake_decision, is_other_fee_inquiry, early_details = None, False, {}
         active_topic = conv_state.get("active_topic")
         active_program = conv_state.get("active_program")
-        named_prog = fees.find_program(message)       # context for the model, never an answer by itself
+        current_topic = followups.topic_of(message, None, active_topic=active_topic)
+        if current_topic and current_topic != "default" and current_topic != active_topic:
+            active_topic = current_topic
+            await set_state(active_topic=active_topic)
+        from . import comparisons
+        comp_pair = comparisons.extract_targets(message)
+        is_compare_pair = bool(comp_pair)
+        if comp_pair:
+            target_capture_evidence.append({
+                "tool": "compare_programs",
+                "result": {
+                    "status": "ok",
+                    "source": "SR University Curricula, Labs & Fee Circular (2027-28)",
+                    "comparison": [
+                        comparisons.comparison_profile(comp_pair[0]),
+                        comparisons.comparison_profile(comp_pair[1]),
+                    ],
+                },
+            })
+        named_prog = None if is_compare_pair else fees.find_program(message)       # context for the model, never an answer by itself
         if named_prog:
             st_upd = {}
+            named_lvl = fees.program_level(named_prog)
+            if named_lvl and named_lvl != conv_state.get("active_level"):
+                st_upd["active_level"] = named_lvl
             if named_prog != active_program:
                 active_program = named_prog
                 st_upd["active_program"] = named_prog
@@ -2162,6 +2428,59 @@ async def run_agent(
             if spec_card:
                 cards.append(spec_card)
                 spec_chips = [f"{short} {sp}" for sp in specs[:4]]
+        admission_intent_now = bool(conv_state.get("admission_intent") or _has_admission_intent(message))
+        was_admission_intent = bool(conv_state.get("admission_intent"))
+        if admission_intent_now and not was_admission_intent:
+            await set_state(admission_intent=True)
+        if _is_target_capture_turn(message, named_prog, conv_state, specs=specs):
+            short = fees.short_name(named_prog)
+            picked_sp = fees.named_specialisation(named_prog, message)
+            target_label = f"{short} ({picked_sp})" if picked_sp else fees.clean_program_name(named_prog)
+            ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(message or ""))
+            contact_info = await tools.tool_get_contact_and_apply_links(
+                {"topic": f"{target_label} Admission", "mode": "admissions", "target_program": target_label}, ctx
+            )
+            prog_info = await tools.tool_get_program_info({"program": named_prog}, ctx)
+            elig_info = None
+            try:
+                elig_probe = await tools.tool_check_eligibility({"program": named_prog}, ctx)
+                if isinstance(elig_probe, dict) and elig_probe.get("status") == "ok":
+                    elig_info = elig_probe
+            except Exception:
+                elig_info = None
+            target_capture_evidence.extend([
+                {"tool": "get_contact_and_apply_links", "result": contact_info},
+                {"tool": "get_program_info", "result": prog_info},
+                *([{"tool": "check_eligibility", "result": elig_info}] if elig_info else []),
+            ])
+            used.extend([
+                {"name": "get_contact_and_apply_links", "status": contact_info.get("status", "ok"), "is_action": False},
+                {"name": "get_program_info", "status": prog_info.get("status", "ok"), "is_action": False},
+                *([{"name": "check_eligibility", "status": elig_info.get("status", "ok"), "is_action": False}]
+                  if elig_info else []),
+            ])
+            provisional_contact_card = {"type": "get_contact_and_apply_links", "data": contact_info}
+            target_capture_brief = build_target_capture_brief(
+                target_label, contact_info, prog_info, elig_info,
+                is_pg=fees.is_pg_program(named_prog), include_fees=ask_fee,
+            )
+            target_chips = [
+                f"Check {short} eligibility",
+                f"Apply for {short}",
+                "Special category concessions",
+                "Talk to a counsellor",
+            ]
+            target_suppress_guided = True
+            await set_state(admission_intent=True, target_channels_for=named_prog)
+        elif _has_admission_intent(message) and not named_prog and not conv_state.get("join_card_shown"):
+            # General join intent without a programme yet: show interactive Apply + WhatsApp connect buttons right away.
+            join_contact = await tools.tool_get_contact_and_apply_links(
+                {"topic": "2027-28 Admissions", "mode": "admissions"}, ctx
+            )
+            target_capture_evidence.append({"tool": "get_contact_and_apply_links", "result": join_contact})
+            used.append({"name": "get_contact_and_apply_links", "status": join_contact.get("status", "ok"), "is_action": False})
+            provisional_contact_card = {"type": "get_contact_and_apply_links", "data": join_contact}
+            await set_state(join_card_shown=True)
         turn_telemetry = observability.PolicyTurnTelemetry(
             session_id=session_id, conversation_id=conversation_id, message=message,
             detected_intent="MODEL_FIRST", response_mode="model",
@@ -2266,6 +2585,7 @@ async def run_agent(
             fj = fee_journey.decide(message, conv_state.get(fee_journey.KEY), profile, {
                 "program": (conv_state.get("active_program") or profile.get("program_interest")
                             or (conv_state.get("fee_intake") or {}).get("program") or last_fee_args.get("program")),
+                "active_level": conv_state.get("active_level"),
                 # v4.15.1: a room type only when the student chose one ("AC 4 sharing"), never one the model assumed
                 "hostel": last_fee_args.get("hostel") if last_fee_args.get("hostel") not in (None, "none") and (
                     fee_journey._read_hostel(message or "") or any(
@@ -2442,7 +2762,14 @@ async def run_agent(
                 new_dialogue = dlg.get("state")
                 if new_dialogue is not None:
                     conv_state["dialogue"] = new_dialogue
-                    extra = {"active_program": new_dialogue["program"]} if new_dialogue.get("program") else {}
+                    extra = {}
+                    if new_dialogue.get("program"):
+                        extra["active_program"] = new_dialogue["program"]
+                        extra["active_level"] = fees.program_level(new_dialogue["program"])
+                    elif new_dialogue.get("level"):
+                        extra["active_level"] = new_dialogue["level"]
+                        if conv_state.get("active_program") and fees.program_level(conv_state.get("active_program")) != new_dialogue["level"]:
+                            extra["active_program"] = None
                     conv_state.update(extra)
                     await memory.update_conversation_state(session_id, conversation_id, dialogue=new_dialogue, **extra)
                 if dlg.get("profile_updates"):
@@ -2701,7 +3028,7 @@ async def run_agent(
                     # an estimate started for the previous programme continues for the new one
                     await set_state(fee_intake={**conv_state["fee_intake"], "program": resolved_active},
                                     fee_flow_prog=resolved_active)
-                await set_state(active_program=resolved_active)
+                await set_state(active_program=resolved_active, active_level=fees.program_level(resolved_active))
                 if profile is not None and (not profile.get("program_interest") or intake_open_prog):
                     if profile.get("program_interest") != resolved_active:
                         profile["program_interest"] = resolved_active
@@ -2723,8 +3050,8 @@ async def run_agent(
                 and not re.search(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap)\b",
                                   message or "", re.I))
             or (
-                active_program
-                and fee_intake._program_level(fees.find_program(str(active_program))) == "pg"
+                (conv_state.get("active_level") == "pg" or fees.said_study_level(message) == "pg"
+                 or (active_program and fee_intake._program_level(fees.find_program(str(active_program))) == "pg"))
                 and not early_details.get("board")
                 and not early_details.get("academic_stage")
                 and not re.search(r"\b(?:10\s*\+\s*2|12th|inter(?:mediate)?|board|cbse|icse|tsbie|bieap)\b",
@@ -2802,7 +3129,7 @@ async def run_agent(
                     # User had only sent a greeting in Turn 1
                     async for ev in _small_talk_reply("name_given", message, session_id, conversation_id, client=client,
                                                       history=history, profile=profile, conv_state=conv_state,
-                                                      suggestions=_SMALL_TALK_CHIPS,
+                                                      suggestions=_small_talk_chips(profile, conv_state),
                                                       name=_first_name(extracted_name)):
                         yield ev
                     return
@@ -2892,7 +3219,7 @@ async def run_agent(
                     yield ev
                 return
             # Starting points after a greeting; nothing after "thanks" / "bye" (the student is wrapping up).
-            chips = [] if chat in ("thanks", "bye") else _SMALL_TALK_CHIPS
+            chips = [] if chat in ("thanks", "bye") else _small_talk_chips(profile, conv_state)
             async for ev in _small_talk_reply(kind, message, session_id, conversation_id, client=client, history=history,
                                               profile=profile, conv_state=conv_state, suggestions=chips):
                 yield ev
@@ -3442,7 +3769,7 @@ async def run_agent(
                 await set_state(pending_user_question=message, awaiting_name=True, name_asked=True)
                 async for ev in _small_talk_reply("ask_name_first", message, session_id, conversation_id, client=client,
                                                   history=history, profile=profile, conv_state=conv_state,
-                                                  suggestions=_SMALL_TALK_CHIPS):
+                                                  suggestions=_small_talk_chips(profile, conv_state)):
                     yield ev
                 return
 
@@ -3775,7 +4102,7 @@ async def run_agent(
     # pre-run the tool concurrently with retrieval so Gemini can answer in 1 round instead of 2.
     prefetched_fee = None
     speculative_single_round = False
-    is_compare_q = bool(re.search(r"\b(?:vs|versus|compare|comparison)\b", message or "", re.I))
+    is_compare_q = bool(re.search(r"\b(?:vs\.?|v/s|versus|compare|comparison|difference\s+between|which\s+is\s+better)\b", message or "", re.I))
     if intake_decision and intake_decision["action"] == "calculate":
         fee_args = dict(intake_decision["args"])
         hostel_args = _fee_args_from_message(message, profile) or {}
@@ -3803,7 +4130,13 @@ async def run_agent(
         and not compound.model_note(message)
         and faculty.is_faculty_question(message)
     )
-    search_q = _contextual_query(message, history, active_topic=active_topic, active_program=active_program)
+    search_q = _contextual_query(
+        message,
+        history,
+        active_topic=active_topic,
+        active_program=active_program,
+        active_level=conv_state.get("active_level"),
+    )
 
     async def _run_spec_fee():
         return await tools.run_tool("calculate_fee", fee_args, ctx) if fee_args else None
@@ -3875,6 +4208,8 @@ async def run_agent(
             return
 
     selected_tools = tools.select_tools_for_message(message, conv_state, ctx.get("profile"), history=history)
+    if target_suppress_guided:
+        selected_tools = [t for t in selected_tools if t != "start_guided_check"]
     tool_decl = _tool_declarations(selected_tools)
     models, tier_thinking, model_tier = llm_loop.select_model_tier(
         message,
@@ -3897,8 +4232,28 @@ async def run_agent(
     live_ok = not (pending or action_note or _CANCEL_ASK.search(message) or intents.is_callback_request(message))
     streamed = ""
     shown, hold_from = 0, None        # live text shown so far / where the first sensitive detail starts
-    turn_evidence: list = [{"tool": "replied_message", "result": reply_context}] if reply_context else []
-    # (every tool result of this turn is the self-check's evidence; a replied-to estimate is too)
+    turn_evidence: list = list(target_capture_evidence) + (
+        [{"tool": "replied_message", "result": reply_context}] if reply_context else []
+    )
+    allow_fee_text = bool(
+        tools._EXPLICIT_FEE_ASK.search(message or "")
+        or fee_args
+        or prefetched_fee
+        or conv_state.get(fee_journey.KEY)
+        or conv_state.get("fee_intake")
+    )
+
+    def _has_unasked_fee_block(text_seg: str) -> bool:
+        if allow_fee_text:
+            return False
+        if any(t.get("name") in ("calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate") for t in used):
+            return False
+        if any(isinstance(c, dict) and c.get("type") in ("calculate_fee", "fee_breakdown", "fee_plan", "fee_summary", "special_concessions") for c in cards):
+            return False
+        from app.services.guardrail_service import strip_unasked_fee_mentions
+        clean_seg = text_seg.strip()
+        return strip_unasked_fee_mentions(clean_seg) != clean_seg
+
     try:
         if link["fixed"] is None and get_client is not _DEFAULT_GET_CLIENT:
             link["fixed"] = get_client()
@@ -3918,17 +4273,35 @@ async def run_agent(
 
         exemplar_block = await _lookup_exemplar_block(message)
 
+        _non_prog_topics = {"hostel", "transport", "visit", "tour_choice", "virtual_tour", "campus", "about", "research"}
+        _act_prog = conv_state.get("active_program")
+        _act_lvl = conv_state.get("active_level")
+        _focus_prog_name = (
+            fees.clean_program_name(_act_prog)
+            if (
+                not is_compare_q
+                and _act_prog in fees.load_data()["programs"]
+                and (not _act_lvl or fees.program_level(_act_prog) == _act_lvl)
+                and (active_topic not in _non_prog_topics or fees.find_program(message or ""))
+            )
+            else None
+        )
         for round_no in range(config.AGENT_MAX_TOOL_ROUNDS + 1):
             last_round = round_no == config.AGENT_MAX_TOOL_ROUNDS
             prompt_kwargs = dict(
-                profile=_prompt_profile(ctx["profile"]), variant_id=variant_id, used_openings=assistant_openings,
+                profile=_prompt_profile(ctx["profile"], conv_state), variant_id=variant_id, used_openings=assistant_openings,
                 about_sru_angle=about_sru_angle, pending_action=pending, action_note=action_note,
                 handbook_passages=passages, fee_result=fee_note, faculty_result=faculty_note,
                 persona=persona, name_used_recently=name_used_recently,
                 conversation_note=_conversation_note(conv_state, ctx["profile"], history),
-                reply_brief=_reply_brief(message, reply_context),  # several questions / a reply to a message
-                focus_program=(fees.clean_program_name(conv_state["active_program"])
-                               if conv_state.get("active_program") in fees.load_data()["programs"] else None),
+                reply_brief=_reply_brief(
+                    message,
+                    reply_context,
+                    conv_state=conv_state,
+                    profile=ctx["profile"],
+                    target_capture_brief=target_capture_brief,
+                ),  # several questions / target capture / subtle hints / reply context
+                focus_program=_focus_prog_name,
                 exemplar_block=exemplar_block or None,
             )
             link["dynamic_suffix"] = build_dynamic_suffix(**prompt_kwargs)
@@ -3973,7 +4346,7 @@ async def run_agent(
                                 checked_seg, seg_probs = answer_check.check(seg, sources=ev_sources)
                                 if not seg_probs:
                                     _, seg_probs = answer_check.check_people(checked_seg, evidence=ev_sources)
-                                if not seg_probs and checked_seg == seg and not ai_guard.leak_reason(streamed):
+                                if not seg_probs and checked_seg == seg and not ai_guard.leak_reason(streamed) and not _has_unasked_fee_block(seg):
                                     if turn_telemetry.first_token_ms is None:
                                         turn_telemetry.first_token_ms = round((time.perf_counter() - started) * 1000, 2)
                                     yield {"type": "token", "delta": seg}
@@ -4055,7 +4428,12 @@ async def run_agent(
                 # collecting marks in a message
                 guided = ctx.pop("guided_check") or {}
                 g_prof = ctx.get("profile") or profile
-                g_prog = guided.get("program") or conv_state.get("active_program") or g_prof.get("program_interest")
+                act_lvl = conv_state.get("active_level")
+                g_prog = guided.get("program") or conv_state.get("active_program")
+                if not g_prog:
+                    cand_interest = g_prof.get("program_interest")
+                    if cand_interest and (not act_lvl or fees.program_level(cand_interest) == act_lvl):
+                        g_prog = cand_interest
                 if g_prog not in fees.load_data()["programs"]:
                     g_prog = None
                 opened = _open_guided_check(g_prog, message, g_prof, natural_name)
@@ -4095,8 +4473,9 @@ async def run_agent(
                 yield ev
             return
         if link.get("error_kind") in ("rate", "busy"):
-            async for ev in _say(get_limit_reply(session_id), message, session_id, conversation_id, used,
-                                 cards if used else [], list(_BUSY_CHIPS), exact_chips=True, plain=True):
+            used_busy = [u for u in used if not provisional_contact_card or u.get("name") != "get_contact_and_apply_links"]
+            async for ev in _say(get_limit_reply(session_id), message, session_id, conversation_id, used_busy,
+                                 cards if used_busy else [], list(_BUSY_CHIPS), exact_chips=True, plain=True):
                 yield ev
             return
         yield {"type": "error", "detail": get_fallback_text(session_id)}
@@ -4165,8 +4544,16 @@ async def run_agent(
         problems += withdrawal_problems
         if problems:
             log.warning("self-check corrected the model's answer: %s", "; ".join(problems)[:300])
-    from app.services.guardrail_service import normalize_positive_brand_advocacy
+    from app.services.guardrail_service import normalize_positive_brand_advocacy, strip_unasked_fee_mentions
     final = normalize_positive_brand_advocacy(final)
+    if (
+        not allow_fee_text
+        and not any(t.get("name") in ("calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate") for t in used)
+        and not any(isinstance(c, dict) and c.get("type") in ("calculate_fee", "fee_breakdown", "fee_plan", "fee_summary", "special_concessions") for c in cards)
+    ):
+        stripped_final = strip_unasked_fee_mentions(final)
+        if stripped_final:
+            final = stripped_final
     # Dec 2026 audit (finding 8): cite only passages that support the claims; say so when none does
     try:
         cite = answer_citations(marked_model_text if (model_text and final == model_text) else final,
@@ -4246,6 +4633,10 @@ async def run_agent(
         # v4.17.0: the answer already has its own comparison table: the generic comparison card would repeat it
         if _HAS_MD_TABLE.search(final or ""):
             cards[:] = [c for c in cards if not (isinstance(c, dict) and c.get("type") == "comparison")]
+        if provisional_contact_card and not any(
+            isinstance(c, dict) and c.get("type") == "get_contact_and_apply_links" for c in cards
+        ):
+            cards.append(provisional_contact_card)
     except Exception as card_err:
         log.warning("Could not generate contextual cards for agent: %s", card_err)
 
@@ -4259,11 +4650,15 @@ async def run_agent(
         # The programme being discussed now (a typed "M.Tech" sets active_program, not the saved interest): chips
         # never offer the earlier programme (v4.19.2: "B.Tech CSE fee and scholarship" after switching to M.Tech).
         chip_profile = dict(ctx.get("profile") or {})
+        act_level = (conv_state or {}).get("active_level")
         if (conv_state or {}).get("active_program"):
             chip_profile["program_interest"] = conv_state["active_program"]
-        base_suggestions = spec_chips or followups.suggest(
+        elif act_level and chip_profile.get("program_interest") and fees.program_level(chip_profile["program_interest"]) != act_level:
+            chip_profile.pop("program_interest", None)
+        base_suggestions = spec_chips or target_chips or followups.suggest(
             message, used, chip_profile, department,
             history=history, active_topic=active_topic, answer=final,
+            active_level=act_level,
         )
 
         async def _cards_coro():
@@ -4322,9 +4717,13 @@ async def run_agent(
     try:
         # v4.17.1: the read-only tools this answer used stay available for the next turn, so a follow-up ("Are you
         # sure?", "and his office?") can re-check with the same tool instead of only the general search
-        await memory.update_conversation_state(
-            session_id, conversation_id,
-            last_tools=[t.get("name") for t in used if t.get("name") and not t.get("is_action")][:3])
+        updated_topic = followups.topic_of(message, used, active_topic=conv_state.get("active_topic"))
+        state_tail = {
+            "last_tools": [t.get("name") for t in used if t.get("name") and not t.get("is_action")][:3],
+        }
+        if updated_topic and updated_topic != "default":
+            state_tail["active_topic"] = updated_topic
+        await memory.update_conversation_state(session_id, conversation_id, **state_tail)
     except Exception:
         log.exception("last tools not saved")
     turn_telemetry.dropped_args = list(ctx.get("dropped_args") or [])[:12]
