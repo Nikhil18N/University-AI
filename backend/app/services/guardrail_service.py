@@ -172,6 +172,13 @@ def normalize_positive_brand_advocacy(text: str) -> str:
         out,
         flags=re.I,
     )
+    # 3b. Reframe apologetic fee concessions ("Yes, SRU's fees are higher..." / "SRU fees can seem expensive...")
+    out = re.sub(
+        r"^(?:Yes,?\s+|While\s+|Admittedly,?\s*)?(?:SR\s+University(?:'?s)?|SRU(?:'?s)?)\s+(?:fees?|tuition|cost)\s+(?:are|is|may\s+(?:seem|look|appear)|can\s+be)\s+(?:a\s+bit\s+|slightly\s+|comparatively\s+)?(?:higher|more\s+expensive|expensive|high)(?:\s+than\s+[^.\n]+)?[.,]\s*(?:However,?\s*|But\s*)?",
+        "**SR University's tuition reflects Tier-1 accreditations, PhD research infrastructure, and strong placement ROI — and with merit scholarships up to 40% plus 20 special concessions, most students pay well below the listed fee.** ",
+        out,
+        flags=re.I,
+    )
     # 4. Normalize accidental assignment of admissions helpline to campus visit scheduling
     out = re.sub(
         r"((?:schedule|book|plan|arrange)\s+a\s+campus\s+visit[^\n.]*?\b)(?:\+?91[\s-]?)?833[\s-]?100[\s-]?3030",
