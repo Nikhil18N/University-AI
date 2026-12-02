@@ -385,11 +385,48 @@ def _attach_ignored(result: dict, ctx: dict) -> dict:
     return result
 
 
+def _resolve_context_program(args: dict, ctx: dict) -> tuple[str, str | None]:
+    """Resolve programme strictly from explicit tool arg, or safely from matching-level context."""
+    explicit = args.get("program")
+    if explicit:
+        return explicit, fees.find_program(str(explicit))
+    p = ctx.get("profile") or {}
+    st = ctx.get("conv_state") or {}
+    active_level = st.get("active_level") or fees.said_study_level(ctx.get("message") or "")
+    candidate = st.get("active_program") or p.get("program_interest") or ""
+    if not candidate:
+        return "", None
+    key = fees.find_program(str(candidate))
+    if active_level and key and fees.program_level(key) != active_level:
+        return "", None
+    if active_level and st.get("active_program") is None:
+        return "", None
+    return candidate, key
+
+
+def _level_unknown_program_result(ctx: dict) -> dict | None:
+    """When active level is known (e.g. PG) and no programme is chosen yet, scope the list to that level."""
+    st = ctx.get("conv_state") or {}
+    level = st.get("active_level") or fees.said_study_level(ctx.get("message") or "")
+    if not level:
+        return None
+    label = "postgraduate (PG)" if level == "pg" else "undergraduate (UG)"
+    return {
+        "status": "unknown_program",
+        "level": level,
+        "ask_student": f"Ask which {label} programme they mean.",
+        "known_programs": fees.list_programs(level=level)["programs"],
+    }
+
+
 async def tool_calculate_fee(args, ctx):
     p = ctx.get("profile") or {}
     st = ctx.get("conv_state") or {}
-    prog_arg = args.get("program") or st.get("active_program") or p.get("program_interest") or ""
-    prog_key = fees.find_program(str(prog_arg))
+    prog_arg, prog_key = _resolve_context_program(args, ctx)
+    if not prog_key and not args.get("program"):
+        scoped = _level_unknown_program_result(ctx)
+        if scoped:
+            return scoped
     # "standard fee of CSE": the fee before any scholarship, even when the student's marks are on file
     scores = dict.fromkeys(_SCORE_KEYS) if args.get("standard_fee") else _student_scores(args, ctx, program_key=prog_key)
     is_pg = fees.is_pg_program(prog_key)
@@ -433,6 +470,7 @@ async def tool_calculate_fee(args, ctx):
         try:
             state_updates = {
                 "active_program": res_prog,
+                "active_level": fees.program_level(res_prog),
                 "last_fee_args": {"program": res_prog, "hostel": args.get("hostel") or "none",
                                   "transport": bool(args.get("transport", False))},
             }
@@ -467,8 +505,11 @@ def _fee_summary(fee: dict) -> dict:
 async def tool_check_eligibility(args, ctx):
     p = ctx.get("profile") or {}
     st = ctx.get("conv_state") or {}
-    prog_arg = args.get("program") or st.get("active_program") or p.get("program_interest") or ""
-    prog_key = fees.find_program(str(prog_arg))
+    prog_arg, prog_key = _resolve_context_program(args, ctx)
+    if not prog_key and not args.get("program"):
+        scoped = _level_unknown_program_result(ctx)
+        if scoped:
+            return scoped
     # marks the student gave (saved, or typed in their messages); never a made-up or assumed value (v4.17.0)
     percent = _student_scores(
         {"percent": args.get("percent") if args.get("percent") not in (None, "") else None},
@@ -500,7 +541,7 @@ async def tool_check_eligibility(args, ctx):
                 pass
         if res_prog and not other_eval:
             try:
-                state_updates = {"active_program": res_prog}
+                state_updates = {"active_program": res_prog, "active_level": fees.program_level(res_prog)}
                 if ctx.get("conv_state") is not None:
                     ctx["conv_state"].update(state_updates)
                 await memory.update_conversation_state(ctx["session_id"], ctx.get("conversation_id"), **state_updates)
@@ -516,9 +557,69 @@ async def tool_start_guided_check(args, ctx):
     return {"status": "started", "note": "The steps are shown to the student now; do not ask anything yourself."}
 
 
+_EXPLICIT_FEE_ASK = re.compile(
+    r"\b(?:fees?|fess|tuition|cost|costly|expensive|higher|charge\w*|how\s+much|per\s+sem\w*|semester|"
+    r"pay(?:able)?|amount|slab\w*|scholarship\w*|waiver|concession\w*|discount|budget|afford|emi|loan|inr|rs\.?|"
+    r"karchu|kharch[a]?)\b|₹|ఫీజ[ుూ]?|ఫీస[ు]?|ఫీస్|శుల్క[ంా]|शुल्क|फ़ीस|फीस",
+    re.IGNORECASE,
+)
+
+
+def _strip_unasked_fees(data: dict, ctx: dict | None, *, include_fees: bool = False) -> dict:
+    """Withhold headline tuition/fee amounts unless the student explicitly asked about fees or money.
+    Direct tool unit tests with empty ctx['message'] continue receiving full fields.
+    """
+    if not isinstance(data, dict) or include_fees:
+        return data
+    msg = str((ctx or {}).get("message") or "").strip()
+    if not msg or _EXPLICIT_FEE_ASK.search(msg):
+        return data
+    cleaned = dict(data)
+    for k in (
+        "tuition_per_year", "tuition_per_semester", "yearly_increase",
+        "specialization_fee_per_year_from_year2", "annual_tuition", "scholarship_slabs",
+    ):
+        cleaned.pop(k, None)
+    if isinstance(cleaned.get("programs"), list):
+        stripped = []
+        for item in cleaned["programs"]:
+            if isinstance(item, dict):
+                row = dict(item)
+                for k in ("tuition_per_year", "annual_tuition", "yearly_increase", "tuition_per_semester"):
+                    row.pop(k, None)
+                stripped.append(row)
+            else:
+                stripped.append(item)
+        cleaned["programs"] = stripped
+    if isinstance(cleaned.get("comparison"), list):
+        fee_keys = (
+            "tuition_first_year", "tuition_first_year_after_scholarship", "per_semester_after_scholarship",
+            "sem1_total_payable", "sem2_total_payable", "first_year_total_payable", "yearly_increase",
+            "full_course_total",
+        )
+        cleaned["comparison"] = [
+            ({k: v for k, v in row.items() if k not in fee_keys} if isinstance(row, dict) else row)
+            for row in cleaned["comparison"]
+        ]
+        cleaned["instruction"] = (
+            "Compare strictly the two named options in a crisp side-by-side Markdown table (focus, core subjects, "
+            "labs, eligibility, duration, career paths). Do NOT mention rupee fee figures or ask about tuition "
+            "because the student did not ask for fees."
+        )
+    cleaned["fee_disclosure"] = (
+        "Withheld because the student did not ask for fees yet. Do NOT quote tuition figures; "
+        "highlight value/outcomes, Apply Online, WhatsApp connect, and eligibility or merit scholarships (up to 40%)."
+    )
+    return cleaned
+
+
 async def tool_get_program_info(args, ctx):
-    p = ctx.get("profile") or {}
-    return fees.program_info(args.get("program") or p.get("program_interest") or "")
+    prog_arg, prog_key = _resolve_context_program(args, ctx)
+    if not prog_key and not args.get("program"):
+        scoped = _level_unknown_program_result(ctx)
+        if scoped:
+            return _strip_unasked_fees(scoped, ctx)
+    return _strip_unasked_fees(fees.program_info(prog_arg), ctx)
 
 
 async def tool_get_special_concessions(args, ctx):
@@ -528,12 +629,12 @@ async def tool_get_special_concessions(args, ctx):
 async def tool_compare_programs(args, ctx):
     p = ctx.get("profile") or {}
     scores = _student_scores(args, ctx, "compare_programs")
-    return fees.compare_programs(
+    return _strip_unasked_fees(fees.compare_programs(
         args.get("program_a") or "", args.get("program_b") or "",
         percent=scores["percent"],
         board=args.get("board") or p.get("board") or "state_board",
         eapcet_rank=scores["eapcet_rank"],
-        jee_percentile=scores["jee_percentile"])
+        jee_percentile=scores["jee_percentile"]), ctx)
 
 
 async def tool_share_fee_estimate(args, ctx):
@@ -566,7 +667,9 @@ async def tool_share_fee_estimate(args, ctx):
 
 
 async def tool_list_programs(args, ctx):
-    return fees.list_programs()
+    st = (ctx or {}).get("conv_state") or {}
+    level = (args or {}).get("level") or fees.said_study_level((ctx or {}).get("message") or "") or st.get("active_level")
+    return _strip_unasked_fees(fees.list_programs(level=level), ctx)
 
 
 async def tool_search_university_info(args, ctx):
@@ -866,14 +969,35 @@ async def tool_book_campus_visit(args, ctx):
     return await tool_request_campus_visit_callback(args, ctx)
 
 
+def _display_whatsapp(raw: str | None, fallback_phone: str) -> str:
+    """Format configured WhatsApp digits cleanly without hardcoding numbers."""
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        num = digits[2:]
+        return f"+91 {num[:3]} {num[3:6]} {num[6:]}"
+    return digits or fallback_phone
+
+
 async def tool_get_contact_and_apply_links(args, ctx):
+    args = args or {}
     out = {"status": "ok", "apply_online": config.APPLY_URL, "phone": config.ADMISSIONS_PHONE,
            "email": config.ADMISSIONS_EMAIL, "fee_calculator": config.FEE_PORTAL_URL}
-    if re.search(r"visit|tour|campus", str(args.get("topic") or ""), re.IGNORECASE):
+    topic = str(args.get("topic") or "").strip()
+    if args.get("mode"):
+        out["mode"] = str(args["mode"])
+    if args.get("target_program"):
+        out["target_program"] = str(args["target_program"])
+    if args.get("mode") == "admissions":
+        out["visit_phone"] = config.CAMPUS_VISIT_PHONE
+    elif args.get("include_visit") or re.search(r"visit|tour|campus", topic, re.IGNORECASE):
         out["campus_visit"] = campus_visit_contacts()
     if config.ADMISSIONS_WHATSAPP:
-        text = urllib.parse.quote("Hi, I have a question about SR University admissions: "
-                                  + (args.get("topic") or ""))
+        text = urllib.parse.quote(
+            f"Hi, I want admission details for {topic} at SR University"
+            if topic and "admission" not in topic.lower()
+            else ("Hi, I have a question about SR University admissions" + (f": {topic}" if topic else ""))
+        )
+        out["whatsapp_number"] = _display_whatsapp(config.ADMISSIONS_WHATSAPP, config.ADMISSIONS_PHONE)
         out["whatsapp"] = f"https://wa.me/{config.ADMISSIONS_WHATSAPP}?text={text}"
     return out
 
@@ -899,7 +1023,7 @@ async def tool_get_university_videos(args, ctx):
             "type": "video_recommendations",
             "title": f"Official SR University Videos: {topic}" if topic else "Official SR University Video Tours",
             "channel_name": "SR University Official",
-            "channel_url": config.YOUTUBE_CHANNEL_URL,
+            "channel_url": "https://www.youtube.com/@SRUniversity/videos",
             "videos": videos,
         }
     except Exception as exc:
@@ -974,9 +1098,9 @@ TOOLS = {
         "parameters_json_schema": _obj({"program": _PROGRAM, "percent": _PERCENT}, ["program"])}),
     "start_guided_check": (tool_start_guided_check, "Starting your eligibility check", {
         "description": "Starts the step-by-step eligibility / scholarship / fee check (board first, then stage, "
-                       "then marks out of that board's total). Call when the student wants to join, check "
-                       "eligibility, know their scholarship or their fee, or agrees to such a check, and their marks "
-                       "with board are not known yet. Never ask for marks, total marks or the board yourself.",
+                       "then marks out of that board's total). Call when the student wants to join, explore admission, "
+                       "check eligibility, know their scholarship or fee, or agrees to such a check, and marks+board "
+                       "are not known yet. Never ask for marks, total marks or the board yourself.",
         "parameters_json_schema": _obj({"program": {"type": "string",
                                                     "description": "programme if the student named one, else empty"}})}),
     "get_program_info": (tool_get_program_info, "Looking up the course", {
@@ -985,10 +1109,9 @@ TOOLS = {
                        "'scholarship slabs for B.Tech'.",
         "parameters_json_schema": _obj({"program": _PROGRAM}, ["program"])}),
     "compare_programs": (tool_compare_programs, "Comparing the two courses", {
-        "description": "Side-by-side comparison of two courses across eligibility, duration, tuition, scholarship, "
-                       "year 1 total, and full course total. Use whenever the student compares two courses "
-                       "(e.g. 'CSE vs ECE', 'CSE vs Civil', 'BBA vs MBA', 'which is cheaper'). Pair with "
-                       "search_university_info or handbook passages for curriculum and career focus.",
+        "description": "Side-by-side comparison of ANY two SRU programmes or specialisations (focus, core curriculum, "
+                       "labs, eligibility, careers, plus tuition/scholarship only when fees are asked). "
+                       "Use for 'CSE AIML vs CSE Robotics', 'CSE vs ECE fee', 'which is better'.",
         "parameters_json_schema": _obj({
             "program_a": _PROGRAM, "program_b": _PROGRAM, "percent": _PERCENT,
             "board": {"type": "string", "enum": ["state_board", "cbse"]},
@@ -996,13 +1119,16 @@ TOOLS = {
             ["program_a", "program_b"])}),
     "get_special_concessions": (tool_get_special_concessions, "Checking special concessions", {
         "description": "Official special fee concessions other than merit: sibling, girl child, single "
-                       "parent, defence, sports, disability, staff children and others. Returns the "
-                       "matching categories and the full official list.",
+                       "parent, defence, police, sports, ncc, disability, staff children, other states, AP, lateral "
+                       "entry, and others. Call proactively whenever the student hints at home state, family, sports, "
+                       "or financial need.",
         "parameters_json_schema": _obj({"category": {
-            "type": "string", "description": "What the student asked about, e.g. 'state level sports', 'sibling'."}})}),
+            "type": "string", "description": "What the student asked about or hinted, e.g. 'other states', 'state level sports', 'sibling'."}})}),
     "list_programs": (tool_list_programs, "Looking up programs", {
-        "description": "Lists programs with tuition and minimum marks. Use when the student has not chosen a course.",
-        "parameters_json_schema": _obj({})}),
+        "description": "Lists programs with tuition and minimum marks. Filter by level ('ug' or 'pg') when the student "
+                       "asks about undergraduate or postgraduate programmes, or when they have not chosen a course.",
+        "parameters_json_schema": _obj({"level": {"type": "string", "enum": ["ug", "pg"],
+                                                  "description": "Optional study level filter: 'ug' or 'pg'."}})}),
     "search_university_info": (tool_search_university_info, "Searching university information", {
         "description": "Searches official SRU documents for anything that is NOT a fee calculation: "
                        "hostel rules, placements, documents, dates, transport, accreditation, refund policy, campus "
@@ -1088,8 +1214,14 @@ ACTION_TOOLS = {"request_counsellor_callback", "request_campus_visit_callback", 
 
 _RE_COMPARE = re.compile(r"\b(?:vs|versus|compare|comparison|cheaper|difference\s+between)\b", re.I)
 _RE_CONCESSION = re.compile(
-    r"\b(?:concession\w*|sibling|girl\s+child|single\s+parent|orphan|defen[cs]e|sports|"
-    r"disab\w*|staff\s+child|alumni|other\s+state|special\s+category)\b", re.I
+    r"\b(?:concession\w*|sibling|brother\s+at\s+sru|sister\s+at\s+sru|only\s+girl|girl\s+child|only\s+daughter|"
+    r"single\s+(?:parent|mother|father)|orphan|defen[cs]e|army|navy|air\s*force|crpf|martyr|police|ncc|"
+    r"sports|athlete|national\s+player|international\s+player|disab\w*|pwd|differently\s+abled|"
+    r"staff\s+child|alumni|sr\s+junior|lateral\s+entry|ecet|diploma|other\s+state|special\s+category|"
+    r"financial\s+(?:problem|issue|help|aid|crisis)|can'?t\s+afford|cannot\s+afford|too\s+expensive|costly|budget|discount|"
+    r"andhra\s+pradesh|from\s+ap|delhi|mumbai|pune|maharashtra|bihar|patna|odisha|kolkata|west\s+bengal|"
+    r"bengaluru|bangalore|karnataka|chennai|tamil\s*nadu|kerala|gujarat|rajasthan|uttar\s+pradesh|madhya\s+pradesh|"
+    r"jharkhand|chhattisgarh|punjab|haryana|assam|nepal|bhutan)\b", re.I
 )
 _RE_SHARE = re.compile(r"\b(?:share|whatsapp|send\s+(?:this|it)\s+to\s+(?:my\s+)?(?:father|mother|parents?|dad|mom))\b", re.I)
 _RE_FEE = re.compile(
@@ -1097,7 +1229,18 @@ _RE_FEE = re.compile(
     r"bus\s+fee|transport\s+fee|eapcet|eamcet|jee|ib\s+score|marks?|percent\w*|%)\b", re.I
 )
 _RE_ELIG = re.compile(r"\b(?:eligib\w*|qualify|can\s+i\s+join|minimum\s+marks?|cutoff|cut-off|bipc|mpc|mec)\b", re.I)
-_RE_PROGS = re.compile(r"\b(?:programs?|programmes?|courses?|branch(?:es)?|offer(?:ed)?|speciali[sz]ations?)\b", re.I)
+_RE_PROGS = re.compile(
+    r"\b(?:programs?|programmes?|courses?|branch(?:es)?|offer(?:ed)?|speciali[sz]ations?|"
+    r"ug|pg|under\s*-?\s*grad\w*|post\s*-?\s*grad\w*|bachelor(?:'?s)?|master(?:'?s)?)\b",
+    re.I,
+)
+_RE_DOMAIN_HINT = re.compile(
+    r"\b(?:biolog\w*|biotech\w*|medical|pharma\w*|health\w*|agri\w*|farming|food\s+tech|coding|programming|software|"
+    r"artificial\s+intelligence|robotics|data\s+science|cyber\s*security|quantum|vlsi|embedded|iot|electronics|"
+    r"electrical|ev\b|mechanical|civil|construction|business|management|finance|marketing|commerce|accounting|"
+    r"design|ui\s*/?\s*ux|hospitality|career\s+options?|confused|options\s+after|which\s+stream|exploring)\b",
+    re.I,
+)
 _RE_FACULTY = re.compile(
     r"\b(?:faculty|professors?|prof\.?|hod|head\s+of|deans?|teachers?|dr\.?\s+[a-z]+|who\s+teaches|research\s+area)\b",
     re.I,
@@ -1167,8 +1310,6 @@ def select_tools_for_message(
         add("update_contact_details")
     if _RE_COMPARE.search(text):
         add("compare_programs")
-        add("get_program_info")
-        add("search_university_info")
     if _RE_CONCESSION.search(text):
         add("get_special_concessions")
     if _RE_SHARE.search(text) and pr.get("last_fee"):
@@ -1191,6 +1332,8 @@ def select_tools_for_message(
     if _RE_PROGS.search(text):
         add("list_programs")
         add("get_program_info")
+    elif _RE_DOMAIN_HINT.search(text):
+        add("list_programs")
     if _RE_REMEMBER.search(text):
         add("remember_student_details")
     # v4.17.1: the read-only tools of the previous answer, so a follow-up or a challenge can re-check its evidence
@@ -1203,6 +1346,8 @@ def select_tools_for_message(
     add("start_guided_check")
     if not pending:
         add("request_counsellor_callback")
+    if (st.get("admission_intent") or fees.find_program(text)) and len(selected) < max_tools:
+        add("get_contact_and_apply_links")
 
     if not selected:
         add("search_university_info")

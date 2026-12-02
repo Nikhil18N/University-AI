@@ -90,7 +90,7 @@ class TestSecurityAudit(unittest.IsolatedAsyncioTestCase):
             "https://sru.edu.in",
             "https://www.sru.edu.in",
             "https://admissions.sru.edu.in",
-            "https://apply.sru.edu.in",
+            "https://admission.sru.edu.in",
             "https://portal.sru.edu.in",
         ]
         for origin in allowed:

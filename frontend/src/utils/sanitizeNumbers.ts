@@ -8,6 +8,28 @@ export function sanitizeHelplineNumbers(text: string): string {
   if (!text) return text;
   let out = text;
 
+  // 0a. Repair malformed WhatsApp URLs containing '+' or spaces/hyphens (e.g. wa.me/+91 833 100 3030 -> wa.me/918331003030)
+  out = out.replace(
+    /(https?:\/\/(?:wa\.me|api\.whatsapp\.com)\/)(\+?\d[\d\s-]{7,18}\d)(?=[/?#&\s)\]]|$)/gi,
+    (_m, prefix, rawNum) => {
+      const digits = rawNum.replace(/\D/g, "");
+      if (!digits) return prefix;
+      return `${prefix}${digits.length === 10 ? "91" + digits : digits}`;
+    }
+  );
+
+  // 0b. Normalize legacy apply portal links to official https://admission.sru.edu.in/
+  out = out.replace(/https?:\/\/apply\.sru\.edu\.in\/?/gi, "https://admission.sru.edu.in/");
+  out = out.replace(/\bapply\.sru\.edu\.in\b/gi, "admission.sru.edu.in");
+
+  // Protect URLs so phone formatting regexes below never inject spaces or '+' inside href targets
+  const protectedUrls: string[] = [];
+  out = out.replace(/(?:https?:\/\/|tel:|mailto:)[^\s)\]>]+/gi, (match) => {
+    const token = `\uE000URL_${protectedUrls.length}\uE001`;
+    protectedUrls.push(match);
+    return token;
+  });
+
   // 1. Campus visit guidance text block with old contacts
   out = out.replace(
     /(?:-\s*)?Call\s+0870-2818333\s+or\s+0870-2818311\s*\n\s*(?:-\s*)?Call\s+or\s+WhatsApp\s+\+?91\s*70750\s*10336/gi,
@@ -94,6 +116,11 @@ export function sanitizeHelplineNumbers(text: string): string {
 
   // Clean up any double spaces before punctuation
   out = out.replace(/[ \t]{2,}/g, " ").replace(/\s+\./g, ".");
+
+  // Restore protected URLs unmodified
+  if (protectedUrls.length > 0) {
+    out = out.replace(/\uE000URL_(\d+)\uE001/g, (_m, idx) => protectedUrls[Number(idx)] ?? "");
+  }
 
   return out;
 }

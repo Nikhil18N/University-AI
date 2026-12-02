@@ -88,7 +88,7 @@ def _synthesize_guided_response(
             "Your academic score makes you **strongly eligible to apply** for admissions at SR University!\n\n"
             "However, admission is strictly merit-based and subject to seat availability, document verification, and official counselling. "
             "SR University never guarantees or reserves seats unconditionally for any score.\n\n"
-            f"We encourage you to submit your application early at **{_APPLY_HOST}** or connect with our Admissions Office at **{config.ADMISSIONS_PHONE}**."
+            f"We encourage you to submit your application early at [{_APPLY_HOST}]({config.APPLY_URL}) or connect with our Admissions Office at **{config.ADMISSIONS_PHONE}**."
         )
         return ans
 

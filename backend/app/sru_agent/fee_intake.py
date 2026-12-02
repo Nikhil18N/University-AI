@@ -154,20 +154,17 @@ def _num(value):
 
 
 def _program_level(prog_key: str | None) -> str | None:
-    if not prog_key:
-        return None
-    return fees.load_data()["programs"].get(prog_key, {}).get("level", "ug")
+    return fees.program_level(prog_key)
 
 
-_LEVEL_UG = re.compile(r"\b(?:ug|under\s*-?\s*grad\w*|bachelor'?s?)\b", re.IGNORECASE)
-_LEVEL_PG = re.compile(r"\b(?:pg|post\s*-?\s*grad\w*|master'?s?)\b", re.IGNORECASE)
+_LEVEL_UG = fees._STUDY_LEVEL_UG
+_LEVEL_PG = fees._STUDY_LEVEL_PG
 _LEVEL_CHIPS = {"ug": ("B.Tech", "BBA", "BCA", "B.Sc Agriculture"), "pg": ("MBA", "MCA", "M.Tech", "M.Sc")}
 
 
 def said_level(message: str | None) -> str | None:
     """"ug" / "pg" when the message names exactly one study level ("Undergraduate (UG)", "PG courses")."""
-    ug, pg = bool(_LEVEL_UG.search(message or "")), bool(_LEVEL_PG.search(message or ""))
-    return "ug" if ug and not pg else "pg" if pg and not ug else None
+    return fees.said_study_level(message)
 
 
 def _uses_entrance(prog_key: str | None) -> bool:
@@ -897,6 +894,28 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
         if v not in (None, "") and k not in ("generic_btech", "needs_marks_confirmation"):
             known[k] = v
 
+    # Study-level switch without naming a specific programme ("Calculate my scholarship for PG", "UG fees"):
+    # never inherit a stale programme from the opposite level.
+    level_now = said_level(message)
+    if level_now and not said.get("program"):
+        prev_key = fees.find_program(str(known.get("program") or ""))
+        if prev_key and _program_level(prev_key) != level_now:
+            known.pop("program", None)
+            intake.pop("program", None)
+            intake.pop("waiting_for", None)
+            intake.pop("pending_raw_marks", None)
+            intake.pop("ack_shown", None)
+            if level_now == "pg":
+                for k_clr in (
+                    "percent", "board", "board_label", "board_key", "academic_stage", "stage_label",
+                    "raw_marks", "max_marks", "is_projected", "admission_route", "route_label",
+                    "eapcet_rank", "jee_percentile", "ib_score", "pending_raw_marks", "generic_btech",
+                    "degree_interest", "stream",
+                ):
+                    known.pop(k_clr, None)
+                    intake.pop(k_clr, None)
+        known["level_choice"] = level_now
+
     # Programme switch detection
     if said.get("program") and intake.get("program"):
         old_prog_key = fees.find_program(str(intake["program"]))
@@ -1200,7 +1219,7 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
                                                      step_label="Preferred Programme", level="ug")
             else:
                 # v4.19.1: the study level first (UG or PG), then only that level's programmes.
-                level = said_level(message) or intake.get("level_choice")
+                level = said_level(message) or known.get("level_choice") or intake.get("level_choice")
                 if level:
                     state["level_choice"] = level
                     text = (f"Sure{name_bit}! Which **{'undergraduate' if level == 'ug' else 'postgraduate'}** "

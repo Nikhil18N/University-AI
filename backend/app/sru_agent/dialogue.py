@@ -324,6 +324,12 @@ def _rewrite(message: str, state: dict | None, profile_updates: dict | None = No
 def _ask_program(intent: str, state: dict, name: str | None = None) -> dict:
     state.update(step="program", intent=intent)
     name_bit = f", {name}" if name else ""
+    if state.get("level") == "pg":
+        if intent == "join":
+            text = f"That's great{name_bit}! Which postgraduate programme are you interested in joining at SR University?"
+        else:
+            text = f"Sure{name_bit}! Which postgraduate programme are you looking for?"
+        return _ask(text, ["MBA", "MCA", "M.Tech", "M.Sc"], state)
     if state.get("goal") == "fees":
         text = (f"Sure, I can help you with that{name_bit}! Which programme are you interested in? "
                 f"Are you looking for B.Tech or another course?")
@@ -792,7 +798,8 @@ def _broad_fee(message: str) -> bool:
     years = re.findall(r"\b(20\d\d)\b", low)
     if any(y != config.ADMISSION_YEAR[:4] for y in years):
         return False  # another academic year: the future-year reply handles it
-    rest = _strip_filler(_DEGREE_WORDS.sub(" ", low))
+    cleaned = fees._STUDY_LEVEL_PG.sub(" ", fees._STUDY_LEVEL_UG.sub(" ", _DEGREE_WORDS.sub(" ", low)))
+    rest = _strip_filler(cleaned)
     return bool(rest) and bool(_FEE_ONLY.fullmatch(rest))
 
 
@@ -980,6 +987,16 @@ def _decide(message: str, conv_state: dict, profile: dict, name: str | None = No
     step = state.get("step")
     low = _norm(message)
     program_now = _program_in(message)
+    level_now = fees.said_study_level(message)
+    if level_now and not program_now:
+        if state.get("program") and fees.program_level(state.get("program")) != level_now:
+            state = {
+                **({"asked_topics": state["asked_topics"]} if state.get("asked_topics") else {}),
+                "level": level_now,
+            }
+            step = None
+        else:
+            state["level"] = level_now
 
     # ---- 1. An answer to our own last question -------------------------------------------------------
     if step:
@@ -1126,12 +1143,12 @@ def _decide(message: str, conv_state: dict, profile: dict, name: str | None = No
         if state.get("program"):
             key = state["program"]
             return _rewrite(f"{fees.clean_program_name(key)} fees", {"program": key}, {"program_interest": key})
-        if conv_state.get("active_topic") in ("hostel", "transport"):
+        if conv_state.get("active_topic") in ("hostel", "transport") and not level_now:
             # The conversation is about the hostel / transport: "what is the fee?" means that fee.
             topic = conv_state["active_topic"]
             fee_aspect = next(a for a in TOPICS[topic]["aspects"] if "fee" in a[0].lower())
             return _rewrite(fee_aspect[2], {k: v for k, v in state.items() if k != "goal"})
-        if _DEGREE_WORDS.search(message or ""):
+        if _DEGREE_WORDS.search(message or "") and level_now != "pg":
             return _ask_branch("explore", state)
         return _ask_program("explore", state, name)
 
@@ -1149,7 +1166,10 @@ def _decide(message: str, conv_state: dict, profile: dict, name: str | None = No
         return _resolve_special("__journey_process__", {**state, "program": key} if key else state, profile, message)
 
     if wants_join or asks_eligibility:
-        key = program_now or ((state.get("program") or profile.get("program_interest")) if asks_eligibility else None)
+        prof_prog = profile.get("program_interest")
+        if level_now and prof_prog and fees.program_level(prof_prog) != level_now:
+            prof_prog = None
+        key = program_now or ((state.get("program") or prof_prog) if asks_eligibility else None)
         if key and key not in fees.load_data()["programs"]:
             key = None
         marks = _read_marks(message, state)
@@ -1164,7 +1184,8 @@ def _decide(message: str, conv_state: dict, profile: dict, name: str | None = No
         if not asks_eligibility:
             state.update(goal=None)
             return _ask_program("join", state, name)
-        if marks.get("percent") is not None and marks["percent"] < eligibility.lowest_minimum_any_program("ug"):
+        min_check_level = level_now or "ug"
+        if marks.get("percent") is not None and marks["percent"] < eligibility.lowest_minimum_any_program(min_check_level):
             # Below the lowest minimum of every programme: say so now, whatever the programme.
             known = {"percent": marks["percent"], "raw_marks": marks.get("raw"), "max_marks": marks.get("max")}
             out = fee_intake.format_ineligible_response(known, {})
@@ -1174,14 +1195,16 @@ def _decide(message: str, conv_state: dict, profile: dict, name: str | None = No
         if asks_eligibility and not wants_join:
             # "What is the eligibility criteria?": the overview from the data, then which programme.
             state.update(step="program", intent="join", goal="eligibility")
-            if profile.get("percent") is not None:
+            eff_pct = fees.pg_degree_percent(profile) if level_now == "pg" else profile.get("percent")
+            prog_chips = ["MBA", "MCA", "M.Tech", "M.Sc"] if level_now == "pg" else ["B.Tech CSE", "BBA", "MBA", "B.Sc Agriculture"]
+            if eff_pct is not None:
                 # Marks already given: do not ask again, only the programme is missing.
-                pct = eligibility.show_percent(float(profile["percent"]))
+                pct = eligibility.show_percent(float(eff_pct))
                 return _ask(f"I have your marks (**{pct}**). Admission eligibility depends on the programme, because "
                             f"the minimum marks differ between programmes. Which programme are you interested in?",
-                            ["B.Tech CSE", "BBA", "MBA", "B.Sc Agriculture"], state)
+                            prog_chips, state)
             return _ask(eligibility.overview_text() + "\n\nWhich programme are you interested in? Share your marks and "
-                        "I'll check your eligibility for it.", ["B.Tech CSE", "BBA", "MBA", "B.Sc Agriculture"], state)
+                        "I'll check your eligibility for it.", prog_chips, state)
         return _ask_program("join", state)
 
     # ---- 3. Broad topic / programme ------------------------------------------------------------------

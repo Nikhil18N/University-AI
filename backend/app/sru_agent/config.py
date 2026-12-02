@@ -93,16 +93,22 @@ AGENT_BACKGROUND_WRITES = _flag("AGENT_BACKGROUND_WRITES", "true")
 # Where leads are saved. Default = the backend's own existing endpoint.
 LEADS_API_URL = os.getenv("LEADS_API_URL", "http://127.0.0.1:8000/api/v1/leads")
 
+def _wa_digits(raw: str | None) -> str:
+    """Normalize a WhatsApp phone/env value to digits only so wa.me links never break on spaces or '+'."""
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    return ("91" + digits) if len(digits) == 10 else digits
+
+
 ADMISSION_YEAR = os.getenv("ADMISSION_YEAR", "2027-28")
 APPLY_URL = os.getenv("APPLY_URL", "https://admission.sru.edu.in/")
 ADMISSIONS_PHONE = os.getenv("ADMISSIONS_PHONE", "833 100 3030")
 ADMISSIONS_EMAIL = os.getenv("ADMISSIONS_EMAIL", "info@sru.edu.in")
 # Digits only, with country code, e.g. 9198XXXXXXXX.
-ADMISSIONS_WHATSAPP = os.getenv("ADMISSIONS_WHATSAPP", "918331003030")
+ADMISSIONS_WHATSAPP = _wa_digits(os.getenv("ADMISSIONS_WHATSAPP", "918331003030"))
 # Campus visits are arranged by the admissions team (sru.edu.in/visit-us, checked 17 Nov 2026).
 # SRU Buddy never books or confirms a visit; it shares these contacts or passes on a callback request.
 CAMPUS_VISIT_PHONE = os.getenv("CAMPUS_VISIT_PHONE", "833 100 4040")
-CAMPUS_VISIT_WHATSAPP = os.getenv("CAMPUS_VISIT_WHATSAPP", "918331004040")
+CAMPUS_VISIT_WHATSAPP = _wa_digits(os.getenv("CAMPUS_VISIT_WHATSAPP", "918331004040"))
 CAMPUS_VISIT_URL = os.getenv("CAMPUS_VISIT_URL", "https://sru.edu.in/visit-us")
 CAMPUS_ADDRESS = os.getenv("CAMPUS_ADDRESS", "SR University, Ananthasagar, Hasanparthy, Warangal Urban 506371, Telangana")
 FEE_PORTAL_URL = os.getenv("FEE_PORTAL_URL", "https://sru.edu.in/fee-scholarship/")

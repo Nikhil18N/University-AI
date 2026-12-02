@@ -666,6 +666,17 @@ def resolve_program(*candidates) -> str | None:
     return None
 
 
+def _compatible_ctx_program(msg: str, ctx_prog: str | None, active_level: str | None = None) -> str | None:
+    """Only reuse context programme if the message/active level doesn't conflict with its study level."""
+    if not ctx_prog:
+        return None
+    target_lvl = fees.said_study_level(msg) or active_level
+    prog_lvl = fees.program_level(ctx_prog)
+    if target_lvl and not fees.find_program(msg) and prog_lvl and prog_lvl != target_lvl:
+        return None
+    return ctx_prog
+
+
 def decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict | None:
     """What the fee agent does with this message, or None. Adds the visible plan for the lowest-fee goal."""
     result = _decide(message, state, profile, ctx)
@@ -691,6 +702,14 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
     seed = ctx.get("seed", "") + msg
     st = dict(state) if state else None
     active = bool(st and st.get("active"))
+    active_level = ctx.get("active_level")
+    said_lvl = fees.said_study_level(msg)
+    named_msg_prog = fees.find_program(msg)
+    compat_ctx_prog = _compatible_ctx_program(msg, ctx.get("program"), active_level)
+    if active and st.get("program") and not named_msg_prog:
+        st_lvl = fees.program_level(st.get("program"))
+        if st_lvl and ((said_lvl and said_lvl != st_lvl) or (active_level and active_level != st_lvl and not _CONTINUE.search(msg))):
+            return None
     aw0 = (st or {}).get("awaiting") if active else None
     picked_list = fee_plan.find_concessions(msg)
     picked = picked_list[-1] if picked_list else (fee_plan.find_concession(msg) or ctx.get("fuzzy_concession"))
@@ -699,7 +718,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
 
     # ---- entry points (work whether or not an evaluation is running) ---------------------------------------
     if _SPECIAL.search(msg) and not picked:
-        st = st if active else new_state(resolve_program(ctx.get("program")), "special_consideration")
+        st = st if active else new_state(resolve_program(compat_ctx_prog), "special_consideration")
         st.update(concession_decided=False)
         lead = ("Your special consideration can be evaluated for an additional fee concession. Let's collect the "
                 "relevant details before working out your final payable fee.")
@@ -708,7 +727,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
     if _LOWEST.search(msg) and not picked and not re.search(r"\b(?:hostel|mess|bus|transport)\b", msg, re.IGNORECASE):
         if not active:
             st = new_state(None, "lowest_fee", scholarship="yes")
-            key = resolve_program(msg, ctx.get("program"))
+            key = resolve_program(msg, compat_ctx_prog)
             if key:
                 _set_program(st, key, msg if fees.find_program(msg) else ctx.get("program_text"))
         elif fees.find_program(msg):
@@ -720,7 +739,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
     if picked and (aw0 == "concession"
                    or re.search(r"\b(?:apply|add|concession|consideration|select|choose|use)\b", msg, re.IGNORECASE)):
         if not active:
-            st = new_state(resolve_program(ctx.get("program")), "concession")
+            st = new_state(resolve_program(compat_ctx_prog), "concession")
         named_text = re.sub(r'"[^"]*"', " ", msg)
         named = fees.find_program(named_text)   # "... to my B.Tech CSE fee" (not the label)
         if named:
@@ -766,7 +785,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
 
     wants_final = bool(_FINAL.search(msg)) and not (
         not active and re.search(r"\b(?:hostel|mess|bus|transport|exam|application)\b", msg, re.IGNORECASE))
-    inferred_prog = resolve_program(msg, ctx.get("program"))
+    inferred_prog = resolve_program(msg, compat_ctx_prog)
     if wants_final and not active and ctx.get("evaluate_first") and not has_marks(profile, program=inferred_prog) \
             and _PAY_Q.search(msg) and not _EXPLICIT_FINAL.search(msg):
         # v4.15.0: "how much do I pay for AI & Robotics?" from a student with no marks yet is a fee question: the
@@ -779,7 +798,7 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
         if active and st.get("awaiting") == "concession":
             st["concession_decided"] = True     # "show my final fee" instead of picking a category
         if not active:
-            program = resolve_program(msg, ctx.get("program"))
+            program = resolve_program(msg, compat_ctx_prog)
             st = new_state(program, "final_request", scholarship="yes" if has_marks(profile, program=program) else None,
                            hostel=ctx.get("hostel"), transport=ctx.get("transport"))
             if ctx.get("selected_concession"):
@@ -788,7 +807,9 @@ def _decide(message: str, state: dict | None, profile: dict, ctx: dict) -> dict 
             _set_program(st, fees.find_program(msg), msg)
         if not st.get("program"):
             st["want_final"] = True
-            return _ask(st, "program", "Sure! Which programme should the fee summary be for?", PROGRAM_CHIPS)
+            ask_lvl = said_lvl or active_level
+            prog_chips = ["MBA", "MCA", "M.Tech", "M.Sc"] if ask_lvl == "pg" else PROGRAM_CHIPS
+            return _ask(st, "program", "Sure! Which programme should the fee summary be for?", prog_chips)
         chart_request = (ctx.get("offer") == "fee_chart" and _YES.match(msg)) or re.search(
             r"\b(?:fee\s+chart|prepare)\b", msg, re.IGNORECASE)
         missing_marks = not has_marks(profile, program=st.get("program")) and st.get("scholarship") != "no"
@@ -1037,10 +1058,12 @@ def _about_my_evaluation(msg: str, st: dict | None, profile: dict, ctx: dict, se
     return None
 
 
-def resume_chip(state: dict | None) -> str | None:
+def resume_chip(state: dict | None, active_level: str | None = None) -> str | None:
     """The chip that brings the student back to an unfinished evaluation after a side question."""
     if state and state.get("active") and not state.get("final_shown") and state.get("awaiting") \
             and state.get("awaiting") != "scholarship_steps":
+        if active_level and state.get("program") and fees.program_level(state.get("program")) != active_level:
+            return None
         return RESUME
     return None
 
@@ -1074,11 +1097,11 @@ def _after_scholarship(state: dict, profile: dict, assessment_text: str, eligibl
     target_prog = fees.find_program(str(program)) if program else None
     if st.get("active"):
         if target_prog and st.get("program") and st["program"] != target_prog:
-            if st.get("final_shown"):
-                # A finished evaluation belonged to a different programme: start a fresh evaluation here.
+            if st.get("final_shown") or fees.is_pg_program(st.get("program")) != fees.is_pg_program(target_prog):
+                # A finished evaluation (or one at the other study level, UG <-> PG) starts fresh here.
                 st = new_state(target_prog, "eligibility", scholarship="yes")
                 return _after_first_result(st, profile, assessment_text, eligible, seed)
-            set_program(st, target_prog)
+            _set_program(st, target_prog)
         st["scholarship"] = "yes"
         if st.get("final_shown"):
             return final(st, profile, assessment_text)

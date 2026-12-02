@@ -232,7 +232,11 @@ function MessageBubble({
               autoFocus
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Escape") setIsEditing(false);
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsEditing(false);
+                }
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) submitEdit(e);
               }}
             />

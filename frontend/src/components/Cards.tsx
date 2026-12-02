@@ -67,6 +67,14 @@ export function ComparisonCard({ card }: CardProps) {
               </span>
               <p>{col.labs}</p>
             </div>
+            {col.eligibility && (
+              <div className="col-section">
+                <span className="section-label">
+                  <AwardIcon size={13} /> Eligibility &amp; Duration:
+                </span>
+                <p>{col.eligibility}</p>
+              </div>
+            )}
             <div className="col-advantage">
               <span><SparklesIcon size={13} /> Key Edge:</span> {col.key_advantage}
             </div>
@@ -932,35 +940,49 @@ export function FacultyCard({ card }: CardProps) {
 
 export function AgentContactLinksCard({ card }: CardProps) {
   const d = card.data || {};
-  if (d.campus_visit) return <VisitContactCard card={card} />;
-  const admissionsNum = "833 100 3030";
-  const admissionsClean = "8331003030";
+  if (d.campus_visit && d.mode !== "admissions") return <VisitContactCard card={card} />;
+  const admissionsNum = d.phone || "833 100 3030";
+  const rawDigits = String(admissionsNum).replace(/\D/g, "");
+  const admissionsClean = rawDigits.length >= 10 ? rawDigits.slice(-10) : "8331003030";
   const rawWa = d.whatsapp || "";
   const whatsappUrl = rawWa
-    ? rawWa.replace(/wa\.me\/(?:\+?91)?\d+/g, `wa.me/91${admissionsClean}`)
+    ? rawWa.replace(/wa\.me\/\+?[\d\s-]+/g, `wa.me/91${admissionsClean}`)
     : `https://wa.me/91${admissionsClean}?text=${encodeURIComponent("Hi, I have a question about SR University admissions.")}`;
+  const targetProg = d.target_program ? String(d.target_program) : "";
 
   return (
     <div className="rich-card agent-action-card contact-card">
       <div className="card-header">
         <span className="card-badge">
-          📞 Direct Contacts
+          {targetProg ? "🎯 Fast-Track Admissions" : "📞 Direct Contacts"}
         </span>
-        <h4 className="card-title">SR University Admissions Office</h4>
+        <h4 className="card-title">
+          {targetProg ? `${targetProg} — Admissions Connect` : "SR University Admissions Office"}
+        </h4>
       </div>
       <div className="agent-contacts-row">
-        <a href={`tel:${admissionsClean}`} className="agent-contact-pill">
-          📞 Call {admissionsNum}
-        </a>
-        <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="agent-contact-pill wa">
-          💬 WhatsApp Us
-        </a>
         {d.apply_online && (
           <a href={d.apply_online} target="_blank" rel="noopener noreferrer" className="agent-contact-pill primary">
             📝 Apply Online 2027-28
           </a>
         )}
+        <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="agent-contact-pill wa">
+          💬 Chat on WhatsApp
+        </a>
+        <a href={`tel:${admissionsClean}`} className="agent-contact-pill">
+          📞 Call {admissionsNum}
+        </a>
+        {d.email && (
+          <a href={`mailto:${d.email}`} className="agent-contact-pill">
+            ✉️ {d.email}
+          </a>
+        )}
       </div>
+      {d.visit_phone && (
+        <div style={{ marginTop: 8, fontSize: "0.78rem", opacity: 0.8 }}>
+          Campus Visit Helpline (Call or WhatsApp): <strong>{d.visit_phone}</strong>
+        </div>
+      )}
     </div>
   );
 }

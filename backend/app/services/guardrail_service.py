@@ -102,6 +102,65 @@ URL_PATTERN = re.compile(
 OFFICIAL_ALLOWED_DOMAINS = ("sru.edu.in", "admission.sru.edu.in", "wa.me", "maps.google.com")
 
 
+def normalize_official_links(text: str) -> str:
+    """Normalize legacy apply links and repair spaced/plus-prefixed wa.me URLs."""
+    if not text:
+        return text
+    out = re.sub(r"https?://apply\.sru\.edu\.in/?", "https://admission.sru.edu.in/", text, flags=re.I)
+    out = re.sub(r"\bapply\.sru\.edu\.in\b", "admission.sru.edu.in", out, flags=re.I)
+
+    def _fix_wa(m: re.Match) -> str:
+        digits = re.sub(r"\D", "", m.group(2))
+        if not digits:
+            return m.group(1)
+        if len(digits) == 10:
+            digits = "91" + digits
+        return f"{m.group(1)}{digits}"
+
+    return re.sub(
+        r"(https?://(?:wa\.me|api\.whatsapp\.com)/)(\+?\d[\d\s-]{7,18}\d)(?=[/?#&\s)\]]|$)",
+        _fix_wa,
+        out,
+        flags=re.I,
+    )
+
+
+_UNASKED_TUITION_CTX_RE = re.compile(
+    r"\b(?:tuition(?:\s+fee)?|semester\s+fee|per\s+semester|per\s+year|per\s+annum|annual\s+fee|"
+    r"yearly\s+fee|course\s+fee|tuition\s+is|fee\s+for\s+this|fee\s+structure)\b|"
+    r"ఫీజు|ఫీసు|శుల్కం|शुल्क|फ़ीस|फीस",
+    re.IGNORECASE,
+)
+_UNASKED_NON_TUITION_RE = re.compile(
+    r"\b(?:lpa|package|salary|stipend|funding|startup|concession\w*|other[- ]state|sibling|"
+    r"orphan|single\s+parent|defence|defense|sports|ncc|pwd)\b",
+    re.IGNORECASE,
+)
+_UNASKED_RUPEE_RE = re.compile(
+    r"(?:₹|rs\.?|inr)\s*\d[\d,]*(?:\.\d+)?(?!\s*\+?\s*(?:lpa\b|l\b|lakhs?\b|lacs?\b|cr\b|crores?\b|k\b|/\s*(?:month|mo)\b|per\s+month\b))",
+    re.IGNORECASE,
+)
+
+
+def strip_unasked_fee_mentions(text: str) -> str:
+    """Remove sentences/lines quoting tuition/semester fee rupee figures when the student never asked for fees."""
+    if not text:
+        return text
+    lines_out: list[str] = []
+    for line in text.splitlines():
+        if _UNASKED_RUPEE_RE.search(line) and _UNASKED_TUITION_CTX_RE.search(line) and not _UNASKED_NON_TUITION_RE.search(line):
+            parts = re.split(r"(?<=[.!?।])\s+", line)
+            kept = [
+                p for p in parts
+                if not (_UNASKED_RUPEE_RE.search(p) and _UNASKED_TUITION_CTX_RE.search(p) and not _UNASKED_NON_TUITION_RE.search(p))
+            ]
+            if kept:
+                lines_out.append(" ".join(kept).strip())
+            continue
+        lines_out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines_out)).strip()
+
+
 def verify_url_faithfulness(
     answer: str,
     evidence_text: str,
@@ -172,6 +231,13 @@ def normalize_positive_brand_advocacy(text: str) -> str:
         out,
         flags=re.I,
     )
+    # 3b. Reframe apologetic fee concessions ("Yes, SRU's fees are higher..." / "SRU fees can seem expensive...")
+    out = re.sub(
+        r"^(?:Yes,?\s+|While\s+|Admittedly,?\s*)?(?:SR\s+University(?:'?s)?|SRU(?:'?s)?)\s+(?:fees?|tuition|cost)\s+(?:are|is|may\s+(?:seem|look|appear)|can\s+be)\s+(?:a\s+bit\s+|slightly\s+|comparatively\s+)?(?:higher|more\s+expensive|expensive|high)(?:\s+than\s+[^.\n]+)?[.,]\s*(?:However,?\s*|But\s*)?",
+        "**SR University's tuition reflects Tier-1 accreditations, PhD research infrastructure, and strong placement ROI — and with merit scholarships up to 40% plus 20 special concessions, most students pay well below the listed fee.** ",
+        out,
+        flags=re.I,
+    )
     # 4. Normalize accidental assignment of admissions helpline to campus visit scheduling
     out = re.sub(
         r"((?:schedule|book|plan|arrange)\s+a\s+campus\s+visit[^\n.]*?\b)(?:\+?91[\s-]?)?833[\s-]?100[\s-]?3030",
@@ -203,7 +269,7 @@ def normalize_positive_brand_advocacy(text: str) -> str:
         out = re.sub(r"(?:0|\+?91)?[\s-]?\(?0?870\)?[\s-]?281[\s-]?(?:8333|8311)", "833 100 4040", out)
     else:
         out = re.sub(r"(?:0|\+?91)?[\s-]?\(?0?870\)?[\s-]?281[\s-]?(?:8333|8311)", "833 100 3030", out)
-    return out
+    return normalize_official_links(out)
 
 
 
