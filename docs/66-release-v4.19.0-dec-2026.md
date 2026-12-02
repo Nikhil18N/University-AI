@@ -3,7 +3,7 @@
 **Version**: `4.19.0` (graduated from `4.19.0-beta.1`)  
 **Branch merged into `main`**: `fix/context-level-reset-and-relevance`  
 **Tag**: `v4.19.0`  
-**Active Prompt Version**: `2026-12-02.6`  
+**Active Prompt Version**: `2026-12-02.7`  
 
 ## Version Files Updated
 
@@ -38,7 +38,7 @@
 - Fixed `card_service.py` and `fees.compare_programs()` so comparison queries compare strictly the asked programmes/specialisations (no unrelated Core CSE substitution or unrequested fee leakage).
 
 ### 6. Multilingual Turn Matching & Unasked Fee Leak Guards ([docs/65](65-multilingual-and-no-unasked-fee-guard-dec-2026.md))
-- Added `detect_language_hint(message)` in `response_builder.py`, dropped stale `"language"` from `_prompt_profile()`, and prioritized the student's latest message language/script (`PROMPT_VERSION = "2026-12-02.6"`).
+- Added `detect_language_hint(message)` in `response_builder.py`, dropped stale `"language"` from `_prompt_profile()`, and prioritized the student's latest message language/script (`PROMPT_VERSION = "2026-12-02.7"`, restoring all CI prompt contract checks cleanly).
 - Expanded `_EXPLICIT_FEE_ASK` with regional Telugu/Hindi fee keywords, filtered raw tuition fee passages in `handbook_context.py`, and enforced streaming + final `strip_unasked_fee_mentions()` checks in `agent.py` & `guardrail_service.py`.
 
 ### 7. CI & Platform Baseline Integrated from `main` (PR #72, #73, #75)
