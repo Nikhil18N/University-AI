@@ -239,7 +239,7 @@ def test_btech_cse_join_and_fee_card():
     ad_card = next(c for c in cards if c.get("type") == "application_ad")
     assert "SR University Admissions" in ad_card["sponsor_name"]
     assert "50% Off" in ad_card["title"]
-    assert "https://apply.sru.edu.in" in ad_card["cta_url"]
+    assert "https://admission.sru.edu.in/" in ad_card["cta_url"]
 
 
 def test_application_ad_card_on_discount_query():
@@ -265,7 +265,7 @@ def test_application_ad_on_interested_to_join_sru():
         assert "application_ad" in types, f"Expected application_ad card for query: {q}"
         ad_card = next(c for c in cards if c.get("type") == "application_ad")
         assert "50% Off" in ad_card["title"]
-        assert "https://apply.sru.edu.in" in ad_card["cta_url"]
+        assert "https://admission.sru.edu.in/" in ad_card["cta_url"]
 
 
 

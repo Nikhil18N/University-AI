@@ -91,7 +91,7 @@ AGENT_BACKGROUND_WRITES = _flag("AGENT_BACKGROUND_WRITES", "true")
 LEADS_API_URL = os.getenv("LEADS_API_URL", "http://127.0.0.1:8000/api/v1/leads")
 
 ADMISSION_YEAR = os.getenv("ADMISSION_YEAR", "2027-28")
-APPLY_URL = os.getenv("APPLY_URL", "https://apply.sru.edu.in")
+APPLY_URL = os.getenv("APPLY_URL", "https://admission.sru.edu.in/")
 ADMISSIONS_PHONE = os.getenv("ADMISSIONS_PHONE", "833 100 3030")
 ADMISSIONS_EMAIL = os.getenv("ADMISSIONS_EMAIL", "info@sru.edu.in")
 # Digits only, with country code, e.g. 9198XXXXXXXX.

@@ -382,7 +382,7 @@ function AdsEditor({ adminKey, items, seconds, busy, onSave }: {
                   <label>Button text<input value={a.cta_text} maxLength={24} onChange={(x) => set(i, { cta_text: x.target.value })} /></label>
                   <ImageField label="Cover image" adminKey={adminKey} value={a.image_url}
                               onChange={(v) => set(i, { image_url: v })} />
-                  <label className="wide">Button link (https)<input value={a.link_url} maxLength={400} placeholder="https://apply.sru.edu.in"
+                  <label className="wide">Button link (https)<input value={a.link_url} maxLength={400} placeholder="https://admission.sru.edu.in/"
                                                                    onChange={(x) => set(i, { link_url: x.target.value.trim() })} /></label>
                 </div>
               )}

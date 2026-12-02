@@ -267,7 +267,7 @@ def _image_source(v: str) -> str:
 DEFAULT_CHAT_ADS = [
     {"id": "admissions-2027", "title": "Admissions open for 2027-28", "subtitle": "Merit scholarships up to 40%",
      "tag": "Apply now", "image_url": f"{_IMG}/2026/10/campus-auditorium5-scaled.webp", "cta_text": "Apply",
-     "link_url": "https://apply.sru.edu.in", "enabled": False},
+     "link_url": "https://admission.sru.edu.in/", "enabled": False},
 ]
 
 

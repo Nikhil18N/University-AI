@@ -236,7 +236,7 @@ def execute_wizard_step(step_info: dict) -> tuple[str, dict]:
                 if sch["percent"]:
                     text += (f"\n\n🌟 **Merit scholarship:** {sch['basis_text']} falls in the **{sch['percent']}%** "
                              f"slab of the 2027-28 fee card (State Board slabs; CBSE slabs differ slightly).")
-                text += ("\n\n**How to apply** (from sru.edu.in/admission): register on https://apply.sru.edu.in, "
+                text += ("\n\n**How to apply** (from sru.edu.in/admission): register on https://admission.sru.edu.in/, "
                          "complete the application and upload documents, submit your scores, then accept the offer "
                          "and pay the fee.")
 

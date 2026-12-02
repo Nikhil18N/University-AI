@@ -106,7 +106,7 @@ def test_sanitize_hallucinated_urls_preserves_currency_and_numbers():
 def test_official_domains_are_faithful():
     from app.services.guardrail_service import verify_url_faithfulness
 
-    official_text = "Apply online at https://apply.sru.edu.in or visit https://sru.edu.in"
+    official_text = "Apply online at https://admission.sru.edu.in/ or visit https://sru.edu.in"
     evidence = "General overview of SR University."
     is_faithful, unsupported = verify_url_faithfulness(official_text, evidence)
     assert is_faithful is True

@@ -979,7 +979,7 @@ export function ApplicationAdCard({ card }: CardProps) {
     d.description ||
     "Apply early for 2027-28 admissions & save 50% on application fee (₹550 instead of ₹1,100).";
   const ctaText = d.cta_text || "Apply Now ↗";
-  const ctaUrl = d.cta_url || "https://apply.sru.edu.in";
+  const ctaUrl = d.cta_url || "https://admission.sru.edu.in/";
   const imageUrl = d.image_url || "/early-bird-offer.png";
   const introText = d.intro_text;
 
