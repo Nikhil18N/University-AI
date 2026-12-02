@@ -238,7 +238,7 @@ def chart_share_text(chart: dict) -> str:
         lines.append(f"With the {c['label']} concession, if approved: {c['total_if_approved']}")
     if chart.get("application_fee"):
         lines.append(f"Application fee (paid when applying): {chart['application_fee']}")
-    lines.append("Source: official SR University 2027-28 fee circular. Confirm with the Admissions Office: "
+    lines.append(f"Source: official SR University {config.ADMISSION_YEAR} fee circular. Confirm with the Admissions Office: "
                  f"{config.ADMISSIONS_PHONE}.")
     return "\n".join(lines)
 

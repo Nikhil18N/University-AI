@@ -11,6 +11,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from . import config as _config
+
 DATA_FILE = Path(__file__).with_name("fee_policy_2027_28.json")
 HOSTEL_LABELS = {
     "non_ac_4": "Non-AC, 4-sharing", "non_ac_3": "Non-AC, 3-sharing",
@@ -737,7 +739,7 @@ def calculate_fee(program: str, percent=None, board="state_board", eapcet_rank=N
             "type": HOSTEL_LABELS.get(hostel),
             "per_year": inr(hostel_fee),
             "electricity_deposit": inr(charge_amount("electricity_deposit", "ac" if str(hostel).startswith("ac") else "non_ac")),
-            "status": "Hostel fees are not on the 2027-28 fee circular; the Admissions Office confirms them.",
+            "status": f"Hostel fees are not on the {_config.ADMISSION_YEAR} fee circular; the Admissions Office confirms them.",
         } if has_hostel else None,
         "transport_per_year": inr(transport_fee) if transport_fee else None,
         "specialization_fee_per_year": inr(charge_amount("specialization_fee")) if spec_applies else None,
@@ -813,23 +815,30 @@ def rankings() -> dict:
 
 
 def compare_programs(program_a: str, program_b: str, **score) -> dict:
-    """Side-by-side fee summary of two programs for the same student."""
+    """Side-by-side comparison of two programs (eligibility, duration, tuition, scholarship, and totals)."""
+    data = load_data()
     rows = []
     for name in (program_a, program_b):
         r = calculate_fee(name, **score)
         if r.get("status") != "ok":
             return {"status": "unknown_program", "unknown": name,
                     "known_programs": list_programs()["programs"]}
-        rows.append({k: r.get(k) for k in (
+        prog_meta = data["programs"].get(r.get("program_key") or "", {})
+        row = {k: r.get(k) for k in (
             "program", "scholarship_percent", "tuition_first_year",
             "tuition_first_year_after_scholarship", "per_semester_after_scholarship", "sem1_total_payable",
             "sem2_total_payable", "first_year_total_payable", "yearly_increase", "duration_years",
-            "full_course_total")})
-    data = load_data()
+            "full_course_total")}
+        row["level"] = prog_meta.get("level", "ug")
+        row["minimum_percent"] = prog_meta.get("min_percent")
+        row["eligibility"] = prog_meta.get("eligibility_note")
+        rows.append(row)
     return {"status": "ok", "academic_year": data["academic_year"], "source": data["source"],
             "comparison": rows,
-            "instruction": "Compare on fees only. Do not say which branch has better jobs unless a "
-                           "search result supports it."}
+            "instruction": "Compare both programmes across all relevant dimensions: focus and curriculum "
+                           "(from retrieved handbook passages / search_university_info), eligibility and duration, "
+                           "and fees/scholarships. Only state job or placement outcomes supported by verified facts "
+                           "or handbook passages."}
 
 
 def fee_config() -> dict:

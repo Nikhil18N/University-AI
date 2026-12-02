@@ -20,7 +20,7 @@ import re
 from app.services.card_service import build_counsellor_level_card
 from typing import Any
 
-from . import fees
+from . import config, fees
 
 
 def _concession_count() -> int:
@@ -364,7 +364,7 @@ def process_affordability_flow(
 
         final_text = (
             f"Here is your final net fee breakdown after all considered deductions{', ' + user_name if user_name else ''}:\n\n"
-            f"### 🎓 {prog_name} (Academic Year 2027-28)\n"
+            f"### 🎓 {prog_name} (Academic Year {config.ADMISSION_YEAR})\n"
             f"• **Standard Annual Tuition**: {fees.inr(base_int)}\n"
             f"• **Merit Scholarship ({sch_pct}%)**: -{fees.inr(merit_saving_int)} ({calc.get('scholarship_basis_text')})\n"
             f"{concession_bullet}"
@@ -377,7 +377,7 @@ def process_affordability_flow(
             f"**Paying it:** fees are paid semester by semester, so you never pay the whole year at once "
             f"(Semester 1 {with_conc['sem1_total_payable']}, Semester 2 {with_conc['sem2_total_payable']}). Education "
             f"loans and any other instalment arrangement aren't on the fee circular, so the Admissions Office "
-            f"(833 100 3030) can guide you on them.\n\n"
+            f"({config.ADMISSIONS_PHONE}) can guide you on them.\n\n"
             f"Would you like me to connect you with an admissions counsellor?"
         )
 

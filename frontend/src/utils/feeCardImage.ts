@@ -8,10 +8,12 @@
  */
 import { money, type SemesterBlock } from "../components/SemesterFeeTable";
 
+import { UNIVERSITY_CONFIG } from "../config/university";
+
 /** The public scholarship calculator (same as the backend's FEE_PORTAL_URL; verified to open the calculator for a
  * new visitor with no session). */
-export const SCHOLARSHIP_CALCULATOR_URL = "https://sru.edu.in/fee-scholarship/";
-export const SRU_WEBSITE_URL = "https://sru.edu.in/";
+export const SCHOLARSHIP_CALCULATOR_URL = UNIVERSITY_CONFIG.feePortalUrl;
+export const SRU_WEBSITE_URL = UNIVERSITY_CONFIG.websiteUrl;
 
 export const SHARE_CAPTION =
   "Explore programmes and admissions at SR University in Warangal, Telangana.\n" +

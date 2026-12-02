@@ -162,10 +162,12 @@ def require_session_id(session_id: str | None) -> str:
 
 # ------------------------------------------------------------------ AI usage limits ----
 
+from app.sru_agent import config as _agent_config
+
 BUSY_MESSAGE = ("Too many messages right now. Please wait a minute and try again, or call the Admissions Office "
-                "on 833 100 3030.")
+                f"on {_agent_config.ADMISSIONS_PHONE}.")
 DAILY_MESSAGE = ("SRU Buddy has reached today's message limit for this network. Please try again tomorrow, or call "
-                 "the Admissions Office on 833 100 3030.")
+                 f"the Admissions Office on {_agent_config.ADMISSIONS_PHONE}.")
 
 
 async def ai_turn_refusal(request: Request, session_id: str, scope: str = "agent") -> str | None:

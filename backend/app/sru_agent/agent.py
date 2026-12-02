@@ -1386,7 +1386,7 @@ _SEATS_Q = re.compile(r"\bhow\s+many\s+seats\b|\b(?:number|no\.?)\s+of\s+seats\b
                       r"\btotal\s+seats\b|\bseats\s+(?:available|are\s+there)\b|\bintake\s+(?:for|in|of)\b", re.IGNORECASE)
 _SEATS_TEXT = (
     "The number of seats in each programme isn't published on the official SR University pages I use, so I can't "
-    f"give a verified figure: the Admissions Office can confirm it ({config.ADMISSIONS_PHONE}, info@sru.edu.in). "
+    f"give a verified figure: the Admissions Office can confirm it ({config.ADMISSIONS_PHONE}, {config.ADMISSIONS_EMAIL}). "
     "Seats are filled on eligibility and merit, so applying early helps.")
 
 
@@ -1555,7 +1555,7 @@ async def _resolve_sub_query(sub_q: str, topic: str, session_id: str) -> tuple[s
     if topic == "fees":  # B.Tech CSE (named or already chosen): compound.plan never plans another programme here
         cse_prog = fee_flow.SCHOOLS_DATA[0]["programs"]["ug"][0]
         spec = fee_flow.detect_specialization(sub_q, cse_prog)
-        fee_card = fee_flow.build_detailed_fee_card(cse_prog, fee_flow.SCHOOLS_DATA[0], "2027-28", spec=spec, user_text=sub_q)
+        fee_card = fee_flow.build_detailed_fee_card(cse_prog, fee_flow.SCHOOLS_DATA[0], config.ADMISSION_YEAR, spec=spec, user_text=sub_q)
         text = get_btech_cse_fee_text(specialization=spec, user_msg=sub_q)
         return text, [fee_card], ["Calculate my scholarship", "Hostel details", "How do I apply?"]
     if topic == "fees_ask":
@@ -2151,7 +2151,7 @@ async def run_agent(
             # "M.Tech" alone: the official specialisations, so the model asks which one instead of assuming one
             # (v4.19.1: it answered as "M.Tech Computer Science & Engineering").
             short = fees.short_name(named_prog)
-            spec_note = (f"- {short} specialisations (official 2027-28 fee circular): {', '.join(specs)}. The fee "
+            spec_note = (f"- {short} specialisations (official {config.ADMISSION_YEAR} fee circular): {', '.join(specs)}. The fee "
                          f"circular gives one tuition and one eligibility rule for all of them. The student said "
                          f"{short} without a specialisation: do not assume one; name these specialisations and ask "
                          f"which one interests them.")
@@ -2952,7 +2952,7 @@ async def run_agent(
             if chart:
                 chart["share_text"] = fee_plan.chart_share_text(chart)
                 await set_state(offer=None, active_program=program)
-                chips = ["How is the fee paid each semester?", "How do I apply for 2027-28?"]
+                chips = ["How is the fee paid each semester?", f"How do I apply for {config.ADMISSION_YEAR}?"]
                 if not conv_state.get("selected_concession"):
                     chips.insert(0, "Special category concessions")
                 if hostel == "none":
@@ -2994,7 +2994,7 @@ async def run_agent(
                 # The programme asked about: its latest verified figure, clearly labelled as 2027-28.
                 prog = fees.load_data()["programs"][named]
                 text = text.replace(
-                    "\n\nWould you like the 2027-28 fees for a particular programme?",
+                    f"\n\nWould you like the {config.ADMISSION_YEAR} fees for a particular programme?",
                     f"\n\nThe latest verified figure for **{fees.clean_program_name(named)}** is the "
                     f"{config.ADMISSION_YEAR} tuition of **{fees.inr(prog['tuition_per_year'])} per year** "
                     f"(yearly increase for students admitted in {config.ADMISSION_YEAR}: "
@@ -3051,7 +3051,7 @@ async def run_agent(
 
         if intent == "ALL_PROGRAMS_QUERY":
             async for ev in _reply(_ALL_PROGRAMS_TEXT, message, session_id, conversation_id,
-                                 suggestions=["Fee Structure 2027-28", "Next-Gen Tech Programs",
+                                 suggestions=[f"Fee Structure {config.ADMISSION_YEAR}", "Next-Gen Tech Programs",
                                               "Special Concessions", "Calculate my scholarship"], client=client, history=history, profile=profile, conv_state=conv_state):
                 yield ev
             return
@@ -3206,7 +3206,7 @@ async def run_agent(
             if client is None or _is_mock_or_test_client(client):
                 cse_prog = fee_flow.SCHOOLS_DATA[0]["programs"]["ug"][0]
                 spec = fee_flow.detect_specialization(message, cse_prog)
-                fee_card = fee_flow.build_detailed_fee_card(cse_prog, fee_flow.SCHOOLS_DATA[0], "2027-28", spec=spec, user_text=message)
+                fee_card = fee_flow.build_detailed_fee_card(cse_prog, fee_flow.SCHOOLS_DATA[0], config.ADMISSION_YEAR, spec=spec, user_text=message)
                 fee_text = get_btech_cse_fee_text(specialization=spec, user_msg=message)
                 async for ev in _reply(fee_text, message, session_id, conversation_id,
                                      cards=[fee_card],
@@ -3221,7 +3221,7 @@ async def run_agent(
             await memory.update_profile(session_id, program_interest="btech_ai_robotics")
             await set_state(fee_tree_step=None, active_program="btech_ai_robotics", fee_flow_prog="btech_ai_robotics")
             if client is None or _is_mock_or_test_client(client):
-                fee_card = fee_flow.build_detailed_fee_card(fee_flow.SCHOOLS_DATA[0]["programs"]["ug"][1], fee_flow.SCHOOLS_DATA[0], "2027-28")
+                fee_card = fee_flow.build_detailed_fee_card(fee_flow.SCHOOLS_DATA[0]["programs"]["ug"][1], fee_flow.SCHOOLS_DATA[0], config.ADMISSION_YEAR)
                 async for ev in _reply(_BTECH_AI_ROBOTICS_FEE_TEXT, message, session_id, conversation_id,
                                      cards=[fee_card],
                                      suggestions=["Calculate my scholarship", "Hostel details",
@@ -3235,7 +3235,7 @@ async def run_agent(
             await memory.update_profile(session_id, program_interest="btech_ece")
             await set_state(fee_tree_step=None, active_program="btech_ece", fee_flow_prog="btech_ece")
             if client is None or _is_mock_or_test_client(client):
-                fee_card = fee_flow.build_detailed_fee_card(fee_flow.SCHOOLS_DATA[1]["programs"]["ug"][0], fee_flow.SCHOOLS_DATA[1], "2027-28")
+                fee_card = fee_flow.build_detailed_fee_card(fee_flow.SCHOOLS_DATA[1]["programs"]["ug"][0], fee_flow.SCHOOLS_DATA[1], config.ADMISSION_YEAR)
                 async for ev in _reply(_BTECH_ECE_FEE_TEXT, message, session_id, conversation_id,
                                      cards=[fee_card],
                                      suggestions=["Calculate my scholarship", "Hostel details",
@@ -3249,7 +3249,7 @@ async def run_agent(
             await memory.update_profile(session_id, program_interest="btech_mech")
             await set_state(fee_tree_step=None, active_program="btech_mech", fee_flow_prog="btech_mech")
             if client is None or _is_mock_or_test_client(client):
-                fee_card = fee_flow.build_detailed_fee_card(fee_flow.SCHOOLS_DATA[1]["programs"]["ug"][1], fee_flow.SCHOOLS_DATA[1], "2027-28")
+                fee_card = fee_flow.build_detailed_fee_card(fee_flow.SCHOOLS_DATA[1]["programs"]["ug"][1], fee_flow.SCHOOLS_DATA[1], config.ADMISSION_YEAR)
                 async for ev in _reply(_BTECH_CORE_FEE_TEXT, message, session_id, conversation_id,
                                      cards=[fee_card],
                                      suggestions=["Calculate my scholarship", "Hostel details",

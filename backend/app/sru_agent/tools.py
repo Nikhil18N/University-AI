@@ -899,7 +899,7 @@ async def tool_get_university_videos(args, ctx):
             "type": "video_recommendations",
             "title": f"Official SR University Videos: {topic}" if topic else "Official SR University Video Tours",
             "channel_name": "SR University Official",
-            "channel_url": "https://www.youtube.com/@SRUniversity/videos",
+            "channel_url": config.YOUTUBE_CHANNEL_URL,
             "videos": videos,
         }
     except Exception as exc:
@@ -985,8 +985,10 @@ TOOLS = {
                        "'scholarship slabs for B.Tech'.",
         "parameters_json_schema": _obj({"program": _PROGRAM}, ["program"])}),
     "compare_programs": (tool_compare_programs, "Comparing the two courses", {
-        "description": "Side-by-side cost of two courses for the same student (tuition, scholarship, "
-                       "year 1 total, full course total). Use for 'CSE vs ECE fee', 'which is cheaper'.",
+        "description": "Side-by-side comparison of two courses across eligibility, duration, tuition, scholarship, "
+                       "year 1 total, and full course total. Use whenever the student compares two courses "
+                       "(e.g. 'CSE vs ECE', 'CSE vs Civil', 'BBA vs MBA', 'which is cheaper'). Pair with "
+                       "search_university_info or handbook passages for curriculum and career focus.",
         "parameters_json_schema": _obj({
             "program_a": _PROGRAM, "program_b": _PROGRAM, "percent": _PERCENT,
             "board": {"type": "string", "enum": ["state_board", "cbse"]},
@@ -1165,6 +1167,8 @@ def select_tools_for_message(
         add("update_contact_details")
     if _RE_COMPARE.search(text):
         add("compare_programs")
+        add("get_program_info")
+        add("search_university_info")
     if _RE_CONCESSION.search(text):
         add("get_special_concessions")
     if _RE_SHARE.search(text) and pr.get("last_fee"):

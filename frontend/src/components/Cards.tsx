@@ -3,6 +3,7 @@ import { EventHighlightsCard } from "./CampusCards";
 import { WELCOME_QUICK_ACTIONS } from "../data/welcomeQuickActions";
 import { WelcomeTileIcon } from "./WelcomeTileIcon";
 import { fetchWelcomeActions } from "../services/api";
+import { UNIVERSITY_CONFIG } from "../config/university";
 import {
   ScaleIcon,
   TargetIcon,
@@ -261,7 +262,7 @@ function cleanVideoTitle(title: string): string {
 
 export function VideoRecommendationsCard({ card }: { card: any }) {
   const videos = card.videos || [];
-  const channelUrl = card.channel_url || "https://www.youtube.com/@SRUniversity/videos";
+  const channelUrl = card.channel_url || UNIVERSITY_CONFIG.youtubeChannelUrl;
   const channelName = card.channel_name || "SR University Official";
   const videoCount = videos.length;
 

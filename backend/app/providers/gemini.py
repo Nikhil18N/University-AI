@@ -26,18 +26,8 @@ class GeminiProvider(LLMProvider):
         if not raw_keys:
             raise ValueError("Gemini API key is required.")
         self.key_pool = APIKeyPool(raw_keys)
-        # Automatically upgrade deprecated/unavailable models to high-quota Flash Lite models (15 RPM / 500 RPD)
-        legacy_models = {
-            "gemini-2.0-flash": "gemini-3.5-flash-lite",
-            "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
-            "gemini-2.5-flash": "gemini-3.5-flash-lite",
-            "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
-            "gemini-1.5-flash": "gemini-3.5-flash-lite",
-            "gemini-1.5-flash-8b": "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
-            "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
-        }
-        self.model = legacy_models.get(model, model)
+        from app.config import GEMINI_MODEL_ALIASES
+        self.model = model if model == "gemini-3.1-flash-lite" else GEMINI_MODEL_ALIASES.get(model, model)
         self.base_url = "https://generativelanguage.googleapis.com/v1beta"
         self.last_usage: dict[str, int] | None = None
         self.last_latency_ms: float | None = None
