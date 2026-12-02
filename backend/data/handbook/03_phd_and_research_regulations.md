@@ -29,7 +29,7 @@ SR University provides competitive monthly financial assistantships for full-tim
 ---
 
 ## 4. Selection Process & Weightage
-* **Application**: Online via `https://admission.sru.edu.in/`.
+* **Application**: Online via `https://apply.sru.edu.in`.
 * **Entrance Test Exemption**: Candidates with valid qualification in **UGC-NET, UGC-CSIR NET, GATE, CEED, or SET** are exempt from the written entrance exam.
 * **SRU Written Eligibility Test**: For other candidates; consists of 50% Research Methodology and 50% subject-specific syllabus.
 * **Selection Weightage**:

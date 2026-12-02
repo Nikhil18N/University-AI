@@ -43,7 +43,7 @@
   - **Location & Offices**:
     * Main Campus: Ananthasagar, Hasanparthy Mandal, Warangal, Telangana 506371 (14 km from Hanumakonda, 16 km from Kazipet Junction).
     * Corporate Office: 604, 6th Floor, Sonthalia Emerald, Raj Bhavan Road, Somajiguda, Hyderabad, Telangana 500082.
-  - **Official Helpline & Portals**: Phone: **833 100 3030**; Email: `info@sru.edu.in` / `admissions@sru.edu.in`; Web: `https://sru.edu.in/`, `https://admission.sru.edu.in/`, `https://sraap.in/`, `https://alumni.sru.edu.in/`.
+  - **Official Helpline & Portals**: Phone: **833 100 3030**; Email: `info@sru.edu.in` / `admissions@sru.edu.in`; Web: `https://sru.edu.in/`, `https://apply.sru.edu.in`, `https://sraap.in/`, `https://alumni.sru.edu.in/`.
   - **Leadership at SR University**:
     * **Chancellor**: **Sri A. Varada Reddy** — Educational visionary since 1976.
     * **Pro-Chancellor**: **Sri A. Madhukar Reddy** — General Secretary of Sri Rajeshwara Educational Society, championed 170-acre campus and SRiX.

@@ -72,7 +72,7 @@
   - **Official Email**: `info@sru.edu.in` / `admissions@sru.edu.in`.
   - **Key Online Portals**:
     * Main University: `https://sru.edu.in/`
-    * Admissions: `https://admission.sru.edu.in/`
+    * Admissions: `https://apply.sru.edu.in`
     * SRAAP (Academics, Ph.D. & Post-Doc Applications): `https://sraap.in/`
     * Alumni Network: `https://alumni.sru.edu.in/`
     * Careers: `https://sru.edu.in/careers`
