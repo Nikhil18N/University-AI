@@ -118,7 +118,8 @@ jobs:
 
       - name: Install the Playwright browser
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 15
+        run: bash scripts/install-playwright-browser.sh
 
       - name: Run browser tests (mocked API, no model or network)
         working-directory: frontend
@@ -190,11 +191,14 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install frontend dependencies and the Playwright browser
+      - name: Install frontend dependencies
         working-directory: frontend
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
+        run: npm ci
+
+      - name: Install the Playwright browser
+        working-directory: frontend
+        timeout-minutes: 15
+        run: bash scripts/install-playwright-browser.sh
 
       - name: "Journey: 12th 92% -> scholarship -> hostel -> share -> reopen"
         working-directory: frontend
