@@ -125,6 +125,42 @@ def normalize_official_links(text: str) -> str:
     )
 
 
+_UNASKED_TUITION_CTX_RE = re.compile(
+    r"\b(?:tuition(?:\s+fee)?|semester\s+fee|per\s+semester|per\s+year|per\s+annum|annual\s+fee|"
+    r"yearly\s+fee|course\s+fee|tuition\s+is|fee\s+for\s+this|fee\s+structure)\b|"
+    r"ఫీజు|ఫీసు|శుల్కం|शुल्क|फ़ीस|फीस",
+    re.IGNORECASE,
+)
+_UNASKED_NON_TUITION_RE = re.compile(
+    r"\b(?:lpa|package|salary|stipend|funding|startup|concession\w*|other[- ]state|sibling|"
+    r"orphan|single\s+parent|defence|defense|sports|ncc|pwd)\b",
+    re.IGNORECASE,
+)
+_UNASKED_RUPEE_RE = re.compile(
+    r"(?:₹|rs\.?|inr)\s*\d[\d,]*(?:\.\d+)?(?!\s*\+?\s*(?:lpa\b|l\b|lakhs?\b|lacs?\b|cr\b|crores?\b|k\b|/\s*(?:month|mo)\b|per\s+month\b))",
+    re.IGNORECASE,
+)
+
+
+def strip_unasked_fee_mentions(text: str) -> str:
+    """Remove sentences/lines quoting tuition/semester fee rupee figures when the student never asked for fees."""
+    if not text:
+        return text
+    lines_out: list[str] = []
+    for line in text.splitlines():
+        if _UNASKED_RUPEE_RE.search(line) and _UNASKED_TUITION_CTX_RE.search(line) and not _UNASKED_NON_TUITION_RE.search(line):
+            parts = re.split(r"(?<=[.!?।])\s+", line)
+            kept = [
+                p for p in parts
+                if not (_UNASKED_RUPEE_RE.search(p) and _UNASKED_TUITION_CTX_RE.search(p) and not _UNASKED_NON_TUITION_RE.search(p))
+            ]
+            if kept:
+                lines_out.append(" ".join(kept).strip())
+            continue
+        lines_out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines_out)).strip()
+
+
 def verify_url_faithfulness(
     answer: str,
     evidence_text: str,

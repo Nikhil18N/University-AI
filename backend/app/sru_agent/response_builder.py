@@ -258,6 +258,60 @@ def _admission_hint_note(message: str, conv_state: dict | None = None, profile: 
     return "ADMISSION HINT DETECTED (stay strictly relevant to what the student hinted):\n- " + "\n- ".join(hints)
 
 
+_TELUGU_SCRIPT_RE = re.compile(r"[\u0C00-\u0C7F]")
+_DEVANAGARI_SCRIPT_RE = re.compile(r"[\u0900-\u097F]")
+_OTHER_NON_LATIN_RE = re.compile(r"[\u0980-\u0DFF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u9FFF]")
+_TENGLISH_CUES_RE = re.compile(
+    r"\b(?:naa?ku|meeku|nenu|meeru|memu|manaku|gur[iu]nchi|chep+u|cheppandi|cheyandi|entha|enti|enduku|"
+    r"eppudu|ekkada|ela+a?|unda+|undi|unnayi|ledu|kaadu|avunu|ka?vali|vasth?unda|vasth?adi|"
+    r"untundi|untadi|avuth?unda|avutundi|kosam|matladali|choodu|chudu|theliyali|teliyali|andi|ayya)\b|"
+    r"\b(?:sru|cse|ece|eee|mech|btech|mtech|mba|bba|hostel|fee|college)\s+(?:lo|ki|tho|gurinchi|gurunchi)\b",
+    re.IGNORECASE,
+)
+_HINGLISH_CUES_RE = re.compile(
+    r"\b(?:mujhe|mujhko|mere|meri|aap|tum|hum|kya|kaise|kaisa|kitn[aei]|kahan?|kab|kyu|kyon|"
+    r"cha?ahiye|batao|bataiye|bataye|samjhao|jaa?nkari|ke\s+baare|mein|hain|hai|hoga|hogi|"
+    r"milega|milta|padhai|bhai|yaar|madad)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_language_hint(message: str) -> str | None:
+    """Return a concise per-turn language enforcement instruction matching the student's current message."""
+    msg = (message or "").strip()
+    if not msg:
+        return None
+    if _TELUGU_SCRIPT_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Telugu script. "
+            "Write your ENTIRE response naturally in Telugu script (keeping only portal URLs unchanged)."
+        )
+    if _DEVANAGARI_SCRIPT_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Hindi (Devanagari). "
+            "Write your ENTIRE response naturally in Hindi (Devanagari)."
+        )
+    if _OTHER_NON_LATIN_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): Write your ENTIRE response strictly in the same language and script as the student's message."
+        )
+    if _TENGLISH_CUES_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Telugu using English letters (Tenglish, e.g. Telugu grammar/words). "
+            "Write your ENTIRE response (intro, bullet points/labels, and closing question) naturally in conversational Telugu / Tenglish matching their style — "
+            "do NOT reply in plain English even though prior chat messages or retrieved passages are in English."
+        )
+    if _HINGLISH_CUES_RE.search(msg):
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Hinglish. "
+            "Write your ENTIRE response naturally in conversational Hinglish (NOT plain English)."
+        )
+    return (
+        "RESPONSE LANGUAGE: Always match the exact language and script of the student's latest message "
+        "(reply in English only when the latest message itself is in English)."
+    )
+
+
 def _comparison_brief(message: str) -> str | None:
     """Strict, dynamic side-by-side comparison instructions scoped ONLY to the two queried options."""
     from . import comparisons, tools
@@ -298,10 +352,24 @@ def _reply_brief(
     profile: dict | None = None,
     target_capture_brief: str | None = None,
 ) -> str | None:
-    """Build prompt notes for target admission capture, comparison, compound questions, subtle hints, and reply context."""
+    """Build prompt notes for language matching, unasked-fee protection, target capture, comparison, compound queries, hints, and reply context."""
+    from . import tools
+
     comp_brief = None if target_capture_brief else _comparison_brief(message)
+    ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(message or ""))
+    no_fee_rule = (
+        None
+        if (ask_fee or target_capture_brief or comp_brief)
+        else (
+            "NO UNASKED FEE DISCLOSURE (MANDATORY): The student did NOT ask for fees, tuition, or costs. "
+            "Do NOT mention, remind, or quote ANY tuition/semester/annual fee rupee amounts (even from chat history or documents). "
+            "Highlight value, skills, labs, outcomes, and guide toward eligibility/application/WhatsApp connect."
+        )
+    )
     notes = [
         n for n in [
+            detect_language_hint(message),
+            no_fee_rule,
             target_capture_brief,
             comp_brief,
             compound.model_note(message),

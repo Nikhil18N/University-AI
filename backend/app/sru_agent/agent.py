@@ -1096,6 +1096,7 @@ _shown_offline_titles: dict = {}
 # Details checked before they are shown (see the streaming loop): amounts, percentages, a person's name with an
 # honorific, phone numbers.
 _SENSITIVE_DETAIL = re.compile(r"₹|\bRs\.?\s?\d|\b\d[\d,.]*\s?%|\b\d+(?:\.\d+)?\s?LPA\b|"
+                               r"(?i:\b(?:tuition|semester|annual|yearly)\s+fee\b)|"
                                r"\b(?:Dr|Prof|Mr|Mrs|Ms|Sri|Smt|Col)\.?\s+[A-Z]|\b\d{3}\s?\d{3}\s?\d{4}\b")
 # A Markdown table in an answer (its header separator row, e.g. "|---|---|").
 _HAS_MD_TABLE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$", re.MULTILINE)
@@ -1481,6 +1482,7 @@ def _prompt_profile(profile: dict | None, conv_state: dict | None = None) -> dic
         p.pop("degree_percent", None)
         if p.get("program_interest") and fees.is_pg_program(p["program_interest"]):
             p.pop("program_interest", None)
+    p.pop("language", None)  # Response language follows the student's current turn message, not stale history
     return p
 
 
@@ -4233,7 +4235,25 @@ async def run_agent(
     turn_evidence: list = list(target_capture_evidence) + (
         [{"tool": "replied_message", "result": reply_context}] if reply_context else []
     )
-    # (every tool result of this turn is the self-check's evidence; a replied-to estimate is too)
+    allow_fee_text = bool(
+        tools._EXPLICIT_FEE_ASK.search(message or "")
+        or fee_args
+        or prefetched_fee
+        or conv_state.get(fee_journey.KEY)
+        or conv_state.get("fee_intake")
+    )
+
+    def _has_unasked_fee_block(text_seg: str) -> bool:
+        if allow_fee_text:
+            return False
+        if any(t.get("name") in ("calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate") for t in used):
+            return False
+        if any(isinstance(c, dict) and c.get("type") in ("calculate_fee", "fee_breakdown", "fee_plan", "fee_summary", "special_concessions") for c in cards):
+            return False
+        from app.services.guardrail_service import strip_unasked_fee_mentions
+        clean_seg = text_seg.strip()
+        return strip_unasked_fee_mentions(clean_seg) != clean_seg
+
     try:
         if link["fixed"] is None and get_client is not _DEFAULT_GET_CLIENT:
             link["fixed"] = get_client()
@@ -4326,7 +4346,7 @@ async def run_agent(
                                 checked_seg, seg_probs = answer_check.check(seg, sources=ev_sources)
                                 if not seg_probs:
                                     _, seg_probs = answer_check.check_people(checked_seg, evidence=ev_sources)
-                                if not seg_probs and checked_seg == seg and not ai_guard.leak_reason(streamed):
+                                if not seg_probs and checked_seg == seg and not ai_guard.leak_reason(streamed) and not _has_unasked_fee_block(seg):
                                     if turn_telemetry.first_token_ms is None:
                                         turn_telemetry.first_token_ms = round((time.perf_counter() - started) * 1000, 2)
                                     yield {"type": "token", "delta": seg}
@@ -4524,8 +4544,16 @@ async def run_agent(
         problems += withdrawal_problems
         if problems:
             log.warning("self-check corrected the model's answer: %s", "; ".join(problems)[:300])
-    from app.services.guardrail_service import normalize_positive_brand_advocacy
+    from app.services.guardrail_service import normalize_positive_brand_advocacy, strip_unasked_fee_mentions
     final = normalize_positive_brand_advocacy(final)
+    if (
+        not allow_fee_text
+        and not any(t.get("name") in ("calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate") for t in used)
+        and not any(isinstance(c, dict) and c.get("type") in ("calculate_fee", "fee_breakdown", "fee_plan", "fee_summary", "special_concessions") for c in cards)
+    ):
+        stripped_final = strip_unasked_fee_mentions(final)
+        if stripped_final:
+            final = stripped_final
     # Dec 2026 audit (finding 8): cite only passages that support the claims; say so when none does
     try:
         cite = answer_citations(marked_model_text if (model_text and final == model_text) else final,

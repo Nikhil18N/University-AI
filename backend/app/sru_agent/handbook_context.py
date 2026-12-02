@@ -111,6 +111,27 @@ def _contextual_query(
     return message
 
 
+def _is_fee_schedule_passage(item: dict) -> bool:
+    """True when a retrieved chunk is purely a tuition/fee circular table or FEE-001 figure block."""
+    title = str(item.get("title") or "")
+    text = str(item.get("text") or "")
+    return bool(
+        re.search(
+            r"Tuition\s+Fee\s+Structure|Semester-wise\s+fee|tuition\s+fee\s+per\s+year|"
+            r"Other\s+fees\s+and\s+charges|FACT-ID:\s*FEE-001|Undergraduate\s+\(UG\)\s+programs:\s+tuition\s+fee",
+            f"{title}\n{text}",
+            re.IGNORECASE,
+        )
+    )
+
+
+def _filter_fee_passages(items: list[dict], query: str) -> list[dict]:
+    """Omit raw tuition schedule chunks when the user did not ask about fees/cost."""
+    if not items or tools._EXPLICIT_FEE_ASK.search(query or ""):
+        return items
+    return [item for item in items if not _is_fee_schedule_passage(item)]
+
+
 def _handbook_context(query: str) -> str:
     """Handbook passages for this query (and decomposed sub-questions), found by keyword search."""
     sub_questions = semantic_router.decompose_multi_questions(query)
@@ -122,7 +143,7 @@ def _handbook_context(query: str) -> str:
     per_sub_top: list[dict] = []
     for idx, q in enumerate(search_queries):
         try:
-            results = knowledge.search(q, k=4, min_score=1.0)
+            results = _filter_fee_passages(knowledge.search(q, k=4, min_score=1.0), query)
             if idx > 0 and results:
                 per_sub_top.extend(results[:2])
             for r in results:
@@ -183,8 +204,11 @@ async def _hybrid_handbook_context(query: str) -> str:
         return_exceptions=True,
     )
 
-    bm25_hits = [item for batch in bm25_per_q for item in batch]
-    sem_hits = [item for batch in sem_batches if isinstance(batch, list) for item in batch]
+    bm25_hits = _filter_fee_passages([item for batch in bm25_per_q for item in batch], query)
+    sem_hits = _filter_fee_passages(
+        [item for batch in sem_batches if isinstance(batch, list) for item in batch],
+        query,
+    )
 
     if not sem_hits and not bm25_hits:
         return ""

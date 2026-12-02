@@ -33,7 +33,7 @@ class _FakeGemini:
 
 def test_prompt_enforces_relevant_admission_conversion_and_keeps_scope():
     static = build_static_prefix()
-    assert PROMPT_VERSION == "2026-12-02.5"
+    assert PROMPT_VERSION == "2026-12-02.6"
     assert "DEFENDER OF SR UNIVERSITY" in static
     assert "NO UNASKED FEE DISCLOSURE" in static
     assert "HUMAN ADMISSIONS CLOSER" in static
@@ -70,8 +70,9 @@ def test_admission_hint_note_maps_subtle_hints_strictly_without_irrelevant_cours
     low_marks = response_builder._reply_brief("My maths is weak and I got low marks, any chance?", None)
     assert low_marks and "without promising a seat" in low_marks
 
+    assert response_builder._admission_hint_note("Tell me about B.Tech CSE curriculum", None, None) is None
     exact_course = response_builder._reply_brief("Tell me about B.Tech CSE curriculum", None)
-    assert exact_course is None
+    assert exact_course and "ADMISSION HINT" not in exact_course and "NO UNASKED FEE DISCLOSURE" in exact_course
 
 
 def test_tool_selection_picks_concessions_and_domain_tools_for_weak_hints():
@@ -398,6 +399,48 @@ async def test_dynamic_comparisons_cover_exact_branches_without_hardcoding():
     assert not any(c.get("type") == "comparison" for c in out["cards"])  # table present -> no duplicate card
     assert "insufficient" not in out["answer"].lower()
     assert not any("scholarship" in s.lower() or "fee" in s.lower() for s in out["suggestions"])
+
+
+@pytest.mark.asyncio
+async def test_multilingual_tenglish_hinglish_telugu_and_unasked_fee_guard():
+    from app.services.guardrail_service import strip_unasked_fee_mentions
+    from app.sru_agent import handbook_context
+
+    # 1. Dynamic language detection across Telugu script, Tenglish, Hindi, Hinglish, and English
+    assert "Tenglish" in (response_builder.detect_language_hint("naku cse aiml gurunchi chepu") or "")
+    assert "Telugu script" in (response_builder.detect_language_hint("సీఎస్ఈ ఏఐఎంఎల్ గురించి చెప్పండి") or "")
+    assert "Hinglish" in (response_builder.detect_language_hint("mujhe btech cse ke baare mein batao") or "")
+    assert "Hindi" in (response_builder.detect_language_hint("बीटेक सीएसई के बारे में बताइए") or "")
+
+    # 2. Handbook retrieval omits raw tuition fee tables when user didn't ask for fees
+    non_fee_ctx = handbook_context._handbook_context("naku cse aiml gurunchi chepu")
+    assert "Tuition Fee Structure" not in non_fee_ctx and "₹3,40,000" not in non_fee_ctx
+    fee_ctx = handbook_context._handbook_context("cse aiml fee entha")
+    assert "3,40,000" in fee_ctx
+
+    # 3. Output scrubber removes unasked tuition reminder lines while preserving placement/funding figures
+    sample = (
+        "B.Tech CSE (AI & ML) focuses on deep learning, NLP, and top placements up to ₹51 LPA with ₹76+ Cr startup support.\n\n"
+        "As a reminder, the tuition fee for this specialization is ₹3,40,000 per year (₹1,70,000 per semester) for the 2027-28 academic year.\n\n"
+        "Eligibility check kosam mee inter marks cheppandi."
+    )
+    cleaned = strip_unasked_fee_mentions(sample)
+    assert "₹3,40,000" not in cleaned and "₹1,70,000" not in cleaned
+    assert "₹51 LPA" in cleaned and "₹76+ Cr" in cleaned and "Eligibility check kosam" in cleaned
+
+    # 4. End-to-end turn even after an English prior greeting suppresses stale language=english & strips unasked fees
+    sid, conv = f"lng-{uuid.uuid4().hex[:8]}", f"conv-lng-{uuid.uuid4().hex[:8]}"
+    await memory.update_profile(sid, name="Dinesh", phone="9876543210", language="english", program_interest="btech_cse", welcome_actions_shown=True)
+    await memory.update_conversation_state(sid, conv, target_channels_for="btech_cse", active_program="btech_cse")
+    client = _FakeGemini([sample])
+    done = [e async for e in agent.run_agent("naku cse aiml gurunchi chepu", sid, conv, client=client, source="typed")][-1]
+    used_prompt = client.prompts[0]
+    assert "RESPONSE LANGUAGE (MANDATORY)" in used_prompt and "Tenglish" in used_prompt
+    assert "NO UNASKED FEE DISCLOSURE (MANDATORY)" in used_prompt
+    assert "language=english" not in used_prompt
+    assert "₹3,40,000" not in done["answer"] and "₹1,70,000" not in done["answer"]
+    assert "₹51 LPA" in done["answer"]
+
 
 
 
