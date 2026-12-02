@@ -814,17 +814,17 @@ _SMALL_TALK_FALLBACK = {
 
 
 def _small_talk_chips(profile: dict | None = None, conv_state: dict | None = None) -> list[str]:
-    """Contextual chips for small-talk turns without forcing an unrequested B.Tech CSE default."""
+    """Contextual chips for small-talk turns without forcing unrequested B.Tech CSE or fee amounts."""
     st, pr = conv_state or {}, profile or {}
     act_level = st.get("active_level")
     cand = st.get("active_program") or pr.get("program_interest")
     prog_key = fees.find_program(str(cand)) if cand else None
     if prog_key and (not act_level or fees.program_level(prog_key) == act_level):
         short = fees.short_name(prog_key)
-        return [f"{short} fees & scholarship", f"Eligibility for {short}", "Placements at SRU", "Plan a campus visit"]
+        return [f"Apply for {short}", f"Check {short} eligibility", "Placements at SRU", "Talk to a counsellor"]
     if act_level == "pg":
-        return ["MBA fees & scholarship", "M.Tech specialisations", "PG eligibility check", "Talk to a counsellor"]
-    return ["Explore UG & PG programmes", "Check my eligibility & scholarship", "Placements at SRU", "Plan a campus visit"]
+        return ["Explore PG programmes", "M.Tech specialisations", "PG eligibility check", "Talk to a counsellor"]
+    return ["Explore UG & PG programmes", "Check my eligibility", "Placements at SRU", "How do I apply for 2027-28?"]
 
 
 def _facts_brief(facts: str, cards=(), note: str | None = None) -> str:
@@ -2255,6 +2255,7 @@ async def run_agent(
     target_chips: list[str] = []
     target_capture_brief: str | None = None
     target_capture_evidence: list[dict] = []
+    provisional_contact_card: dict | None = None
     target_suppress_guided = False
 
     async def set_state(**fields):
@@ -2404,14 +2405,16 @@ async def run_agent(
                 cards.append(spec_card)
                 spec_chips = [f"{short} {sp}" for sp in specs[:4]]
         admission_intent_now = bool(conv_state.get("admission_intent") or _has_admission_intent(message))
-        if admission_intent_now and not conv_state.get("admission_intent"):
+        was_admission_intent = bool(conv_state.get("admission_intent"))
+        if admission_intent_now and not was_admission_intent:
             await set_state(admission_intent=True)
         if _is_target_capture_turn(message, named_prog, conv_state, specs=specs):
             short = fees.short_name(named_prog)
             picked_sp = fees.named_specialisation(named_prog, message)
             target_label = f"{short} ({picked_sp})" if picked_sp else fees.clean_program_name(named_prog)
+            ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(message or ""))
             contact_info = await tools.tool_get_contact_and_apply_links(
-                {"topic": f"{target_label} Admission", "include_visit": True}, ctx
+                {"topic": f"{target_label} Admission", "mode": "admissions", "target_program": target_label}, ctx
             )
             prog_info = await tools.tool_get_program_info({"program": named_prog}, ctx)
             elig_info = None
@@ -2432,17 +2435,28 @@ async def run_agent(
                 *([{"name": "check_eligibility", "status": elig_info.get("status", "ok"), "is_action": False}]
                   if elig_info else []),
             ])
+            provisional_contact_card = {"type": "get_contact_and_apply_links", "data": contact_info}
             target_capture_brief = build_target_capture_brief(
-                target_label, contact_info, prog_info, elig_info, is_pg=fees.is_pg_program(named_prog)
+                target_label, contact_info, prog_info, elig_info,
+                is_pg=fees.is_pg_program(named_prog), include_fees=ask_fee,
             )
             target_chips = [
-                f"Check {short} eligibility & scholarship",
-                f"{short} fee with my marks",
+                f"Check {short} eligibility",
+                f"Apply for {short}",
                 "Special category concessions",
                 "Talk to a counsellor",
             ]
             target_suppress_guided = True
             await set_state(admission_intent=True, target_channels_for=named_prog)
+        elif _has_admission_intent(message) and not named_prog and not conv_state.get("join_card_shown"):
+            # General join intent without a programme yet: show interactive Apply + WhatsApp connect buttons right away.
+            join_contact = await tools.tool_get_contact_and_apply_links(
+                {"topic": "2027-28 Admissions", "mode": "admissions"}, ctx
+            )
+            target_capture_evidence.append({"tool": "get_contact_and_apply_links", "result": join_contact})
+            used.append({"name": "get_contact_and_apply_links", "status": join_contact.get("status", "ok"), "is_action": False})
+            provisional_contact_card = {"type": "get_contact_and_apply_links", "data": join_contact}
+            await set_state(join_card_shown=True)
         turn_telemetry = observability.PolicyTurnTelemetry(
             session_id=session_id, conversation_id=conversation_id, message=message,
             detected_intent="MODEL_FIRST", response_mode="model",
@@ -4416,8 +4430,9 @@ async def run_agent(
                 yield ev
             return
         if link.get("error_kind") in ("rate", "busy"):
-            async for ev in _say(get_limit_reply(session_id), message, session_id, conversation_id, used,
-                                 cards if used else [], list(_BUSY_CHIPS), exact_chips=True, plain=True):
+            used_busy = [u for u in used if not provisional_contact_card or u.get("name") != "get_contact_and_apply_links"]
+            async for ev in _say(get_limit_reply(session_id), message, session_id, conversation_id, used_busy,
+                                 cards if used_busy else [], list(_BUSY_CHIPS), exact_chips=True, plain=True):
                 yield ev
             return
         yield {"type": "error", "detail": get_fallback_text(session_id)}
@@ -4567,6 +4582,10 @@ async def run_agent(
         # v4.17.0: the answer already has its own comparison table: the generic comparison card would repeat it
         if _HAS_MD_TABLE.search(final or ""):
             cards[:] = [c for c in cards if not (isinstance(c, dict) and c.get("type") == "comparison")]
+        if provisional_contact_card and not any(
+            isinstance(c, dict) and c.get("type") == "get_contact_and_apply_links" for c in cards
+        ):
+            cards.append(provisional_contact_card)
     except Exception as card_err:
         log.warning("Could not generate contextual cards for agent: %s", card_err)
 

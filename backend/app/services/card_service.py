@@ -927,13 +927,14 @@ def generate_cards(
         )
     )
 
-    is_cse_fee_query = not is_other_fee_query and (is_cse_join_query or (
-        any(k in msg_lower for k in ("cse", "computer science")) and any(
-            k in msg_lower for k in ("fee", "fees", "tuition", "cost", "charge", "how much", "breakdown", "per sem", "semester", "sem fee")
+    is_cse_fee_query = not is_other_fee_query and (
+        any(k in msg_lower for k in ("cse", "computer science")) and (
+            any(k in msg_lower for k in ("fee", "fees", "tuition", "cost", "charge", "how much", "breakdown", "per sem", "semester", "sem fee"))
+            or (is_cse_join_query and bool(re.search(r"\b(?:fee\s+breakdown|per[-\s]?semester\s+fee)\b", ans_lower)))
         ) and not any(k in msg_lower for k in ("all branches", "complete fee", "other branches", "overall", "fee structure"))
         # a comparison with another programme ("cse vs ece fees") never gets a CSE-only card
         and not re.search(r"\b(?:vs|versus|compar\w*|difference)\b", msg_lower)
-    ))
+    )
 
     is_ad_query = any(k in msg_lower for k in (
         "50% off", "50% discount", "early bird", "application discount", "application fee discount",

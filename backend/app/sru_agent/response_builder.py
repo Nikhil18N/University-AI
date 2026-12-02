@@ -146,6 +146,7 @@ def build_target_capture_brief(
     elig_info: dict | None = None,
     *,
     is_pg: bool = False,
+    include_fees: bool = False,
 ) -> str:
     """Turn-only conversion instruction when a student picks or targets a programme for admission."""
     apply_url = contact_info.get("apply_online") or config.APPLY_URL
@@ -153,38 +154,48 @@ def build_target_capture_brief(
     wa_num = contact_info.get("whatsapp_number") or _display_whatsapp_number()
     phone = contact_info.get("phone") or config.ADMISSIONS_PHONE
     email = contact_info.get("email") or config.ADMISSIONS_EMAIL
-    visit_info = contact_info.get("campus_visit") or {}
-    visit_phone = visit_info.get("phone") if isinstance(visit_info, dict) else ""
+    visit_phone = contact_info.get("visit_phone") or ""
+    if not visit_phone and isinstance(contact_info.get("campus_visit"), dict):
+        visit_phone = contact_info["campus_visit"].get("phone") or ""
 
     lines = [
         f"ADMISSION TARGET CAPTURE FOR: {target_label} ({config.ADMISSION_YEAR})",
-        "Follow this exact conversion order in your reply (stay strictly focused on this target programme):",
-        f"1. **Grab Into Admissions FIRST**: Confirm **{target_label}** as their admission target for {config.ADMISSION_YEAR}, and give these exact official channels right up front, inviting them to chat on WhatsApp:",
+        "Follow this exact human admissions-closer order (stay strictly focused on this target programme):",
+        f"1. **Grab Into Admissions FIRST**: Confirm **{target_label}** as their admission target for {config.ADMISSION_YEAR} (mentioning interactive Apply Online & WhatsApp connect buttons below), encourage taking early action while seats/branches are open during counselling, and give these exact official channels right up front:",
         f"   - Apply Online: {apply_url}",
         (f"   - WhatsApp Admissions Chat: [Chat on WhatsApp]({wa_url}) (WhatsApp / Helpline: **{wa_num}**)"
          if wa_url else f"   - WhatsApp / Admissions Helpline: **{wa_num}**"),
         f"   - Admissions Phone & Email: **{phone}** | {email}" + (f" | Campus Visits: **{visit_phone}**" if visit_phone else ""),
     ]
-    if isinstance(prog_info, dict) and prog_info.get("status") == "ok":
+    if not include_fees:
         lines.append(
-            "2. **Concise Target Brief**: Share 2–3 short highlights strictly about "
-            f"{target_label} using this verified info (do NOT add other courses or citation ids): "
-            + json.dumps({
-                "program": prog_info.get("program"),
-                "duration_years": prog_info.get("duration_years"),
-                "tuition_per_year": prog_info.get("tuition_per_year"),
-                "eligibility_note": prog_info.get("eligibility_note"),
-                "specialisations": prog_info.get("specialisations") or prog_info.get("specializations"),
-            }, ensure_ascii=False, default=str)[:1200]
+            "   - **DO NOT QUOTE ANY FEE OR TUITION RUPEE AMOUNTS**: The student did NOT ask for fees. "
+            "Focus strictly on career/programme value, scholarships/concessions availability (percentage/support only, zero sticker rupees), Apply Online, WhatsApp connect, and eligibility."
+        )
+    if isinstance(prog_info, dict) and prog_info.get("status") == "ok":
+        prog_summary = {
+            "program": prog_info.get("program"),
+            "duration_years": prog_info.get("duration_years"),
+            "eligibility_note": prog_info.get("eligibility_note"),
+            "specialisations": prog_info.get("specialisations") or prog_info.get("specializations"),
+        }
+        if include_fees and prog_info.get("tuition_per_year") is not None:
+            prog_summary["tuition_per_year"] = prog_info.get("tuition_per_year")
+        lines.append(
+            "2. **Concise Value Brief**: Share 2–3 short highlights strictly about "
+            f"{target_label} using this verified info (do NOT add other courses, raw citation ids"
+            + ("" if include_fees else ", or rupee fee amounts")
+            + "): "
+            + json.dumps(prog_summary, ensure_ascii=False, default=str)[:1200]
         )
     else:
-        lines.append(f"2. **Concise Target Brief**: Share 2–3 tight verified points ONLY about {target_label} (no unrelated courses).")
+        lines.append(f"2. **Concise Value Brief**: Share 2–3 tight verified highlights ONLY about {target_label} (no unrelated courses, no unasked fee amounts).")
 
     if isinstance(elig_info, dict) and elig_info.get("status") == "ok":
         verdict = elig_info.get("eligibility_status") or "checked"
         lines.append(
             f"3. **Move Forward by Verified Eligibility ({verdict})**: State their verified eligibility summary below cleanly, "
-            "then direct them to their best next step (apply/WhatsApp/calculate scholarship fee if `meets_minimum`, "
+            "then guide them to their best next step (apply at portal / chat on WhatsApp / request counsellor callback if `meets_minimum`, "
             "or eligible SRU alternatives + Admissions/WhatsApp verification if `below_minimum` or `needs_confirmation`): "
             + json.dumps({
                 "eligibility_status": verdict,
@@ -196,11 +207,11 @@ def build_target_capture_brief(
         )
     else:
         ask = (
-            f"ask ONE crisp question at the end for their qualifying degree and percentage so you can check their {target_label} eligibility and merit scholarship next."
+            f"ask ONE crisp question at the end for their qualifying degree and percentage so you can check their {target_label} eligibility and scholarship qualification next."
             if is_pg else
-            f"ask ONE crisp question at the end for their 10+2 / Intermediate board and percentage/marks (or EAPCET/JEE score) so you can check their {target_label} eligibility and merit scholarship next."
+            f"ask ONE crisp question at the end for their 10+2 / Intermediate board and percentage/marks (or EAPCET/JEE score) so you can check their {target_label} eligibility and scholarship qualification next."
         )
-        lines.append(f"3. **Move Into Eligibility Next**: After the channels and brief, {ask}")
+        lines.append(f"3. **Move Into Eligibility Next**: After the channels and value brief, {ask}")
     lines.append("IMPORTANT: Do NOT call start_guided_check on this turn so these admission channels and target brief reach the student completely.")
     return "\n".join(lines)
 

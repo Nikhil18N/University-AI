@@ -557,13 +557,53 @@ async def tool_start_guided_check(args, ctx):
     return {"status": "started", "note": "The steps are shown to the student now; do not ask anything yourself."}
 
 
+_EXPLICIT_FEE_ASK = re.compile(
+    r"\b(?:fees?|fess|tuition|cost|costly|expensive|higher|charge\w*|how\s+much|per\s+sem\w*|semester|"
+    r"pay(?:able)?|amount|slab\w*|scholarship\w*|waiver|concession\w*|discount|budget|afford|emi|loan|inr|rs\.?)\b|₹",
+    re.IGNORECASE,
+)
+
+
+def _strip_unasked_fees(data: dict, ctx: dict | None, *, include_fees: bool = False) -> dict:
+    """Withhold headline tuition/fee amounts unless the student explicitly asked about fees or money.
+    Direct tool unit tests with empty ctx['message'] continue receiving full fields.
+    """
+    if not isinstance(data, dict) or include_fees:
+        return data
+    msg = str((ctx or {}).get("message") or "").strip()
+    if not msg or _EXPLICIT_FEE_ASK.search(msg):
+        return data
+    cleaned = dict(data)
+    for k in (
+        "tuition_per_year", "tuition_per_semester", "yearly_increase",
+        "specialization_fee_per_year_from_year2", "annual_tuition", "scholarship_slabs",
+    ):
+        cleaned.pop(k, None)
+    if isinstance(cleaned.get("programs"), list):
+        stripped = []
+        for item in cleaned["programs"]:
+            if isinstance(item, dict):
+                row = dict(item)
+                for k in ("tuition_per_year", "annual_tuition", "yearly_increase", "tuition_per_semester"):
+                    row.pop(k, None)
+                stripped.append(row)
+            else:
+                stripped.append(item)
+        cleaned["programs"] = stripped
+    cleaned["fee_disclosure"] = (
+        "Withheld because the student did not ask for fees yet. Do NOT quote tuition figures; "
+        "highlight value/outcomes, Apply Online, WhatsApp connect, and eligibility or merit scholarships (up to 40%)."
+    )
+    return cleaned
+
+
 async def tool_get_program_info(args, ctx):
     prog_arg, prog_key = _resolve_context_program(args, ctx)
     if not prog_key and not args.get("program"):
         scoped = _level_unknown_program_result(ctx)
         if scoped:
-            return scoped
-    return fees.program_info(prog_arg)
+            return _strip_unasked_fees(scoped, ctx)
+    return _strip_unasked_fees(fees.program_info(prog_arg), ctx)
 
 
 async def tool_get_special_concessions(args, ctx):
@@ -613,7 +653,7 @@ async def tool_share_fee_estimate(args, ctx):
 async def tool_list_programs(args, ctx):
     st = (ctx or {}).get("conv_state") or {}
     level = (args or {}).get("level") or fees.said_study_level((ctx or {}).get("message") or "") or st.get("active_level")
-    return fees.list_programs(level=level)
+    return _strip_unasked_fees(fees.list_programs(level=level), ctx)
 
 
 async def tool_search_university_info(args, ctx):
@@ -923,10 +963,17 @@ def _display_whatsapp(raw: str | None, fallback_phone: str) -> str:
 
 
 async def tool_get_contact_and_apply_links(args, ctx):
+    args = args or {}
     out = {"status": "ok", "apply_online": config.APPLY_URL, "phone": config.ADMISSIONS_PHONE,
            "email": config.ADMISSIONS_EMAIL, "fee_calculator": config.FEE_PORTAL_URL}
-    topic = str((args or {}).get("topic") or "").strip()
-    if (args or {}).get("include_visit") or re.search(r"visit|tour|campus", topic, re.IGNORECASE):
+    topic = str(args.get("topic") or "").strip()
+    if args.get("mode"):
+        out["mode"] = str(args["mode"])
+    if args.get("target_program"):
+        out["target_program"] = str(args["target_program"])
+    if args.get("mode") == "admissions":
+        out["visit_phone"] = config.CAMPUS_VISIT_PHONE
+    elif args.get("include_visit") or re.search(r"visit|tour|campus", topic, re.IGNORECASE):
         out["campus_visit"] = campus_visit_contacts()
     if config.ADMISSIONS_WHATSAPP:
         text = urllib.parse.quote(

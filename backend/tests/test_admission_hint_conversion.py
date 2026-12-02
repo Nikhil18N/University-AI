@@ -33,9 +33,10 @@ class _FakeGemini:
 
 def test_prompt_enforces_relevant_admission_conversion_and_keeps_scope():
     static = build_static_prefix()
-    assert PROMPT_VERSION == "2026-12-02.3"
+    assert PROMPT_VERSION == "2026-12-02.4"
     assert "DEFENDER OF SR UNIVERSITY" in static
-    assert "CONSULTATIVE ADMISSION CONVERSION (RELEVANT ONLY, GEMINI STYLE)" in static
+    assert "NO UNASKED FEE DISCLOSURE" in static
+    assert "HUMAN ADMISSIONS CLOSER" in static
     assert "TARGET ADMISSION CAPTURE" in static
     assert "ELIGIBILITY PROGRESSION" in static
     assert "NEVER ASSUME OR DUMP UNRELATED COURSES" in static
@@ -191,17 +192,25 @@ async def test_target_admission_capture_flow_works_across_ug_and_pg_without_hard
     turn1 = [e async for e in agent.run_agent("as am form Bihar, and I want to join sru", sid, conv, client=client, source="typed")][-1]
     assert config.APPLY_URL in client.prompts[0]
     assert "Bihar" in turn1["answer"] or "concession" in turn1["answer"]
+    assert any(c.get("type") == "get_contact_and_apply_links" for c in turn1["cards"])
 
     turn2 = [e async for e in agent.run_agent("btech civil", sid, conv, client=client, source="typed")][-1]
     target_prompt = client.prompts[1]
     assert "ADMISSION TARGET CAPTURE FOR: B.Tech Civil Engineering" in target_prompt
+    assert "DO NOT QUOTE ANY FEE OR TUITION RUPEE AMOUNTS" in target_prompt
+    assert "tuition_per_year" not in target_prompt
     assert config.APPLY_URL in target_prompt
     assert f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" in target_prompt
     assert config.ADMISSIONS_PHONE in target_prompt
     assert "start_guided_check" not in client.tool_names[1]  # ensures portal/WhatsApp response isn't overwritten
     assert "start_guided_check" not in [t["name"] for t in turn2["tools_used"]]
+    contact_card = next(c for c in turn2["cards"] if c.get("type") == "get_contact_and_apply_links")
+    assert contact_card["data"]["mode"] == "admissions"
+    assert contact_card["data"]["target_program"] == "B.Tech Civil Engineering"
+    assert contact_card["data"]["whatsapp"].startswith(f"https://wa.me/{config.ADMISSIONS_WHATSAPP}")
     assert config.APPLY_URL in turn2["answer"]
     assert any("Civil" in c or "counsellor" in c.lower() for c in turn2["suggestions"])
+    assert not any("fee" in c.lower() for c in turn2["suggestions"])  # never push unasked fee chips on target capture
 
     # Subsequent narrow question for same programme should NOT re-run target capture
     [e async for e in agent.run_agent("Placements for B.Tech Civil", sid, conv, client=client, source="typed")][-1]
@@ -268,5 +277,34 @@ async def test_defender_of_sru_handles_fee_comparison_location_and_tier_objectio
     out = [e async for e in agent.run_agent(fee_obj, sid, conv, client=client, source="typed")][-1]
     assert "SRU Fee-Defense brief" in client.prompts[0]
     assert "scholarships" in out["answer"]
+
+
+@pytest.mark.asyncio
+async def test_no_unasked_fees_are_leaked_across_tools_cards_or_quick_facts():
+    from app.services.card_service import generate_cards
+
+    # 1. Joining CSE without asking fees never triggers the fee_breakdown card
+    join_cards = generate_cards(user_message="I want to join B.Tech CSE", answer="Great choice!")
+    assert not any(c.get("type") == "fee_breakdown" for c in join_cards)
+    asked_fee_cards = generate_cards(user_message="What is the B.Tech CSE fee?", answer="Tuition...")
+    assert any(c.get("type") == "fee_breakdown" for c in asked_fee_cards)
+
+    # 2. tool_get_program_info & tool_list_programs hide tuition unless student explicitly asked for fees
+    prog_no_fee = await tools.tool_get_program_info({"program": "btech_cse"}, {"message": "Tell me about B.Tech CSE"})
+    assert "tuition_per_year" not in prog_no_fee and "fee_disclosure" in prog_no_fee
+    prog_with_fee = await tools.tool_get_program_info({"program": "btech_cse"}, {"message": "What is B.Tech CSE fee?"})
+    assert "3,40,000" in str(prog_with_fee.get("tuition_per_year") or "")
+
+    list_no_fee = await tools.tool_list_programs({"level": "ug"}, {"message": "What courses do you offer?"})
+    assert all("tuition_per_year" not in item for item in list_no_fee["programs"])
+    list_with_fee = await tools.tool_list_programs({"level": "ug"}, {"message": "List courses and their fees"})
+    assert any("tuition_per_year" in item for item in list_with_fee["programs"])
+
+    # 3. quick_facts._robotics / _design_interest do not dump rupee tuition unasked
+    robo = quick_facts.answer("what is robotics course")
+    assert robo and "₹" not in robo.text
+    design = quick_facts.answer("my parents want me to do engineering but i like design")
+    assert design and "₹" not in design.text
+
 
 

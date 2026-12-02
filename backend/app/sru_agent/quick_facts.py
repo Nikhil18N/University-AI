@@ -547,10 +547,10 @@ _RULES += [
 
 # v4.15.1 (real-model audit): questions the AI answered wrongly or with facts not in the sources. Each answer is
 # built from the fee circular (programme names, tuition, eligibility notes) or a handbook line, never typed in by hand.
-def _programme_line(key: str) -> str:
-    """'**B.Des (Design)**: ₹2,10,000 a year, open after 10+2 / Intermediate' (from the fee circular)."""
+def _programme_line(key: str, *, include_fee: bool = True) -> str:
+    """'**B.Des (Design)**: ₹2,10,000 a year, open after 10+2 / Intermediate' (or fee omitted when unasked)."""
     p = _data()["programs"].get(key) or {}
-    tuition = p.get("tuition_per_year") or p.get("annual_tuition")
+    tuition = (p.get("tuition_per_year") or p.get("annual_tuition")) if include_fee else None
     fee = f"{fees.inr(int(tuition))} a year" if tuition else ""
     note = p.get("eligibility_note") or ""
     who = f"after {note}" if note else ""
@@ -561,9 +561,9 @@ def _hospitality(message: str) -> QuickAnswer | None:
     if "bsc_hospitality" not in _data()["programs"]:
         return None
     return QuickAnswer(
-        "Yes! SRU's programme for hotels, hospitality and events is " + _programme_line("bsc_hospitality") +
-        " (2027-28).\n\nWant me to work out the fee with your marks, or see what else you can join?",
-        ["B.Sc Hospitality fees", "Check my eligibility", "Programmes offered"])
+        "Yes! SRU's programme for hotels, hospitality and events is " + _programme_line("bsc_hospitality", include_fee=True) +
+        " (2027-28).\n\nWant to check your eligibility or connect with Admissions?",
+        ["Check my eligibility", "How do I apply for 2027-28?", "Programmes offered"])
 
 
 def _robotics(message: str) -> QuickAnswer | None:
@@ -573,19 +573,19 @@ def _robotics(message: str) -> QuickAnswer | None:
     dedicated = [k for k in keys if "and robotics" in (_data()["programs"][k].get("name") or "").lower()]
     lead = (f"Good choice to explore! SRU has a full **{_data()['programs'][dedicated[0]]['name']}** degree, and you "
             "can also take robotics as a specialisation in other branches. " if dedicated else "")
-    text = (lead + "Your options (2027-28 tuition):\n\n• " + "\n• ".join(_programme_line(k) for k in keys) +
-            "\n\nShall I work out the fee with your marks, or tell you more about one of them?")
-    return QuickAnswer(text, ["Calculate my fee", "Check my eligibility", "Placements"])
+    text = (lead + "Your options:\n\n• " + "\n• ".join(_programme_line(k, include_fee=False) for k in keys) +
+            "\n\nShall I check your eligibility for one of them, or tell you more about their labs & placements?")
+    return QuickAnswer(text, ["Check my eligibility", "How do I apply for 2027-28?", "Placements"])
 
 
 def _design_interest(message: str) -> QuickAnswer | None:
     if "bdes" not in _data()["programs"]:
         return None
     return QuickAnswer(
-        "Then design is worth a serious look! SRU has a **School of Design** offering " + _programme_line("bdes") +
-        " (2027-28). It's a 4-year design degree of its own, not part of engineering.\n\nIt's a big decision with "
+        "Then design is worth a serious look! SRU has a **School of Design** offering " + _programme_line("bdes", include_fee=False) +
+        ". It's a 4-year design degree of its own, not part of engineering.\n\nIt's a big decision with "
         "your parents too, so if it helps, a counsellor can talk all of you through both paths.",
-        ["B.Des fees", "Check my eligibility", "Talk to a counsellor"])
+        ["Check my eligibility", "How do I apply for 2027-28?", "Talk to a counsellor"])
 
 
 def _entrance_test(message: str) -> QuickAnswer:

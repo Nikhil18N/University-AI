@@ -70,29 +70,29 @@ def _short_dept(name: str) -> str:
 
 
 def _domain_hint_chips(message: str, lvl: str | None) -> list[str]:
-    """Build strictly relevant follow-up chips from an implicit domain hint without assuming unrelated courses."""
+    """Build strictly relevant follow-up chips from an implicit domain hint without assuming unrelated courses or unasked fees."""
     low = (message or "").lower()
     if re.search(r"\b(?:biolog\w*|biotech\w*|medical|pharma\w*|health\w*|agri\w*|farming|food\s+tech|bipc|pcb)\b", low):
         return (["M.Sc Agronomy & Sciences", "MBA Agri Business", "PG eligibility check", "Talk to a counsellor"]
                 if lvl == "pg" else
-                ["B.Tech Biotechnology fees", "B.Sc Agriculture details", "Programmes for BiPC", "Check my eligibility"])
-    if re.search(r"\b(?:design|creative|ui\s*/?\s*ux|architecture|animation|fashion)\b", low):
-        return ["B.Des programme & fees", "B.Des eligibility criteria", "Check my eligibility", "Plan a campus visit"]
+                ["B.Tech Biotechnology details", "B.Sc Agriculture details", "Programmes for BiPC", "Check my eligibility"])
+    if re.search(r"\b(?:design|creative|ui\s*/?\s*ux|animation|fashion|architecture)\b", low):
+        return ["B.Des programme details", "B.Des eligibility criteria", "How do I apply for 2027-28?", "Plan a campus visit"]
     if re.search(r"\b(?:business|management|finance|marketing|commerce|accounting|hr|bank\w*|law)\b", low):
-        return (["MBA programme & fees", "MBA Agri Business fees", "PG eligibility check", "How do I apply for 2027-28?"]
+        return (["MBA eligibility & admission", "MBA Agri Business details", "PG eligibility check", "How do I apply for 2027-28?"]
                 if lvl == "pg" else
-                ["BBA programme & fees", "B.Com details", "Check my eligibility", "How do I apply for 2027-28?"])
+                ["BBA programme details", "B.Com details", "Check my eligibility", "How do I apply for 2027-28?"])
     if re.search(r"\b(?:coding|programming|software|data\s+science|cyber|ai|artificial\s+intelligence|computing)\b", low):
-        return (["M.Tech specialisations", "MCA eligibility & fees", "M.Sc Computer Science", "How do I apply for 2027-28?"]
+        return (["M.Tech specialisations", "MCA eligibility & admission", "M.Sc Computer Science", "How do I apply for 2027-28?"]
                 if lvl == "pg" else
                 ["B.Tech CSE tracks", "B.Tech AI & Robotics", "BCA (Hons.) & B.Sc CS", "Check my eligibility"])
     if re.search(r"\b(?:robotics|vlsi|embedded|iot|electronics|electrical|ev\b|mechanical|civil|construction)\b", low):
         return (["M.Tech specialisations", "PG eligibility check", "Placements & research", "How do I apply for 2027-28?"]
                 if lvl == "pg" else
                 ["B.Tech ECE & VLSI", "B.Tech Core (Mech/Civil/EEE)", "B.Tech AI & Robotics", "Check my eligibility"])
-    return (["MBA eligibility & fees", "M.Tech specialisations", "MCA eligibility & fees", "Talk to a counsellor"]
+    return (["MBA eligibility & admission", "M.Tech specialisations", "MCA eligibility & admission", "Talk to a counsellor"]
             if lvl == "pg" else
-            ["Explore UG programmes", "Check my eligibility & scholarship", "Special category concessions", "Talk to a counsellor"])
+            ["Explore UG programmes", "Check my eligibility", "Placements at SRU", "Talk to a counsellor"])
 
 
 def _chips(topic: str, program: str | None, department: str | None, message: str = "",
@@ -140,11 +140,12 @@ def _chips(topic: str, program: str | None, department: str | None, message: str
         "next_gen": ["Fee for AI & Robotics", "B.Tech CSE fee structure", "Calculate my scholarship", "How do I apply for 2027-28?"],
         "eligibility": (["MBA eligibility", "M.Tech eligibility", "MCA eligibility", "How do I apply for 2027-28?"]
                         if pg_unselected else
-                        ([f"{p} fee with my marks", "How do I apply for 2027-28?", "Documents needed for admission",
-                          f"Placements for {p}"] if p else _domain_hint_chips(message, lvl))),
-        "programs": (["MBA fee and scholarship", "M.Tech fee and scholarship", "MCA eligibility & fees", "M.Sc programmes"]
+                        ([f"How to apply for {p}", "Documents needed for admission",
+                          f"{p} placements & recruiters", "Talk to a counsellor"] if p else _domain_hint_chips(message, lvl))),
+        "programs": (["MBA eligibility & admission", "M.Tech specialisations", "MCA eligibility & admission", "M.Sc programmes"]
                      if pg_unselected else
-                     ([f"{p} fee and scholarship", f"Eligibility for {p}", "Who are the faculty?", f"Placements for {p}"]
+                     ([f"{p} eligibility & admission", f"How to apply for {p}", f"Who teaches {p}?",
+                       f"{p} placements & recruiters"]
                       if p else _domain_hint_chips(message, lvl))),
         "compare": ["Scholarship for my marks", "Placement record by branch", "Faculty in each department",
                     "How do I apply for 2027-28?"],
@@ -177,10 +178,10 @@ def _chips(topic: str, program: str | None, department: str | None, message: str
         "campus": ["🎥 Virtual Tour (Videos & Info)", "🏛️ In-Person Campus Visit", "Sports facilities", "Hostel details"],
         "after_request": ["Scholarship for my marks", "Documents needed for admission", "How to reach the campus",
                           "Hostel details"],
-        "default": (["MBA fee and scholarship", "M.Tech specialisations", "PG eligibility check", "Talk to a counsellor"]
+        "default": (["Explore PG programmes", "M.Tech specialisations", "PG eligibility check", "Talk to a counsellor"]
                     if lvl == "pg" else
-                    [f"{p} fee and scholarship" if p else "Check my eligibility & scholarship",
-                     f"Eligibility for {p}" if p else "Explore UG programmes",
+                    [f"Eligibility for {p}" if p else "Check my eligibility",
+                     f"Apply for {p}" if p else "Explore UG programmes",
                      "Placements at SRU", "Talk to a counsellor"]),
     }
     return table.get(topic, table["default"])
