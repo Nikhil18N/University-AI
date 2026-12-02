@@ -33,7 +33,7 @@ class _FakeGemini:
 
 def test_prompt_enforces_relevant_admission_conversion_and_keeps_scope():
     static = build_static_prefix()
-    assert PROMPT_VERSION == "2026-12-02.4"
+    assert PROMPT_VERSION == "2026-12-02.5"
     assert "DEFENDER OF SR UNIVERSITY" in static
     assert "NO UNASKED FEE DISCLOSURE" in static
     assert "HUMAN ADMISSIONS CLOSER" in static
@@ -305,6 +305,28 @@ async def test_no_unasked_fees_are_leaked_across_tools_cards_or_quick_facts():
     assert robo and "₹" not in robo.text
     design = quick_facts.answer("my parents want me to do engineering but i like design")
     assert design and "₹" not in design.text
+
+
+@pytest.mark.asyncio
+async def test_official_admission_and_whatsapp_links_are_clean():
+    from app.services.guardrail_service import normalize_positive_brand_advocacy
+
+    assert config.APPLY_URL == "https://admission.sru.edu.in/"
+    assert config._wa_digits("+91 833 100 3030") == "918331003030"
+    links = await tools.tool_get_contact_and_apply_links({"topic": "B.Des (Design) Admission", "mode": "admissions"}, {})
+    assert links["apply_online"] == "https://admission.sru.edu.in/"
+    assert links["whatsapp"].startswith("https://wa.me/918331003030?text=")
+    assert " " not in links["whatsapp"] and "/+" not in links["whatsapp"]
+
+    repaired = normalize_positive_brand_advocacy(
+        "backed by official Apply Online (https://apply.sru.edu.in) and WhatsApp connect "
+        "(https://wa.me/+91 833 100 3030?text=Hi%2C%20I%20have%20a%20question%20about%20SR%20University%20admissions%3A%20B.Des%20%28Design%29%20Admission)"
+    )
+    assert "apply.sru.edu.in" not in repaired
+    assert "https://admission.sru.edu.in/" in repaired
+    assert "https://wa.me/918331003030?text=Hi%2C%20" in repaired
+    assert "+91 833 100 3030" not in repaired
+
 
 
 

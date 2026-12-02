@@ -105,8 +105,8 @@ export default function MarkdownContent({ content, isStreaming }: Props) {
 
   // Format inline tokens: bold, italic, strikethrough, inline code, links, images
   const formatInline = (text: string): React.ReactNode[] => {
-    // Regex matches images !\[...\](...), **bold**, *italic*, ~~strikethrough~~, `code`, and [link](url)
-    const regex = /(!\[.*?\]\(.*?\)|\*\*.*?\*\*|\*.*?\*|~~.*?~~|`.*?`|\[.*?\]\(.*?\))/g;
+    // Regex matches images !\[...\](...), **bold**, *italic*, ~~strikethrough~~, `code`, [link](url), and bare https URLs
+    const regex = /(!\[.*?\]\(.*?\)|\*\*.*?\*\*|\*.*?\*|~~.*?~~|`.*?`|\[.*?\]\(.*?\)|https?:\/\/[^\s<>()]+)/g;
     const parts = text.split(regex);
 
     return parts.map((part, index) => {
@@ -135,10 +135,10 @@ export default function MarkdownContent({ content, isStreaming }: Props) {
       // Bold: **text**
       if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
         const inner = part.slice(2, -2);
-        // A link or code inside bold ("**[apply.sru.edu.in](https://…)**") is formatted too, not shown raw.
+        // A link or code inside bold ("**[admission.sru.edu.in](https://…)**") is formatted too, not shown raw.
         return (
           <strong key={index}>
-            {/\]\(|`/.test(inner) ? formatInline(inner) : renderTextWithEmojiIcons(inner, index)}
+            {/\]\(|`|https?:\/\//i.test(inner) ? formatInline(inner) : renderTextWithEmojiIcons(inner, index)}
           </strong>
         );
       }
@@ -185,6 +185,27 @@ export default function MarkdownContent({ content, isStreaming }: Props) {
             >
               {renderTextWithEmojiIcons(linkText, index)}
             </a>
+          );
+        }
+      }
+
+      // Bare URL: https://... (when the model writes a raw URL in prose or parentheses)
+      if (/^https?:\/\//i.test(part)) {
+        const urlMatch = part.match(/^(https?:\/\/[^\s<>()]+?)([.,;!?:]+)?$/);
+        if (urlMatch) {
+          const [, cleanUrl, trailing = ""] = urlMatch;
+          return (
+            <React.Fragment key={index}>
+              <a
+                href={cleanUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="chat-inline-link"
+              >
+                {cleanUrl}
+              </a>
+              {trailing}
+            </React.Fragment>
           );
         }
       }

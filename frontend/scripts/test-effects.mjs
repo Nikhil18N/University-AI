@@ -5,6 +5,7 @@
 // 2. The celebration plays once per chat session.
 import assert from "node:assert/strict";
 import { claimEligibilityCelebration, isEligibleResponse } from "../src/utils/effects.ts";
+import { sanitizeHelplineNumbers } from "../src/utils/sanitizeNumbers.ts";
 
 let passed = 0;
 const check = (actual, expected, label) => {
@@ -28,5 +29,20 @@ check(claimEligibilityCelebration("session-a"), true, "First eligible result in 
 check(claimEligibilityCelebration("session-a"), false, "Second eligible result in the same session does not");
 check(claimEligibilityCelebration("session-a"), false, "Nor any later one");
 check(claimEligibilityCelebration("session-b"), true, "A new chat session can celebrate once");
+
+check(
+  sanitizeHelplineNumbers(
+    "Apply [Apply Online](https://admission.sru.edu.in/) and [Chat on WhatsApp](https://wa.me/918331003030?text=Hi%2C%20B.Des%20%28Design%29) or call 8331003030"
+  ),
+  "Apply [Apply Online](https://admission.sru.edu.in/) and [Chat on WhatsApp](https://wa.me/918331003030?text=Hi%2C%20B.Des%20%28Design%29) or call 833 100 3030",
+  "Preserves wa.me digits inside URLs while formatting prose phone numbers"
+);
+check(
+  sanitizeHelplineNumbers(
+    "Apply Online (https://apply.sru.edu.in) and WhatsApp connect (https://wa.me/+91 833 100 3030?text=Hi%2C%20B.Des%20%28Design%29)"
+  ),
+  "Apply Online (https://admission.sru.edu.in/) and WhatsApp connect (https://wa.me/918331003030?text=Hi%2C%20B.Des%20%28Design%29)",
+  "Replaces apply.sru.edu.in and repairs spaced +91 wa.me URLs"
+);
 
 console.log(`effects: all ${passed} checks passed.`);

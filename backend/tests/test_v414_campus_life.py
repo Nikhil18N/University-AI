@@ -204,7 +204,7 @@ async def test_public_ads_and_admin_video_list():
     from app.config import settings
     from app.main import app
     app_settings.set_for_tests(chat_ads=[
-        {"id": "on", "title": "Admissions open", "tag": "New", "link_url": "https://apply.sru.edu.in",
+        {"id": "on", "title": "Admissions open", "tag": "New", "link_url": "https://admission.sru.edu.in/",
          "image_url": "https://sru.edu.in/a.webp"},
         {"id": "off", "title": "Old offer", "link_url": "https://sru.edu.in", "enabled": False}])
     try:

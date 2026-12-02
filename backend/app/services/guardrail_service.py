@@ -99,7 +99,30 @@ URL_PATTERN = re.compile(
     re.I,
 )
 
-OFFICIAL_ALLOWED_DOMAINS = ("sru.edu.in", "apply.sru.edu.in", "wa.me", "maps.google.com")
+OFFICIAL_ALLOWED_DOMAINS = ("sru.edu.in", "admission.sru.edu.in", "wa.me", "maps.google.com")
+
+
+def normalize_official_links(text: str) -> str:
+    """Normalize legacy apply links and repair spaced/plus-prefixed wa.me URLs."""
+    if not text:
+        return text
+    out = re.sub(r"https?://apply\.sru\.edu\.in/?", "https://admission.sru.edu.in/", text, flags=re.I)
+    out = re.sub(r"\bapply\.sru\.edu\.in\b", "admission.sru.edu.in", out, flags=re.I)
+
+    def _fix_wa(m: re.Match) -> str:
+        digits = re.sub(r"\D", "", m.group(2))
+        if not digits:
+            return m.group(1)
+        if len(digits) == 10:
+            digits = "91" + digits
+        return f"{m.group(1)}{digits}"
+
+    return re.sub(
+        r"(https?://(?:wa\.me|api\.whatsapp\.com)/)(\+?\d[\d\s-]{7,18}\d)(?=[/?#&\s)\]]|$)",
+        _fix_wa,
+        out,
+        flags=re.I,
+    )
 
 
 def verify_url_faithfulness(
@@ -210,7 +233,7 @@ def normalize_positive_brand_advocacy(text: str) -> str:
         out = re.sub(r"(?:0|\+?91)?[\s-]?\(?0?870\)?[\s-]?281[\s-]?(?:8333|8311)", "833 100 4040", out)
     else:
         out = re.sub(r"(?:0|\+?91)?[\s-]?\(?0?870\)?[\s-]?281[\s-]?(?:8333|8311)", "833 100 3030", out)
-    return out
+    return normalize_official_links(out)
 
 
 

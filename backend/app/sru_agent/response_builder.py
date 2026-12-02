@@ -162,7 +162,7 @@ def build_target_capture_brief(
         f"ADMISSION TARGET CAPTURE FOR: {target_label} ({config.ADMISSION_YEAR})",
         "Follow this exact human admissions-closer order (stay strictly focused on this target programme):",
         f"1. **Grab Into Admissions FIRST**: Confirm **{target_label}** as their admission target for {config.ADMISSION_YEAR} (mentioning interactive Apply Online & WhatsApp connect buttons below), encourage taking early action while seats/branches are open during counselling, and give these exact official channels right up front:",
-        f"   - Apply Online: {apply_url}",
+        f"   - Apply Online: [Apply Online]({apply_url})",
         (f"   - WhatsApp Admissions Chat: [Chat on WhatsApp]({wa_url}) (WhatsApp / Helpline: **{wa_num}**)"
          if wa_url else f"   - WhatsApp / Admissions Helpline: **{wa_num}**"),
         f"   - Admissions Phone & Email: **{phone}** | {email}" + (f" | Campus Visits: **{visit_phone}**" if visit_phone else ""),
@@ -246,7 +246,7 @@ def _admission_hint_note(message: str, conv_state: dict | None = None, profile: 
             return (
                 "ADMISSION INTENT (no target programme chosen yet):\n"
                 f"- Warmly welcome their interest, give official admission links/channels concisely "
-                f"(Apply: {config.APPLY_URL} | WhatsApp: {wa_part} | Phone: {config.ADMISSIONS_PHONE}), "
+                f"(Apply: [Apply Online]({config.APPLY_URL}) | WhatsApp: {wa_part} | Phone: {config.ADMISSIONS_PHONE}), "
                 "and ask which specific programme or field they want to target."
             )
         return None
@@ -254,7 +254,7 @@ def _admission_hint_note(message: str, conv_state: dict | None = None, profile: 
         wa_num = _display_whatsapp_number()
         wa_link = f"https://wa.me/{config.ADMISSIONS_WHATSAPP}" if config.ADMISSIONS_WHATSAPP else ""
         wa_part = f"[Chat on WhatsApp]({wa_link}) ({wa_num})" if wa_link else wa_num
-        hints.append(f"Join intent: mention Apply Online ({config.APPLY_URL}) + WhatsApp ({wa_part}) + Helpline ({config.ADMISSIONS_PHONE}) concisely and ask which target programme they want.")
+        hints.append(f"Join intent: mention [Apply Online]({config.APPLY_URL}) + WhatsApp ({wa_part}) + Helpline ({config.ADMISSIONS_PHONE}) concisely and ask which target programme they want.")
     return "ADMISSION HINT DETECTED (stay strictly relevant to what the student hinted):\n- " + "\n- ".join(hints)
 
 

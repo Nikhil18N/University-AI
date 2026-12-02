@@ -102,7 +102,7 @@ def test_mba_and_bba_eligibility_and_fees():
 
 def test_official_admissions_contacts():
     """Verify official admissions contact details."""
-    official_contacts = ["833 100 3030", "8331003030", "info@sru.edu.in", "https://apply.sru.edu.in"]
+    official_contacts = ["833 100 3030", "8331003030", "info@sru.edu.in", "https://admission.sru.edu.in/"]
     unverified_contacts = ["9701578799"]
 
     text = "Please reach out to the admissions office at 833 100 3030 or info@sru.edu.in."

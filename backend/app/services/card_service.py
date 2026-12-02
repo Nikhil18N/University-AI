@@ -148,7 +148,7 @@ APPLICATION_AD_CARD = {
     "title": "Early Bird: 50% Off Online Application",
     "description": "Apply early for 2027-28 admissions. Save 50% on official application processing (pay ₹550 instead of ₹1,100).",
     "cta_text": "Apply Now ↗",
-    "cta_url": "https://apply.sru.edu.in",
+    "cta_url": "https://admission.sru.edu.in/",
 }
 
 
@@ -237,7 +237,7 @@ def _build_admission_fee_card() -> dict:
                 "category": "Admission Application Form Fee",
                 "amount": _inr(ch["application_fee"]["amount"]),
                 "frequency": "One-time (when applying)",
-                "note": "Paid with the online application at apply.sru.edu.in; not part of any semester fee",
+                "note": "Paid with the online application at admission.sru.edu.in; not part of any semester fee",
             },
         ],
         "scholarship_note": f"{data['academic_year']} fee circular. Tuition and other charges are separate.",

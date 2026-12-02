@@ -937,7 +937,7 @@ export function AgentContactLinksCard({ card }: CardProps) {
   const admissionsClean = rawDigits.length >= 10 ? rawDigits.slice(-10) : "8331003030";
   const rawWa = d.whatsapp || "";
   const whatsappUrl = rawWa
-    ? rawWa.replace(/wa\.me\/(?:\+?91)?\d+/g, `wa.me/91${admissionsClean}`)
+    ? rawWa.replace(/wa\.me\/\+?[\d\s-]+/g, `wa.me/91${admissionsClean}`)
     : `https://wa.me/91${admissionsClean}?text=${encodeURIComponent("Hi, I have a question about SR University admissions.")}`;
   const targetProg = d.target_program ? String(d.target_program) : "";
 
@@ -993,7 +993,7 @@ export function ApplicationAdCard({ card }: CardProps) {
     d.description ||
     "Apply early for 2027-28 admissions & save 50% on application fee (₹550 instead of ₹1,100).";
   const ctaText = d.cta_text || "Apply Now ↗";
-  const ctaUrl = d.cta_url || "https://apply.sru.edu.in";
+  const ctaUrl = d.cta_url || "https://admission.sru.edu.in/";
   const imageUrl = d.image_url || "/early-bird-offer.png";
   const introText = d.intro_text;
 

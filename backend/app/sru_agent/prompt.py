@@ -10,7 +10,7 @@ from . import config
 
 # Change this whenever the wording below changes, so a chat log can be matched to the prompt
 # that produced it (AGENTS.md rule 13: prompts are versioned).
-PROMPT_VERSION = "2026-12-02.4"  # .4: Human admissions closer discipline — zero unasked fee disclosure, lead with value + WhatsApp/Apply actions
+PROMPT_VERSION = "2026-12-02.5"  # .5: Official admission.sru.edu.in portal & URL-safe WhatsApp normalization
 
 _HIDDEN_PROFILE_KEYS = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee",
                        # details from an EARLIER conversation: never used unless the student asks to reuse them
@@ -33,7 +33,7 @@ _PERSONA_GUIDES = {
     "casual": "THE USER IS CASUAL: Warm, friendly, relaxed senior tone. Keep it crisp (40-70 words).",
     "confused": "THE USER IS CONFUSED: Calm, reassuring, and scannable. Give 2-3 clear pathways as bullets '**Option:** who it suits', then ask ONE simple question to narrow down their preference.",
     "current_student": "THE USER IS AN EXISTING STUDENT: Focus on academic regulations, labs, and campus services.",
-    "prospective_student": "THE USER IS A PROSPECTIVE APPLICANT: Highlight relevant curriculum, national standing, placements, and guide smoothly toward an eligibility/scholarship check or https://apply.sru.edu.in.",
+    "prospective_student": "THE USER IS A PROSPECTIVE APPLICANT: Highlight relevant curriculum, national standing, placements, and guide smoothly toward an eligibility/scholarship check or https://admission.sru.edu.in/.",
 }
 
 _PENDING_NOTES = {
