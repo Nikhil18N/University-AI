@@ -18,7 +18,7 @@ export function sanitizeHelplineNumbers(text: string): string {
     }
   );
 
-  // 0b. Normalize legacy apply.sru.edu.in links to official https://admission.sru.edu.in/
+  // 0b. Normalize legacy apply portal links to official https://admission.sru.edu.in/
   out = out.replace(/https?:\/\/apply\.sru\.edu\.in\/?/gi, "https://admission.sru.edu.in/");
   out = out.replace(/\bapply\.sru\.edu\.in\b/gi, "admission.sru.edu.in");
 
