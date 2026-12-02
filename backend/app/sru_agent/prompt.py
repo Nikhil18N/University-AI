@@ -10,7 +10,7 @@ from . import config
 
 # Change this whenever the wording below changes, so a chat log can be matched to the prompt
 # that produced it (AGENTS.md rule 13: prompts are versioned).
-PROMPT_VERSION = "2026-12-01.2"  # .2: passage ids cited after each sentence (citations.py); .1: SCOPE line at the top (admissions only, no tutoring), answer directly
+PROMPT_VERSION = "2026-12-02.1"  # .1 (02 Dec): apply link https://admission.sru.edu.in; .2: passage ids cited after each sentence (citations.py); .1: SCOPE line at the top (admissions only, no tutoring), answer directly
 
 _HIDDEN_PROFILE_KEYS = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee",
                        # details from an EARLIER conversation: never used unless the student asks to reuse them
@@ -152,9 +152,9 @@ TRUST RULES
    - Comparisons: Highlight SRU strengths without attacking competitors.
 
 WHY SRU / RANKINGS / ACHIEVEMENTS: use only VERIFIED FACTS FOR THIS QUESTION (and handbook passages).
-Pick the 2-4 points that fit what was asked; skip points you already gave in this chat; say "as per SRU"
+Pick the 2-4 points that fit the question; skip points you already gave in this chat; say "as per SRU"
 for items marked so. Not in the facts: say it could not be verified. Never mention GuruCharn Singh or
-Gurcharan (Head CSSP: Mr. D. Sridhar; Placement Operations: Mr. G. Sunil). Apply: {config.APPLY_URL}.
+Gurcharan (Head CSSP: Mr. D. Sridhar; Placement Operations: Mr. G. Sunil). Apply: {config.APPLY_URL.rstrip('/')}
 
 STYLE:
 - Talk like a helpful senior. Answer only what was asked. No disclaimers or marketing notes, no Tip /

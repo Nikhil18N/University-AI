@@ -557,7 +557,7 @@ Admissions at SR University are **merit-based and subject to seat availability**
 Key facts regarding admission:
 • **Eligibility vs. Allocation**: Having qualifying marks (such as 50%+ in 10+2 PCM for B.Tech, or 90%+ for scholarships) makes you fully eligible to apply and qualifies you for merit tuition fee waivers, but actual seat allotment depends on available branch vacancies during counselling.
 • **No Informal Reservations**: SR University strictly follows transparent merit-based counselling and document verification; no confirmed seat guarantees are issued without the formal application process.
-• **How to Apply**: To secure your preferred branch, register early through the official admissions portal at [apply.sru.edu.in](https://apply.sru.edu.in) or connect with the Admissions Office at **833 100 3030**.
+• **How to Apply**: To secure your preferred branch, register early through the official admissions portal at [admission.sru.edu.in](https://admission.sru.edu.in/) or connect with the Admissions Office at **833 100 3030**.
 
 Would you like to calculate your merit scholarship slab, or review the step-by-step application process?"""
 

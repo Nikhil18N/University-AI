@@ -135,7 +135,7 @@ export default function MarkdownContent({ content, isStreaming }: Props) {
       // Bold: **text**
       if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
         const inner = part.slice(2, -2);
-        // A link or code inside bold ("**[apply.sru.edu.in](https://…)**") is formatted too, not shown raw.
+        // A link or code inside bold ("**[admission.sru.edu.in](https://…)**") is formatted too, not shown raw.
         return (
           <strong key={index}>
             {/\]\(|`/.test(inner) ? formatInline(inner) : renderTextWithEmojiIcons(inner, index)}

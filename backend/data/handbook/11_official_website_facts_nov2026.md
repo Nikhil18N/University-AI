@@ -39,7 +39,7 @@ Astra School of Business; School of Agriculture; School of Computer Science & Ar
 
 ## 5. How to apply (from sru.edu.in/admission)
 
-1. **Register online** on the admission portal (https://admission.sru.edu.in or https://apply.sru.edu.in).
+1. **Register online** on the admission portal (https://admission.sru.edu.in/).
 2. **Complete the application:** enter details, choose a programme, upload documents.
 3. **Submit scores:** JEE Main or EAPCET result where available; Intermediate / 10+2 marks are used for merit scholarships.
 4. **Confirm the seat:** accept the offer and pay the fee.

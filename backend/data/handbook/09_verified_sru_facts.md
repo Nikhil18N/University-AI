@@ -64,7 +64,7 @@
   - **How the percentage is worked out**: marks obtained / total marks x 100 (230 out of 1000 = 23%). Never assume the total; ask for it.
   - **Admission eligibility is separate from scholarship eligibility** (merit slabs start at 60%).
   - **Direct / Management Quota**: Admission is based on 10+2 marks and seat availability. Entrance ranks determine merit scholarship slabs.
-  - **Official Admissions Contacts**: Admissions: **833 100 3030**, Campus Visit: **833 100 4040**, Email: `admissions@sru.edu.in` / `info@sru.edu.in`, Portal: `https://apply.sru.edu.in`.
+  - **Official Admissions Contacts**: Admissions: **833 100 3030**, Campus Visit: **833 100 4040**, Email: `admissions@sru.edu.in` / `info@sru.edu.in`, Portal: `https://admission.sru.edu.in/`.
 
 ---
 

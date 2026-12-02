@@ -99,7 +99,7 @@ URL_PATTERN = re.compile(
     re.I,
 )
 
-OFFICIAL_ALLOWED_DOMAINS = ("sru.edu.in", "apply.sru.edu.in", "wa.me", "maps.google.com")
+OFFICIAL_ALLOWED_DOMAINS = ("sru.edu.in", "admission.sru.edu.in", "wa.me", "maps.google.com")
 
 
 def verify_url_faithfulness(

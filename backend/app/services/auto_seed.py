@@ -275,7 +275,7 @@ async def ensure_exemplars_seeded():
                 f"circular lists a minimum of **{cse:g}%** for B.Tech CSE and ECE (and their specialisations) and "
                 f"**{other:g}%** for the other branches. Meeting the minimum isn't a guarantee of admission; documents "
                 "and seat availability decide it.\n\n"
-                "To apply: register at https://apply.sru.edu.in, complete the application and upload documents, submit "
+                "To apply: register at https://admission.sru.edu.in/, complete the application and upload documents, submit "
                 "your JEE Main / EAPCET result where available, then accept the offer and pay the fee.\n\n"
                 "Which branch are you interested in, and what are your 10+2 marks? I'll check your eligibility."
             )

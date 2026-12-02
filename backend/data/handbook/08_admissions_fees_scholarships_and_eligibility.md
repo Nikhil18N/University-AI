@@ -216,7 +216,7 @@ electricity deposit.
 - **Admissions Helpline**: 833 100 3030 (+91 833 100 3030)
 - **Campus Visit Number**: 833 100 4040 (+91 833 100 4040)
 - **Email**: `admissions@sru.edu.in` / `info@sru.edu.in`
-- **Application Portal**: [https://apply.sru.edu.in](https://apply.sru.edu.in)
+- **Application Portal**: [https://admission.sru.edu.in/](https://admission.sru.edu.in/)
 - **Official Website**: [https://www.sru.edu.in](https://www.sru.edu.in)
 - **Campus Address**: SR University, Ananthasagar, Hasanparthy, Warangal, Telangana 506371.
 
