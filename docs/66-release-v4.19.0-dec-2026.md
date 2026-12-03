@@ -38,7 +38,7 @@
 - Fixed `card_service.py` and `fees.compare_programs()` so comparison queries compare strictly the asked programmes/specialisations (no unrelated Core CSE substitution or unrequested fee leakage).
 
 ### 6. Multilingual Turn Matching & Unasked Fee Leak Guards ([docs/65](65-multilingual-and-no-unasked-fee-guard-dec-2026.md))
-- Added `detect_language_hint(message)` in `response_builder.py`, dropped stale `"language"` from `_prompt_profile()`, prioritized the student's latest message language/script, and enforced respectful honorifics across Telugu/Tenglish (`meeru`/`meeku`/`mee`), Hindi/Hinglish (`aap`/`aapka`), and regional languages even on casual small-talk turns (`PROMPT_VERSION = "2026-12-03.1"`).
+- Added `classify_turn_language()`, `detect_language_hint()`, and `has_language_mismatch()` in `response_builder.py`, dropped stale `"language"` from `_prompt_profile()`, enforced respectful honorifics across Telugu/Tenglish (`meeru`/`meeku`/`mee`), Hindi/Hinglish (`aap`/`aapka`), and regional languages, and added pre-flush stream buffering + automatic single-pass language-drift recovery in `agent.py` (`PROMPT_VERSION = "2026-12-03.1"`).
 - Expanded `_EXPLICIT_FEE_ASK` with regional Telugu/Hindi fee keywords, filtered raw tuition fee passages in `handbook_context.py`, and enforced streaming + final `strip_unasked_fee_mentions()` checks in `agent.py` & `guardrail_service.py`.
 
 ### 7. CI & Platform Baseline Integrated from `main` (PR #72, #73, #75)

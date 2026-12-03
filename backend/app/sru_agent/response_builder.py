@@ -260,21 +260,187 @@ def _admission_hint_note(message: str, conv_state: dict | None = None, profile: 
 
 _TELUGU_SCRIPT_RE = re.compile(r"[\u0C00-\u0C7F]")
 _DEVANAGARI_SCRIPT_RE = re.compile(r"[\u0900-\u097F]")
-_OTHER_NON_LATIN_RE = re.compile(r"[\u0980-\u0DFF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u9FFF]")
+_TAMIL_SCRIPT_RE = re.compile(r"[\u0B80-\u0BFF]")
+_KANNADA_SCRIPT_RE = re.compile(r"[\u0C80-\u0CFF]")
+_MALAYALAM_SCRIPT_RE = re.compile(r"[\u0D00-\u0D7F]")
+_BENGALI_SCRIPT_RE = re.compile(r"[\u0980-\u09FF]")
+_GUJARATI_SCRIPT_RE = re.compile(r"[\u0A80-\u0AFF]")
+_GURMUKHI_SCRIPT_RE = re.compile(r"[\u0A00-\u0A7F]")
+_ODIA_SCRIPT_RE = re.compile(r"[\u0B00-\u0B7F]")
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06FF]")
+_OTHER_NON_LATIN_RE = re.compile(r"[\u0980-\u0DFF\u0600-\u06FF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u9FFF\uAC00-\uD7AF\u0400-\u04FF]")
+_NON_LATIN_ANY_RE = re.compile(r"[\u0600-\u0DFF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u9FFF\uAC00-\uD7AF\u0400-\u04FF]")
+
+_SCRIPT_DETECTORS: list[tuple[str, re.Pattern, str]] = [
+    ("script:telugu", _TELUGU_SCRIPT_RE, "Telugu script"),
+    ("script:devanagari", _DEVANAGARI_SCRIPT_RE, "Hindi/Marathi (Devanagari script)"),
+    ("script:tamil", _TAMIL_SCRIPT_RE, "Tamil script"),
+    ("script:kannada", _KANNADA_SCRIPT_RE, "Kannada script"),
+    ("script:malayalam", _MALAYALAM_SCRIPT_RE, "Malayalam script"),
+    ("script:bengali", _BENGALI_SCRIPT_RE, "Bengali/Assamese script"),
+    ("script:gujarati", _GUJARATI_SCRIPT_RE, "Gujarati script"),
+    ("script:gurmukhi", _GURMUKHI_SCRIPT_RE, "Punjabi (Gurmukhi script)"),
+    ("script:odia", _ODIA_SCRIPT_RE, "Odia script"),
+    ("script:arabic", _ARABIC_SCRIPT_RE, "Urdu/Arabic script"),
+]
+
 _TENGLISH_CUES_RE = re.compile(
-    r"\b(?:naa?ku|meeku|nenu|meeru|memu|manaku|gur[iu]nchi|chep+u|chep+andi|chep+t(?:h?av[ae]?|h?unn\w*)|"
-    r"cheyandi|em\s*chesth?un+\w*|chesth?un+\w*|entha|enti|enduku|emiti|ela+a?|"
-    r"eppudu|ekkada|unda+|undi|unnayi|ledu|kaadu|avunu|ka?vali|vasth?und[ia]|vasth?adi|"
-    r"untundi|untadi|avuth?und[ia]|avutundi|kosam|matladali|choodu|chudu|theliyali|teliyali|andi|ayya|ivvandi)\b|"
+    r"\b(?:naa?ku|meeku|nenu|meeru|memu|manaku|gur[iu]nchi|chep+u|chep+andi|chep+th?av[ae]?|chep+t[hu]nn\w*|"
+    r"cheyandi|cheyochu|cheppagalara|em\s*chesth?un+\w*|chesth?un+\w*|entha|enti|enduku|emiti|ela+a?|"
+    r"eppudu|ekkada|unda+|undi|unnayi|unnaru|unnara|ledu|kaadu|avunu|ka?vali|vasth?und[ia]|vasth?adi|"
+    r"untundi|untadi|avuth?und[ia]|avutundi|kosam|matladali|choodu|chudu|chudavacchu|theliyali|teliyali|"
+    r"telusukovali|anukuntunnara|mandh?i|motham|lekapothe|veellalo|andi|ayya|ivvandi|vaddu|vaddhu)\b|"
     r"\b(?:sru|cse|ece|eee|mech|btech|mtech|mba|bba|hostel|fee|college)\s+(?:lo|ki|tho|gurinchi|gurunchi)\b",
     re.IGNORECASE,
 )
 _HINGLISH_CUES_RE = re.compile(
-    r"\b(?:mujhe|mujhko|mere|meri|aap|tum|hum|kya|kaise|kaisa|kitn[aei]|kahan?|kab|kyu|kyon|"
-    r"cha?ahiye|batao|bataiye|bataye|samjhao|jaa?nkari|ke\s+baare|mein|hain|hai|hoga|hogi|"
-    r"milega|milta|padhai|bhai|yaar|madad)\b",
+    r"\b(?:mujhe|mujhko|mere|meri|aa?p|aa?pko|aa?pka|aa?pki|tum|hum|kya|kaise|kaisa|kitn[aei]|kahan?|kab|kyu|kyon|"
+    r"cha?ahiye|chahenge|batao|bataiye|bataye|samjhao|jaa?nkari|jaanna|ke\s+baare|ke\s+liye|mein|hain|hai|"
+    r"hoga|hogi|sakte|sakta|sakti|pooch|bilkul|hamari|hamare|milega|milta|padhai|bhai|yaar|madad|hindhi|"
+    r"aati|athi)\b",
     re.IGNORECASE,
 )
+_TANGLISH_CUES_RE = re.compile(
+    r"\b(?:ena?kku|unakku|neenga|sollunga|epdi|eppadi|iruk+u|iruk+a|venum|patti|pathi|naan|namma)\b",
+    re.IGNORECASE,
+)
+_KANGLISH_CUES_RE = re.compile(
+    r"\b(?:nanage|nimge|neevu|heli|hege|beku|bagge|illa|ide)\b",
+    re.IGNORECASE,
+)
+_MANGLISH_CUES_RE = re.compile(
+    r"\b(?:enikku|ningal|parayamo|engane|undo|kittumo|venda|aano)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_LANG_REQ_RE = re.compile(
+    r"\b(?:in|speak|reply|answer|explain|write)\s+(?:in\s+)?(?:pure\s+|simple\s+)?"
+    r"(english|telugu|hindi|tamil|kannada|malayalam|bengali|marathi|gujarati|punjabi|urdu|tenglish|hinglish)\b",
+    re.IGNORECASE,
+)
+_OTHER_EURO_RE = re.compile(
+    r"\b(?:bonjour|salut|quels|quelles|combien|merci|hola|cuanto|cuantos|cuando|donde|gracias|"
+    r"por\s+favor|wie\s+viel|wieviel|danke|sprechen)\b",
+    re.IGNORECASE,
+)
+_ENGLISH_FN_RE = re.compile(
+    r"\b(?:the|is|are|am|was|were|be|to|of|in|on|for|with|what|which|where|when|why|how|who|"
+    r"can|could|would|should|will|do|does|did|have|has|had|want|need|about|tell|explain|compare|"
+    r"between|if|as|one|explore|student|campus|fees?|hostel|placements?|clubs?|faculty|courses?|"
+    r"programmes?|programs?|eligib\w*|scholarships?|admissions?|hello|hi|hey|thanks?|thank|yes|no|please)\b",
+    re.IGNORECASE,
+)
+
+# Clear non-English Romanized grammar tokens used ONLY to verify runtime output against drift (zero English words).
+_NON_ENGLISH_ROMAN_REPLY_RE = re.compile(
+    r"\b(?:mein|hain|hai|aa?p|aa?pko|aa?pka|aa?pki|sakte|sakta|sakti|cha?ahiye|chahenge|pooch|jaa?nkari|"
+    r"jaanna|bataiye|batao|samjhao|kya|kyunki|kyonki|aur|bilkul|hamari|hamare|haan|kisi\s+bhi|mauka|milta|"
+    r"kar\s+sakte|dekh\s+sakte|ke\s+liye|ke\s+baare|meeru|meeku|mee|nenu|memu|nuvvu|nuvu|unnaru|unnayi|"
+    r"unnara|undi|gurinchi|gurunchi|cheyandi|cheppandi|cheppagalara|chepandi|cheyochu|kosam|mariyu|kavalante|"
+    r"telusukovali|anukuntunnara|lekapothe|kaadu|avunu|veellalo|nipunulaina|vidyarthulaku|chudavacchu|"
+    r"neenga|enakku|sollunga|irukku|epdi|venum|neevu|nanage|nimge|hege|beku|ningal|enikku|parayamo)\b",
+    re.IGNORECASE,
+)
+
+_LANG_LABELS = {
+    "english": "English only",
+    "tenglish": "respectful Telugu in English letters (Tenglish)",
+    "hinglish": "respectful Hindi in English letters (Hinglish)",
+    "tanglish": "respectful Tamil in English letters (Tanglish)",
+    "kanglish": "respectful Kannada in English letters (Kanglish)",
+    "manglish": "respectful Malayalam in English letters (Manglish)",
+}
+
+
+def classify_turn_language(message: str) -> str:
+    """Classify the dominant language/script of the student's current turn generically."""
+    msg = (message or "").strip()
+    if not msg:
+        return "other"
+    for code, pat, _ in _SCRIPT_DETECTORS:
+        if pat.search(msg):
+            return code
+    if _OTHER_NON_LATIN_RE.search(msg):
+        return "script:other"
+    if _TENGLISH_CUES_RE.search(msg):
+        return "tenglish"
+    if _HINGLISH_CUES_RE.search(msg):
+        return "hinglish"
+    if _TANGLISH_CUES_RE.search(msg):
+        return "tanglish"
+    if _KANGLISH_CUES_RE.search(msg):
+        return "kanglish"
+    if _MANGLISH_CUES_RE.search(msg):
+        return "manglish"
+    explicit = _EXPLICIT_LANG_REQ_RE.search(msg)
+    if explicit:
+        req = explicit.group(1).lower()
+        return {
+            "telugu": "tenglish",
+            "tenglish": "tenglish",
+            "hindi": "hinglish",
+            "hinglish": "hinglish",
+            "tamil": "tanglish",
+            "kannada": "kanglish",
+            "malayalam": "manglish",
+            "english": "english",
+        }.get(req, "other")
+    if _OTHER_EURO_RE.search(msg):
+        return "other"
+    if _ENGLISH_FN_RE.search(msg):
+        return "english"
+    return "other"
+
+
+def language_label(lang_code: str) -> str:
+    """Human-readable label for runtime language-correction overrides."""
+    if lang_code in _LANG_LABELS:
+        return _LANG_LABELS[lang_code]
+    for code, _, label in _SCRIPT_DETECTORS:
+        if code == lang_code:
+            return label
+    return "the student's exact language and script"
+
+
+def has_language_mismatch(user_message: str, reply_text: str) -> bool:
+    """True when a model draft drifted into a different language/script than the student's latest message."""
+    expected = classify_turn_language(user_message)
+    clean = re.sub(r"https?://\S+|\([^\s)]*sru\.edu\.in[^\s)]*\)", " ", reply_text or "").strip()
+    if expected == "other" or len(clean) < 20:
+        return False
+    if expected == "english":
+        if len(_NON_LATIN_ANY_RE.findall(clean)) >= 3:
+            return True
+        return len(_NON_ENGLISH_ROMAN_REPLY_RE.findall(clean)) >= 2
+    if expected.startswith("script:"):
+        for code, pat, _ in _SCRIPT_DETECTORS:
+            if code == expected:
+                return len(clean) >= 40 and len(pat.findall(clean)) < 6
+        return len(clean) >= 40 and len(_OTHER_NON_LATIN_RE.findall(clean)) < 6
+    if expected == "tenglish":
+        if len(_DEVANAGARI_SCRIPT_RE.findall(clean)) >= 3:
+            return True
+        te_hits = len(_TENGLISH_CUES_RE.findall(clean))
+        hi_hits = len(_HINGLISH_CUES_RE.findall(clean))
+        if hi_hits >= 2 and te_hits == 0:
+            return True
+        return len(clean) >= 60 and te_hits == 0 and len(_TELUGU_SCRIPT_RE.findall(clean)) < 6
+    if expected == "hinglish":
+        if len(_TELUGU_SCRIPT_RE.findall(clean)) >= 3:
+            return True
+        hi_hits = len(_HINGLISH_CUES_RE.findall(clean))
+        te_hits = len(_TENGLISH_CUES_RE.findall(clean))
+        if te_hits >= 2 and hi_hits == 0:
+            return True
+        return len(clean) >= 60 and hi_hits == 0 and len(_DEVANAGARI_SCRIPT_RE.findall(clean)) < 6
+    cue_map = {
+        "tanglish": (_TANGLISH_CUES_RE, _TAMIL_SCRIPT_RE),
+        "kanglish": (_KANGLISH_CUES_RE, _KANNADA_SCRIPT_RE),
+        "manglish": (_MANGLISH_CUES_RE, _MALAYALAM_SCRIPT_RE),
+    }
+    if expected in cue_map:
+        cue_re, scr_re = cue_map[expected]
+        return len(clean) >= 60 and len(cue_re.findall(clean)) == 0 and len(scr_re.findall(clean)) < 6
+    return False
 
 
 def detect_language_hint(message: str) -> str | None:
@@ -282,42 +448,57 @@ def detect_language_hint(message: str) -> str | None:
     msg = (message or "").strip()
     if not msg:
         return None
-    if _TELUGU_SCRIPT_RE.search(msg):
+    kind = classify_turn_language(msg)
+    if kind == "script:telugu":
         return (
             "RESPONSE LANGUAGE (MANDATORY): The student wrote in Telugu script. "
             "Write your ENTIRE response naturally in Telugu script using respectful honorific pronouns and verbs "
             "('మీరు', 'మీకు', 'మీ' with polite '-అండి/-అరు' forms — NEVER informal 'నువ్వు', 'నీకు', or 'నీ'), "
-            "even if the student wrote casually (keep only portal URLs unchanged)."
+            "ignoring earlier conversation turns' languages (keep only portal URLs unchanged)."
         )
-    if _DEVANAGARI_SCRIPT_RE.search(msg):
+    if kind == "script:devanagari":
         return (
-            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Hindi (Devanagari). "
-            "Write your ENTIRE response naturally in Hindi (Devanagari) using respectful honorific forms "
-            "('आप', 'आपको', 'आपका' — NEVER informal 'तू', 'तुम', or 'तेरा')."
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Devanagari script (Hindi/Marathi matching the student). "
+            "Write your ENTIRE response naturally in that exact script and language using respectful honorific forms "
+            "('आप', 'आपको', 'आपका' / polite forms — NEVER informal 'तू', 'तुम', or 'तेरा'), ignoring earlier turns."
         )
-    if _OTHER_NON_LATIN_RE.search(msg):
+    if kind.startswith("script:"):
+        label = language_label(kind)
         return (
-            "RESPONSE LANGUAGE (MANDATORY): Write your ENTIRE response strictly in the same language and script as the student's message, "
-            "using respectful honorific second-person pronouns and polite verb forms (never informal/singular address)."
+            f"RESPONSE LANGUAGE (MANDATORY): The student wrote in {label}. "
+            "Write your ENTIRE response strictly in that same language and script using respectful honorific pronouns "
+            "and polite verb forms (never informal/singular address or English), ignoring earlier chat languages."
         )
-    if _TENGLISH_CUES_RE.search(msg):
+    if kind == "tenglish":
         return (
             "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Telugu using English letters (Tenglish). "
             "Write your ENTIRE response (intro, bullet points/labels, and closing question) naturally in respectful conversational Telugu / Tenglish — "
             "ALWAYS use respectful honorific pronouns & verb endings ('meeru', 'meeku', 'mee', '-andi', '-aru', e.g. 'meeru ... unnaru', 'mee ... cheppagalara'); "
             "NEVER use informal/disrespectful 'nuvvu', 'nuvu', 'nee', 'neeku', or singular '-vu' verbs even if they spoke casually. "
-            "Do NOT reply in plain English even though prior chat messages or retrieved passages are in English."
+            "Ignore earlier chat turns' languages."
         )
-    if _HINGLISH_CUES_RE.search(msg):
+    if kind == "hinglish":
         return (
             "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Hinglish. "
             "Write your ENTIRE response naturally in respectful conversational Hinglish (ALWAYS use 'aap', 'aapko', 'aapka' — "
-            "NEVER informal 'tu', 'tera', or 'tum'), NOT plain English."
+            "NEVER informal 'tu', 'tera', or 'tum'), NOT plain English, ignoring earlier chat turns' languages."
+        )
+    if kind in ("tanglish", "kanglish", "manglish"):
+        label = language_label(kind)
+        return (
+            f"RESPONSE LANGUAGE (MANDATORY): The student wrote in {label}. "
+            "Write your ENTIRE response naturally in that same Romanized regional language using respectful honorific pronouns and verbs, "
+            "NOT English, ignoring earlier chat turns' languages."
+        )
+    if kind == "english":
+        return (
+            "RESPONSE LANGUAGE (MANDATORY): The student's latest message is in ENGLISH. "
+            "Write your ENTIRE response strictly in clear, natural ENGLISH only — NEVER reply in Hinglish, Hindi, Tenglish, Telugu, "
+            "or any other language even if earlier messages in this chat used them."
         )
     return (
-        "RESPONSE LANGUAGE: Always match the exact language and script of the student's latest message "
-        "(reply in English only when the latest message itself is in English; in any Indian/regional language, "
-        "always use respectful honorific pronouns and polite verb forms)."
+        "RESPONSE LANGUAGE (MANDATORY): Match the exact language and script of the student's latest message ONLY "
+        "(ignore languages used in earlier turns). If replying in an Indian/regional language, always use respectful honorific pronouns and polite verb forms."
     )
 
 

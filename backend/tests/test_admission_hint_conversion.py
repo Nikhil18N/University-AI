@@ -451,6 +451,66 @@ async def test_multilingual_tenglish_hinglish_telugu_and_unasked_fee_guard():
     sys_p = build_system_prompt({})
     assert len(sys_p) < 10000 and "meeru" in sys_p and "nuvvu" in sys_p
 
+    # 6. Universal language classification & mismatch guard prevent prior Hinglish/Tenglish turns leaking into English turns
+    assert response_builder.classify_turn_language("if i come as student for one day what could i can explore in sru") == "english"
+    assert response_builder.classify_turn_language("i want to know what is the student count") == "english"
+    assert response_builder.classify_turn_language("entha mandhi ani oka count undha") == "tenglish"
+    assert response_builder.classify_turn_language("apko hindhi athi hey kya mia") == "hinglish"
+    assert response_builder.classify_turn_language("தமிழில் சொல்லுங்கள்") == "script:tamil"
+    assert response_builder.classify_turn_language("enaku cse pathi sollunga") == "tanglish"
+    en_hint = response_builder.detect_language_hint("if i come as student for one day what could i can explore in sru")
+    assert en_hint and "ENGLISH" in en_hint and "NEVER reply in Hinglish" in en_hint
+
+    hinglish_drift = "Ek din ke campus visit mein aap SR University ke labs aur SRiX incubator explore kar sakte hain."
+    clean_english = "During a one-day visit to SR University, you can explore modern research labs, the SRiX startup incubator, and sports facilities."
+    assert response_builder.has_language_mismatch("if i come as student for one day what could i can explore in sru", hinglish_drift) is True
+    assert response_builder.has_language_mismatch("if i come as student for one day what could i can explore in sru", clean_english) is False
+    assert response_builder.has_language_mismatch("naku cse aiml gurunchi chepthava", clean_english) is True
+    assert response_builder.has_language_mismatch("naku cse aiml gurunchi chepthava", "B.Tech CSE AIML gurinchi meeku anni details ikkada unnayi, meeru labs mariyu SRiX choodavacchu.") is False
+
+    # 7. Runtime mismatch retry clears prior Hinglish/Tenglish history turns and recovers in English
+    class _RetryFakeGemini(_FakeGemini):
+        enable_language_retry = True
+
+        def __init__(self, script):
+            super().__init__(script)
+            self.content_counts: list[int] = []
+
+        async def generate_content(self, model, contents, config):
+            self.content_counts.append(len(contents))
+            return await super().generate_content(model, contents, config)
+
+    sid2, conv2 = f"mix-{uuid.uuid4().hex[:8]}", f"conv-mix-{uuid.uuid4().hex[:8]}"
+    await memory.update_profile(sid2, name="Dinesh", phone="9876543210", welcome_actions_shown=True)
+    retry_client = _RetryFakeGemini([
+        "Ji haan, aap Hindi mein pooch sakte hain.",
+        hinglish_drift,
+        clean_english,
+    ])
+    _ = [
+        e async for e in agent.run_agent(
+            "apko hindhi athi hey kya mia",
+            sid2,
+            conv2,
+            client=retry_client,
+            source="typed",
+        )
+    ][-1]
+    done_en = [
+        e async for e in agent.run_agent(
+            "if i come as student for one day what could i can explore in sru",
+            sid2,
+            conv2,
+            client=retry_client,
+            source="typed",
+        )
+    ][-1]
+    assert len(retry_client.prompts) == 3
+    assert retry_client.content_counts[1] >= 3 and retry_client.content_counts[2] == 1
+    assert "CRITICAL LANGUAGE OVERRIDE" in retry_client.prompts[2]
+    assert "During a one-day visit" in done_en["answer"]
+    assert "kar sakte hain" not in done_en["answer"]
+
 
 
 

@@ -309,6 +309,7 @@ def _tool_declarations(tool_names: list[str] | None = None):
     return types.Tool(function_declarations=decls) if decls else None
 
 
+from . import response_builder  # noqa: E402
 from .response_builder import (  # noqa: E402, F401
     _CHIP_STOP,
     _OPEN_INVITE,
@@ -884,6 +885,30 @@ async def _model_words(brief: str, message: str, session_id: str, *, history=Non
         )
         resp = await _generate(contents, cfg, link)
         text = (getattr(resp, "text", None) or "").strip()
+        expected_lang = response_builder.classify_turn_language(str(message or ""))
+        can_lang_retry = expected_lang != "other" and (
+            (not _is_mock_or_test_client(client) and not hasattr(client, "script"))
+            or bool(getattr(client, "enable_language_retry", False))
+        )
+        if can_lang_retry and text and response_builder.has_language_mismatch(str(message or ""), text):
+            target_lbl = response_builder.language_label(expected_lang)
+            retry_brief = (
+                f"CRITICAL LANGUAGE OVERRIDE: Your previous draft was in the wrong language. "
+                f"Write your ENTIRE response strictly in {target_lbl} matching the student's latest message.\n{brief}"
+            )
+            retry_cfg = types.GenerateContentConfig(
+                system_instruction=build_system_prompt(
+                    _prompt_profile(pr), variant_id=(len(openings) % 6) + 1, used_openings=openings,
+                    name_used_recently=bool(first_name and re.search(rf"\b{re.escape(first_name)}\b", last_reply, re.I)),
+                    conversation_note=_conversation_note(conv_state, pr, history), reply_brief=retry_brief),
+                temperature=0.2,
+                max_output_tokens=700,
+            )
+            retry_contents = [types.Content(role="user", parts=[types.Part.from_text(text=message)])]
+            retry_resp = await _generate(retry_contents, retry_cfg, link)
+            retry_text = (getattr(retry_resp, "text", None) or "").strip()
+            if retry_text and not ai_guard.leak_reason(retry_text):
+                text = retry_text
     except Exception as exc:
         log.warning("model words unavailable for session %s (%s): %s", (session_id or "")[:8],
                     type(exc).__name__, str(exc)[:160])
@@ -4237,8 +4262,15 @@ async def run_agent(
     # Words are shown while Gemini writes them, except when the reply is about a callback / visit
     # request or a cancellation: those are checked for honesty first and only then shown.
     live_ok = not (pending or action_note or _CANCEL_ASK.search(message) or intents.is_callback_request(message))
+    expected_lang = response_builder.classify_turn_language(message)
+    check_runtime_lang = expected_lang != "other" and (
+        (not _is_mock_or_test_client(client) and not hasattr(client, "script"))
+        or bool(getattr(client, "enable_language_retry", False))
+    )
     streamed = ""
     shown, hold_from = 0, None        # live text shown so far / where the first sensitive detail starts
+    lang_verified = not check_runtime_lang
+    lang_mismatch = False
     turn_evidence: list = list(target_capture_evidence) + (
         [{"tool": "replied_message", "result": reply_context}] if reply_context else []
     )
@@ -4329,6 +4361,14 @@ async def run_agent(
                     if kind == "text":
                         round_text += value
                         streamed += value
+                        if not lang_verified and not lang_mismatch:
+                            if len(streamed) >= 120:
+                                if response_builder.has_language_mismatch(message, streamed):
+                                    lang_mismatch = True
+                                else:
+                                    lang_verified = True
+                        if lang_mismatch or not lang_verified:
+                            continue
                         # v4.17.1: text is shown live only up to the first sensitive detail (an amount, a
                         # percentage, a person's name, a phone number); from there the answer is sent after the
                         # self-check, so a wrong name or fee never appears and then disappears. A short tail is
@@ -4379,6 +4419,33 @@ async def run_agent(
                 final = (resp.text or "").strip()
                 marked_model_text = final
                 final = citations.strip_markers(final).strip()
+                if check_runtime_lang and final and not shown and response_builder.has_language_mismatch(message, final):
+                    target_lbl = response_builder.language_label(expected_lang)
+                    base_brief = prompt_kwargs.get("reply_brief") or ""
+                    retry_kwargs = dict(prompt_kwargs)
+                    retry_kwargs["reply_brief"] = (
+                        f"CRITICAL LANGUAGE OVERRIDE: Your draft used the wrong language. Rewrite the response strictly in "
+                        f"{target_lbl} matching ONLY the student's latest message, ignoring earlier turns' languages."
+                        + (f"\n{base_brief}" if base_brief else "")
+                    )
+                    retry_link = dict(link)
+                    retry_link["dynamic_suffix"] = build_dynamic_suffix(**retry_kwargs)
+                    retry_contents = contents[len(history):]
+                    has_tool_turns = len(retry_contents) > 1
+                    retry_cfg = types.GenerateContentConfig(
+                        system_instruction=build_system_prompt(**retry_kwargs),
+                        tools=[tool_decl] if (tool_decl and has_tool_turns) else None,
+                        temperature=0.2,
+                        max_output_tokens=900,
+                        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                        tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE")),
+                    )
+                    retry_resp = await GeminiAgentProvider(retry_link, ring=_ring).generate_with_tools(retry_contents, retry_cfg)
+                    retry_raw = (getattr(retry_resp, "text", None) or "").strip()
+                    if retry_raw and not ai_guard.leak_reason(retry_raw):
+                        marked_model_text = retry_raw
+                        final = citations.strip_markers(retry_raw).strip()
+                        streamed = ""
                 model_text = final
                 if not final and not last_round and round_no == 0:
                     # An empty reply (the model sometimes returns nothing): ask once more, plainly.
