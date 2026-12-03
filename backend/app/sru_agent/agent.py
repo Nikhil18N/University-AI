@@ -907,7 +907,11 @@ async def _reply(text, message, session_id, conversation_id, *, client=None, his
     when it can be used; otherwise `text` is sent as it is. Cards, chips and the turn's bookkeeping are the same."""
     if _use_model(client):
         facts = facts or text
-        words = await _model_words(_facts_brief(facts, cards, note), message, session_id, history=history,
+        lang_hint = response_builder.detect_language_hint(str(message or ""))
+        facts_brief = _facts_brief(facts, cards, note)
+        if lang_hint:
+            facts_brief = f"{lang_hint}\n{facts_brief}"
+        words = await _model_words(facts_brief, message, session_id, history=history,
                                    profile=profile, conv_state=conv_state, client=client, facts=facts)
         if words:
             text = words
@@ -924,7 +928,10 @@ async def _small_talk_reply(kind: str, message, session_id, conversation_id, *, 
     greeting bank). Without the model (or when no_llm=True): one plain line (_SMALL_TALK_FALLBACK)."""
     text = None
     if not no_llm and _use_model(client):
+        lang_hint = response_builder.detect_language_hint(str(message or ""))
         brief = "REPLY BRIEF: " + _SMALL_TALK_BRIEFS.get(kind, _SMALL_TALK_BRIEFS["greeting"])
+        if lang_hint:
+            brief = f"{lang_hint}\n{brief}"
         text = await _model_words(brief, message, session_id, history=history, profile=profile,
                                   conv_state=conv_state, client=client)
     if not text:

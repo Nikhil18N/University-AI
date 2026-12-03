@@ -33,7 +33,7 @@ class _FakeGemini:
 
 def test_prompt_enforces_relevant_admission_conversion_and_keeps_scope():
     static = build_static_prefix()
-    assert PROMPT_VERSION == "2026-12-02.7"
+    assert PROMPT_VERSION == "2026-12-03.1"
     assert "DEFENDER OF SR UNIVERSITY" in static
     assert "NO UNASKED FEE DISCLOSURE" in static
     assert "HUMAN ADMISSIONS CLOSER" in static
@@ -440,6 +440,16 @@ async def test_multilingual_tenglish_hinglish_telugu_and_unasked_fee_guard():
     assert "language=english" not in used_prompt
     assert "₹3,40,000" not in done["answer"] and "₹1,70,000" not in done["answer"]
     assert "₹51 LPA" in done["answer"]
+
+    # 5. Casual Telugu/Tenglish small-talk & programme prompts enforce respectful honorifics (meeru/mee, never nuvvu/nee)
+    casual_te = response_builder.detect_language_hint("emchesthunav bro")
+    assert casual_te and "Tenglish" in casual_te and "meeru" in casual_te and "nuvvu" in casual_te
+    prog_te = response_builder.detect_language_hint("naku cse aiml gurunchi chepthava")
+    assert prog_te and "meeru" in prog_te and "mee" in prog_te
+    script_te = response_builder.detect_language_hint("మీ కోర్సు వివరాలు చెప్పండి")
+    assert script_te and "మీరు" in script_te and "మీకు" in script_te and "నువ్వు" in script_te
+    sys_p = build_system_prompt({})
+    assert len(sys_p) < 10000 and "meeru" in sys_p and "nuvvu" in sys_p
 
 
 

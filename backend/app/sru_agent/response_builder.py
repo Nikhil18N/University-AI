@@ -262,9 +262,10 @@ _TELUGU_SCRIPT_RE = re.compile(r"[\u0C00-\u0C7F]")
 _DEVANAGARI_SCRIPT_RE = re.compile(r"[\u0900-\u097F]")
 _OTHER_NON_LATIN_RE = re.compile(r"[\u0980-\u0DFF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u9FFF]")
 _TENGLISH_CUES_RE = re.compile(
-    r"\b(?:naa?ku|meeku|nenu|meeru|memu|manaku|gur[iu]nchi|chep+u|cheppandi|cheyandi|entha|enti|enduku|"
-    r"eppudu|ekkada|ela+a?|unda+|undi|unnayi|ledu|kaadu|avunu|ka?vali|vasth?unda|vasth?adi|"
-    r"untundi|untadi|avuth?unda|avutundi|kosam|matladali|choodu|chudu|theliyali|teliyali|andi|ayya)\b|"
+    r"\b(?:naa?ku|meeku|nenu|meeru|memu|manaku|gur[iu]nchi|chep+u|chep+andi|chep+t(?:h?av[ae]?|h?unn\w*)|"
+    r"cheyandi|em\s*chesth?un+\w*|chesth?un+\w*|entha|enti|enduku|emiti|ela+a?|"
+    r"eppudu|ekkada|unda+|undi|unnayi|ledu|kaadu|avunu|ka?vali|vasth?und[ia]|vasth?adi|"
+    r"untundi|untadi|avuth?und[ia]|avutundi|kosam|matladali|choodu|chudu|theliyali|teliyali|andi|ayya|ivvandi)\b|"
     r"\b(?:sru|cse|ece|eee|mech|btech|mtech|mba|bba|hostel|fee|college)\s+(?:lo|ki|tho|gurinchi|gurunchi)\b",
     re.IGNORECASE,
 )
@@ -277,38 +278,46 @@ _HINGLISH_CUES_RE = re.compile(
 
 
 def detect_language_hint(message: str) -> str | None:
-    """Return a concise per-turn language enforcement instruction matching the student's current message."""
+    """Return a concise per-turn language and polite-honorific instruction matching the student's message."""
     msg = (message or "").strip()
     if not msg:
         return None
     if _TELUGU_SCRIPT_RE.search(msg):
         return (
             "RESPONSE LANGUAGE (MANDATORY): The student wrote in Telugu script. "
-            "Write your ENTIRE response naturally in Telugu script (keeping only portal URLs unchanged)."
+            "Write your ENTIRE response naturally in Telugu script using respectful honorific pronouns and verbs "
+            "('మీరు', 'మీకు', 'మీ' with polite '-అండి/-అరు' forms — NEVER informal 'నువ్వు', 'నీకు', or 'నీ'), "
+            "even if the student wrote casually (keep only portal URLs unchanged)."
         )
     if _DEVANAGARI_SCRIPT_RE.search(msg):
         return (
             "RESPONSE LANGUAGE (MANDATORY): The student wrote in Hindi (Devanagari). "
-            "Write your ENTIRE response naturally in Hindi (Devanagari)."
+            "Write your ENTIRE response naturally in Hindi (Devanagari) using respectful honorific forms "
+            "('आप', 'आपको', 'आपका' — NEVER informal 'तू', 'तुम', or 'तेरा')."
         )
     if _OTHER_NON_LATIN_RE.search(msg):
         return (
-            "RESPONSE LANGUAGE (MANDATORY): Write your ENTIRE response strictly in the same language and script as the student's message."
+            "RESPONSE LANGUAGE (MANDATORY): Write your ENTIRE response strictly in the same language and script as the student's message, "
+            "using respectful honorific second-person pronouns and polite verb forms (never informal/singular address)."
         )
     if _TENGLISH_CUES_RE.search(msg):
         return (
-            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Telugu using English letters (Tenglish, e.g. Telugu grammar/words). "
-            "Write your ENTIRE response (intro, bullet points/labels, and closing question) naturally in conversational Telugu / Tenglish matching their style — "
-            "do NOT reply in plain English even though prior chat messages or retrieved passages are in English."
+            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Telugu using English letters (Tenglish). "
+            "Write your ENTIRE response (intro, bullet points/labels, and closing question) naturally in respectful conversational Telugu / Tenglish — "
+            "ALWAYS use respectful honorific pronouns & verb endings ('meeru', 'meeku', 'mee', '-andi', '-aru', e.g. 'meeru ... unnaru', 'mee ... cheppagalara'); "
+            "NEVER use informal/disrespectful 'nuvvu', 'nuvu', 'nee', 'neeku', or singular '-vu' verbs even if they spoke casually. "
+            "Do NOT reply in plain English even though prior chat messages or retrieved passages are in English."
         )
     if _HINGLISH_CUES_RE.search(msg):
         return (
             "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Hinglish. "
-            "Write your ENTIRE response naturally in conversational Hinglish (NOT plain English)."
+            "Write your ENTIRE response naturally in respectful conversational Hinglish (ALWAYS use 'aap', 'aapko', 'aapka' — "
+            "NEVER informal 'tu', 'tera', or 'tum'), NOT plain English."
         )
     return (
         "RESPONSE LANGUAGE: Always match the exact language and script of the student's latest message "
-        "(reply in English only when the latest message itself is in English)."
+        "(reply in English only when the latest message itself is in English; in any Indian/regional language, "
+        "always use respectful honorific pronouns and polite verb forms)."
     )
 
 
