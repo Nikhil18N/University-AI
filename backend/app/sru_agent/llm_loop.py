@@ -55,7 +55,10 @@ class _KeyRing:
 
     def client(self, key: str):
         if key not in self._clients:
-            self._clients[key] = genai.Client(api_key=key)
+            self._clients[key] = genai.Client(
+                api_key=key,
+                http_options=types.HttpOptions(timeout=round(config.AGENT_CALL_TIMEOUT * 1000)),
+            )
         return self._clients[key]
 
     def rate_limited(self, key: str, cooldown: float | None = None) -> str:
@@ -112,20 +115,26 @@ def _extract_usage_metadata(resp) -> dict[str, int]:
 def _record_round_usage(link: dict, model: str, resp, started_perf: float) -> None:
     round_ms = round((time.perf_counter() - started_perf) * 1000, 2)
     usage = _extract_usage_metadata(resp)
-    link.setdefault("rounds", []).append({"model": model, "latency_ms": round_ms, **usage})
+    round_data = {"model": model, "latency_ms": round_ms, **usage}
+    link.setdefault("rounds", []).append(round_data)
+    link.setdefault("attempts", []).append({**round_data, "error": None})
 
 
 def _apply_rounds_telemetry(telemetry: observability.PolicyTurnTelemetry, link: dict | None) -> None:
-    rounds = (link or {}).get("rounds") or []
-    if not rounds:
-        return
-    telemetry.llm_rounds = len(rounds)
-    telemetry.model = rounds[-1].get("model") or telemetry.model
+    link = link or {}
+    rounds = link.get("rounds") or []
+    attempts = link.get("attempts") or rounds
+    telemetry.llm_rounds = len(attempts)
+    if attempts:
+        telemetry.model = attempts[-1].get("model") or telemetry.model
     telemetry.prompt_tokens = sum(r.get("prompt_token_count", 0) for r in rounds)
     telemetry.candidates_tokens = sum(r.get("candidates_token_count", 0) for r in rounds)
     telemetry.thoughts_tokens = sum(r.get("thoughts_token_count", 0) for r in rounds)
     telemetry.cached_tokens = sum(r.get("cached_content_token_count", 0) for r in rounds)
-    telemetry.round_latencies_ms = [r.get("latency_ms", 0.0) for r in rounds]
+    telemetry.round_latencies_ms = [r.get("latency_ms", 0.0) for r in attempts]
+    errors = list(link.get("errors") or [])
+    telemetry.model_errors = errors[:12]
+    telemetry.recovered = bool(errors and rounds)
     telemetry.generation_latency_ms = round(sum(telemetry.round_latencies_ms), 2)
 
 
@@ -161,6 +170,15 @@ def _remaining_budget(link: dict) -> float:
         link.setdefault("errors", []).append("timeout")
         raise ModelUnavailable("agent request time budget exhausted")
     return min(config.AGENT_CALL_TIMEOUT, remaining)
+
+
+def _stream_error_code(exc: Exception) -> str:
+    """Return a short, non-sensitive reason suitable for telemetry."""
+    if "time budget exhausted" in str(exc).lower():
+        return "agent_budget_exhausted"
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)) or "timeout" in type(exc).__name__.lower():
+        return "stream_timeout"
+    return f"stream_{_error_kind(exc)}_{type(exc).__name__}"[:64]
 
 
 def _is_daily_limit(exc: Exception) -> bool:
@@ -458,6 +476,7 @@ async def _generate_stream(contents, cfg, link: dict, ring=None):
         client = link["fixed"] or ring.client(link["key"])
         model = link["models"][link["model_idx"]]
         started = False
+        attempt_started = time.perf_counter()
         try:
             timeout = _remaining_budget(link)
             t0 = time.perf_counter()
@@ -506,8 +525,23 @@ async def _generate_stream(contents, cfg, link: dict, ring=None):
             yield ("done", merged)
             return
         except Exception as exc:
+            error_code = _stream_error_code(exc)
+            link.setdefault("attempts", []).append({
+                "model": model,
+                "latency_ms": round((time.perf_counter() - attempt_started) * 1000, 2),
+                "error": error_code,
+            })
+            if error_code == "agent_budget_exhausted":
+                link["error_kind"] = "busy"
+                errors = link.setdefault("errors", [])
+                if error_code not in errors:
+                    errors.append(error_code)
+                raise
             if started:
                 link["error_kind"] = _error_kind(exc)
+                errors = link.setdefault("errors", [])
+                if error_code not in errors:
+                    errors.append(error_code)
                 raise
             if "cachedcontent" in str(exc).lower() or "cached_content" in str(exc).lower():
                 invalidate_prompt_cache(model)

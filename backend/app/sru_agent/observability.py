@@ -134,7 +134,7 @@ def build_turn_telemetry_row(telemetry: PolicyTurnTelemetry | Dict[str, Any]):
             "llm_calls": int(d.get("llm_rounds") or 0),
             "round_latencies_ms": [float(x) for x in (d.get("round_latencies_ms") or [])][:12],
             "tool_latency_ms": {str(k)[:48]: float(v) for k, v in (d.get("tool_latency_ms") or {}).items()},
-            "model_errors": [str(e)[:16] for e in (d.get("model_errors") or [])][:12],
+            "model_errors": [str(e)[:64] for e in (d.get("model_errors") or [])][:12],
             "recovered": bool(d.get("recovered") or False),
             "verification_failures": int(d.get("verification_failures") or 0),
             "dropped_args": [str(a)[:64] for a in (d.get("dropped_args") or [])][:12],
@@ -278,6 +278,7 @@ def compute_telemetry_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
             "total_cached_tokens": 0,
             "cache_hit_rate": 0.0,
             "fallback_rate": 0.0,
+            "stream_interruption_rate": 0.0,
             "cards_shown_rate": 0.0,
             "videos_shown_rate": 0.0,
             "table_rate": 0.0,
@@ -298,6 +299,7 @@ def compute_telemetry_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     cached_tok = sum(int(r.get("cached_tokens") or 0) for r in records)
     cache_hits = sum(1 for r in records if r.get("response_mode") == "cache" or int(r.get("cached_tokens") or 0) > 0)
     fallbacks = sum(1 for r in records if r.get("fallback_decision"))
+    stream_interruptions = sum(1 for r in records if r.get("fallback_reason") == "stream_interrupted")
     cards_shown = sum(1 for r in records if r.get("card_types"))
     videos_shown = sum(1 for r in records if int(r.get("video_count") or 0) > 0)
     tables_shown = sum(1 for r in records if r.get("has_table"))
@@ -329,6 +331,7 @@ def compute_telemetry_summary(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         "total_cached_tokens": cached_tok,
         "cache_hit_rate": round(cache_hits / total, 4),
         "fallback_rate": round(fallbacks / total, 4),
+        "stream_interruption_rate": round(stream_interruptions / total, 4),
         "cards_shown_rate": round(cards_shown / total, 4),
         "videos_shown_rate": round(videos_shown / total, 4),
         "table_rate": round(tables_shown / total, 4),

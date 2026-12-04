@@ -109,13 +109,14 @@ def test_new_telemetry_fields_reach_response_meta():
     t.llm_rounds = 2
     t.round_latencies_ms = [400.0, 350.0]
     t.tool_latency_ms = {"search_university_info": 120.5}
-    t.model_errors = ["busy"]
+    t.model_errors = ["agent_budget_exhausted"]
     t.recovered = True
     t.verification_failures = 1
     row = observability.build_turn_telemetry_row(t.to_dict())
     meta = row.response_meta
     assert meta["llm_calls"] == 2 and meta["tool_latency_ms"] == {"search_university_info": 120.5}
-    assert meta["model_errors"] == ["busy"] and meta["recovered"] is True and meta["verification_failures"] == 1
+    assert meta["model_errors"] == ["agent_budget_exhausted"]
+    assert meta["recovered"] is True and meta["verification_failures"] == 1
 
 
 def test_disclaimer_text_is_unchanged():

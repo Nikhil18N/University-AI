@@ -84,47 +84,6 @@ def _should_persist_telemetry_db() -> bool:
         return True
 
 
-def _extract_usage_metadata(resp) -> dict[str, int]:
-    """Extract Gemini usage_metadata token counts safely from a GenerateContentResponse."""
-    meta = getattr(resp, "usage_metadata", None)
-    if meta is None:
-        return {
-            "prompt_token_count": 0,
-            "candidates_token_count": 0,
-            "thoughts_token_count": 0,
-            "cached_content_token_count": 0,
-        }
-    return {
-        "prompt_token_count": int(getattr(meta, "prompt_token_count", None) or 0),
-        "candidates_token_count": int(getattr(meta, "candidates_token_count", None) or 0),
-        "thoughts_token_count": int(getattr(meta, "thoughts_token_count", None) or 0),
-        "cached_content_token_count": int(getattr(meta, "cached_content_token_count", None) or 0),
-    }
-
-
-def _record_round_usage(link: dict, model: str, resp, started_perf: float) -> None:
-    round_ms = round((time.perf_counter() - started_perf) * 1000, 2)
-    usage = _extract_usage_metadata(resp)
-    link.setdefault("rounds", []).append({"model": model, "latency_ms": round_ms, **usage})
-
-
-def _apply_rounds_telemetry(telemetry: observability.PolicyTurnTelemetry, link: dict | None) -> None:
-    rounds = (link or {}).get("rounds") or []
-    if not rounds:
-        return
-    telemetry.llm_rounds = len(rounds)
-    telemetry.model = rounds[-1].get("model") or telemetry.model
-    telemetry.prompt_tokens = sum(r.get("prompt_token_count", 0) for r in rounds)
-    telemetry.candidates_tokens = sum(r.get("candidates_token_count", 0) for r in rounds)
-    telemetry.thoughts_tokens = sum(r.get("thoughts_token_count", 0) for r in rounds)
-    telemetry.cached_tokens = sum(r.get("cached_content_token_count", 0) for r in rounds)
-    telemetry.round_latencies_ms = [r.get("latency_ms", 0.0) for r in rounds]
-    errors = list((link or {}).get("errors") or [])
-    if errors:
-        telemetry.model_errors = errors[:12]
-        telemetry.recovered = True  # a round still answered after the errors
-    telemetry.generation_latency_ms = round(sum(telemetry.round_latencies_ms), 2)
-
 FALLBACK_OPTIONS = [
     f"I'm having trouble right now. Please call the Admissions Office at {config.ADMISSIONS_PHONE} or try again in a moment.",
     f"I'm experiencing a temporary connection issue. Please try again in a moment, or reach Admissions directly at {config.ADMISSIONS_PHONE}.",
@@ -4527,13 +4486,24 @@ async def _run_turn(
             except Exception:
                 log.exception("repeat retry skipped")
     except Exception as exc:
+        error_code = llm_loop._stream_error_code(exc)
+        errors = link.setdefault("errors", [])
+        if error_code not in errors:
+            errors.append(error_code)
+        _apply_rounds_telemetry(turn_telemetry, link)
+        turn_telemetry.fallback_decision = True
+        turn_telemetry.fallback_reason = (
+            "stream_interrupted" if shown > 0 and streamed.strip() else "model_unavailable"
+        )
+        turn_telemetry.total_latency_ms = round((time.perf_counter() - started) * 1000, 2)
         if link.get("error_kind") in ("rate", "busy"):
             # expected on the free tier: one line in the log, not a stack trace
             log.warning("model unavailable (%s) for session %s: %s", link["error_kind"], session_id, str(exc)[:160])
         else:
             log.exception("agent failed for session %s", session_id)
         if canned_action_text:  # the request itself was saved; say so even though the model failed
-            async for ev in _say(canned_action_text, message, session_id, conversation_id, used, cards):
+            async for ev in _say(canned_action_text, message, session_id, conversation_id, used, cards,
+                                 telemetry=turn_telemetry.to_dict()):
                 yield ev
             return
         if shown > 0 and streamed.strip():
@@ -4582,15 +4552,20 @@ async def _run_turn(
             async for ev in _say(_offline_fee_text(prefetched_fee), message, session_id, conversation_id,
                                  [{"name": "calculate_fee", "status": "ok", "is_action": False}],
                                  [{"type": "calculate_fee", "data": prefetched_fee}],
-                                 eligible=True if _is_personal_eligibility(prefetched_fee) else None):
+                                 eligible=True if _is_personal_eligibility(prefetched_fee) else None,
+                                 telemetry=turn_telemetry.to_dict()):
                 yield ev
             return
         if link.get("error_kind") in ("rate", "busy"):
             used_busy = [u for u in used if not provisional_contact_card or u.get("name") != "get_contact_and_apply_links"]
             async for ev in _say(get_limit_reply(session_id), message, session_id, conversation_id, used_busy,
-                                 cards if used_busy else [], list(_BUSY_CHIPS), exact_chips=True, plain=True):
+                                 cards if used_busy else [], list(_BUSY_CHIPS), exact_chips=True, plain=True,
+                                 telemetry=turn_telemetry.to_dict()):
                 yield ev
             return
+        if not _TURN_TELEMETRY_RECORDED.get():
+            observability.record_policy_telemetry(turn_telemetry, persist_db=_should_persist_telemetry_db())
+            _TURN_TELEMETRY_RECORDED.set(True)
         yield {"type": "error", "detail": get_fallback_text(session_id)}
         return
 
