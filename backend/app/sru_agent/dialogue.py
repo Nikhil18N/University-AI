@@ -58,7 +58,7 @@ TOPICS = {
         "aspects": [
             ("Check my eligibility", r"eligib|qualif|marks|check", "__journey_eligibility__"),
             ("Admission process", r"process|apply|application|procedure|steps", "__journey_process__"),
-            ("Fees & scholarships", r"fee|scholar|cost|waiver", "What is the fee structure for 2027-28?"),
+            ("Fees & scholarships", r"fee|scholar|cost|waiver", f"What is the fee structure for {config.ADMISSION_YEAR}?"),
             ("Documents required", r"document|certificate|papers", "What documents are required for admission?"),
         ],
     },
@@ -66,7 +66,7 @@ TOPICS = {
         "words": r"scholarships?|scholorships?|scolarships?|scholership?s?|merit\s+scholarships?",
         "question": "Sure! What would you like to know about scholarships?",
         "aspects": [
-            ("Merit scholarship slabs", r"slab|merit|criteria|how\s+much|percent|table", "What are the merit scholarship slabs for 2027-28?"),
+            ("Merit scholarship slabs", r"slab|merit|criteria|how\s+much|percent|table", f"What are the merit scholarship slabs for {config.ADMISSION_YEAR}?"),
             ("Calculate my scholarship", r"calculat|my\s+scholar|estimate|check", "Calculate my scholarship"),
             ("Special category concessions", r"special|concession|category|sports|defen[cs]e|single\s+parent|orphan", "What are the special category concessions?"),
         ],
@@ -374,7 +374,7 @@ def program_overview(key: str) -> str:
                      + (f", with at least {prog['min_percent']}%" if prog.get("min_percent") else ""))
     if prog.get("tuition_per_year"):
         extra = prog.get("specialization_fee_per_year_from_year2")
-        lines.append(f"• **Tuition 2027-28:** {fees.inr(prog['tuition_per_year'])} a year, before any scholarship"
+        lines.append(f"• **Tuition {config.ADMISSION_YEAR}:** {fees.inr(prog['tuition_per_year'])} a year, before any scholarship"
                      + (f" (plus a specialisation fee of {fees.inr(extra)} a year from the 2nd year)" if extra else ""))
     if prog.get("level") == "pg":
         lines.append("• **Merit scholarship:** up to 40% of tuition, from your qualifying-degree percentage")
@@ -441,7 +441,7 @@ def _process_text(key: str | None) -> str:
             "are used for merit scholarships.\n"
             "4. **Confirm your seat**: accept the offer and pay the fee.\n\n"
             "The official page does not list the documents to upload, the important dates or the refund policy; "
-            f"the Admissions Office confirms these ({config.ADMISSIONS_PHONE}, info@sru.edu.in).")
+            f"the Admissions Office confirms these ({config.ADMISSIONS_PHONE}, {config.ADMISSIONS_EMAIL}).")
 
 
 def _marks_question(key: str) -> str:

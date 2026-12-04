@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { UNIVERSITY_CONFIG } from "../config/university";
 import {
   CalculatorIcon,
   AwardIcon,
@@ -48,7 +49,7 @@ interface Props {
   onAskBuddy: (prompt: string) => void;
 }
 
-const ADMISSIONS_WHATSAPP = "918331003030";
+const ADMISSIONS_WHATSAPP = UNIVERSITY_CONFIG.admissionsWhatsapp;
 
 /** One answer from the fee engine, with the exact inputs it was asked for. */
 interface Quote {
@@ -318,7 +319,7 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
     } catch (err) {
       console.warn("Lead registration note:", err);
       setLeadSuccessMsg(null);
-      setCallbackError("We could not save your request just now. Please try again, or call 833 100 3030.");
+      setCallbackError(`We could not save your request just now. Please try again, or call ${UNIVERSITY_CONFIG.admissionsPhone}.`);
     }
   };
 
@@ -495,7 +496,7 @@ export default function ScholarshipCalculatorModal({ onClose, onAskBuddy }: Prop
                 <span>
                   {parsed.value as number}% is below the {program.minimum_percent}% minimum for this course on the
                   2027-28 fee card, so you do not meet the general eligibility on these marks. Please contact the
-                  Admissions Office (833 100 3030) to discuss your options.
+                  Admissions Office ({UNIVERSITY_CONFIG.admissionsPhone}) to discuss your options.
                 </span>
               </div>
             )}
