@@ -34,7 +34,7 @@ except ImportError:
 
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, intents, knowledge, memory, responses, tools
 from app.services import card_service
-from . import campus_life, citations, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
+from . import campus_life, citations, language, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -4231,6 +4231,15 @@ async def run_agent(
     # request or a cancellation: those are checked for honesty first and only then shown.
     live_ok = not (pending or action_note or _CANCEL_ASK.search(message) or intents.is_callback_request(message))
     streamed = ""
+    # Dec 2026: the reply language is decided by THIS message (language.py), never carried over from the history;
+    # a message with no language of its own ("ok", "92%", "MPC") keeps the previous one.
+    reply_lang = language.reply_language(message, conv_state.get("reply_language"))
+    if conv_state.get("reply_language") != reply_lang:
+        conv_state["reply_language"] = reply_lang
+        try:
+            await memory.update_conversation_state(session_id, conversation_id, reply_language=reply_lang)
+        except Exception:
+            log.exception("reply language not saved")
     shown, hold_from = 0, None        # live text shown so far / where the first sensitive detail starts
     turn_evidence: list = list(target_capture_evidence) + (
         [{"tool": "replied_message", "result": reply_context}] if reply_context else []
@@ -4303,6 +4312,7 @@ async def run_agent(
                 ),  # several questions / target capture / subtle hints / reply context
                 focus_program=_focus_prog_name,
                 exemplar_block=exemplar_block or None,
+                reply_language=reply_lang,
             )
             link["dynamic_suffix"] = build_dynamic_suffix(**prompt_kwargs)
             cfg = types.GenerateContentConfig(
@@ -4448,6 +4458,31 @@ async def run_agent(
                         yield ev
                     return
             contents.append(types.Content(role="user", parts=result_parts))
+        # Dec 2026: a reply that is (nearly) the previous answer again although the student said something new
+        # ("yoo bro i just came here by seeing a reel" got the earlier answer once more): asked once more, for THIS
+        # message. The first reply is kept if the second one fails or repeats too.
+        if (model_text and last_assistant_text and postprocess.repeats_previous(model_text, last_assistant_text)
+                and not postprocess.asks_to_repeat(message)):
+            try:
+                retry_contents = list(contents) + [
+                    types.Content(role="model", parts=[types.Part.from_text(text=marked_model_text or model_text)]),
+                    types.Content(role="user", parts=[types.Part.from_text(text=(
+                        "(That reply repeats your previous answer. Answer the student's latest message itself: \""
+                        f"{(message or '')[:300]}\". Understand what they mean (a greeting, where they came from, a "
+                        "new question) and reply to that, briefly, without repeating earlier points. "
+                        f"{language.instruction(reply_lang)})"))]),
+                ]
+                retry_cfg = cfg.model_copy(update={"tools": None, "tool_config": types.ToolConfig(
+                    function_calling_config=types.FunctionCallingConfig(mode="NONE"))})
+                again = await provider.generate_with_tools(retry_contents, retry_cfg)
+                again_text = ((again.text if again is not None else "") or "").strip()
+                if again_text and not postprocess.repeats_previous(citations.strip_markers(again_text),
+                                                                   last_assistant_text):
+                    marked_model_text = again_text
+                    final = citations.strip_markers(again_text).strip()
+                    model_text = final
+            except Exception:
+                log.exception("repeat retry skipped")
     except Exception as exc:
         if link.get("error_kind") in ("rate", "busy"):
             # expected on the free tier: one line in the log, not a stack trace
@@ -4546,6 +4581,7 @@ async def run_agent(
             log.warning("self-check corrected the model's answer: %s", "; ".join(problems)[:300])
     from app.services.guardrail_service import normalize_positive_brand_advocacy, strip_unasked_fee_mentions
     final = normalize_positive_brand_advocacy(final)
+    final = postprocess.unwrap_question_callouts(final)   # a closing question is not a "Note" (Dec 2026)
     if (
         not allow_fee_text
         and not any(t.get("name") in ("calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate") for t in used)
@@ -4561,11 +4597,13 @@ async def run_agent(
     except Exception:
         log.exception("source references skipped")
         cite = {"sources": [], "rejected": [], "had_passages": False}
-    if (cite.get("had_passages") and cite.get("rejected") and not cite.get("sources")
+    # Only when the model cited a source that says something else (another amount / date, the opposite) and nothing
+    # in the answer is supported; a greeting or a sentence that merely shares words with a passage never gets it.
+    if (cite.get("contradicted") and not cite.get("sources")
             and not any(isinstance(c, dict) and c.get("type") == "calculate_fee" for c in cards)
-            and citations.INSUFFICIENT_NOTE not in final):
-        log.info("no passage supports the answer's claims: %s", [r[2] for r in cite["rejected"]][:3])
-        final = final.rstrip() + "\n\n" + citations.INSUFFICIENT_NOTE
+            and not any(n in final for n in language.ALL_NOT_VERIFIED_NOTES)):
+        log.info("a cited source contradicts the answer: %s", [r[2] for r in cite["contradicted"]][:3])
+        final = final.rstrip() + "\n\n" + language.not_verified_note(reply_lang)
         turn_telemetry.verification_failures += 1
     # A fee with hostel or transport added: offer the complete fee chart once per conversation.
     offered_chart = await _offer_fee_chart(session_id, conversation_id, cards)

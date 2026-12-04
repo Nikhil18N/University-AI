@@ -98,3 +98,37 @@ async def parallel_cards_and_suggestions(
     final_cards = cards_res if isinstance(cards_res, list) else []
     final_sugg = list(sugg_res) if isinstance(sugg_res, (list, tuple)) else []
     return final_cards, final_sugg
+
+
+# ---- Dec 2026: no repeated answer, no question dressed as a "Note" --------------------------------------------
+_ASKS_REPEAT = re.compile(r"\b(?:repeat|again|once\s+more|same\s+(?:answer|thing)|say\s+that\s+again)\b|"
+                          r"\bmalli\s+cheppu|\bphir\s+se\b|\bdobara\b", re.I)
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9ऀ-ൿ]+", " ", (text or "").lower()).strip()
+
+
+def repeats_previous(answer: str, previous: str, threshold: float = 0.8) -> bool:
+    """True when a substantial answer is (nearly) the previous answer again ("yoo bro i just came here by seeing a
+    reel" got the earlier answer about why to join SRU word for word)."""
+    from difflib import SequenceMatcher
+
+    a, b = _plain(answer), _plain(previous)
+    if len(a) < 80 or len(b) < 80:
+        return False
+    return SequenceMatcher(None, a, b, autojunk=False).ratio() >= threshold
+
+
+def asks_to_repeat(message: str) -> bool:
+    return bool(_ASKS_REPEAT.search(message or ""))
+
+
+_QUESTION_CALLOUT = re.compile(r"^>[ \t]*\[!(?:NOTE|TIP|IMPORTANT)\][ \t]*(?:\n>[ \t]*)?([^\n>][^\n]*\?)[ \t]*$",
+                               re.I | re.M)
+
+
+def unwrap_question_callouts(text: str) -> str:
+    """'> [!NOTE] Shall I calculate your fee?' is a question, not a note: shown as plain text (the widget drew a
+    lone "Note" heading above it)."""
+    return _QUESTION_CALLOUT.sub(lambda m: m.group(1).strip(), text or "")

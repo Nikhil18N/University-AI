@@ -13,8 +13,12 @@ Now:
     date and weekday in the sentence appears in the passage, and the two do not disagree on open / closed,
     available / not available, allowed / not allowed or a negated statement (English, Telugu, Hindi);
   * an answer without ids falls back to sentence-by-sentence matching with the same support check (English);
-  * when the turn had passages but none of the answer's claims is supported, the answer says it could not be
-    verified (`INSUFFICIENT_NOTE`).
+  * when the model cites a source for a claim that the source contradicts (the opposite statement, another
+    amount / date / day) and nothing else in the answer is supported, the answer says it could not be verified
+    (`contradicted`; the note is in the reply language, language.not_verified_note). A friendly sentence that only
+    shares a few words with a passage never triggers it (Dec 2026: "That is great to hear..." got the note);
+  * the model may also cite a verified fact by its id ("[fact.rankings.the_2027_research]") or a handbook file
+    ("[12_strengths_faculty_and_visits_nov2026.md]"): those count as citations and are never shown to the student.
 """
 from __future__ import annotations
 
@@ -29,10 +33,14 @@ INSUFFICIENT_NOTE = ("I couldn't verify this in SR University's official sources
 
 _ID = r"P[0-9a-f]{4}"
 _FACT_ID = r"fact(?:\.[a-z0-9_]+)+"
-_ANY_ID = rf"(?:{_ID}|{_FACT_ID})"
-_MARKER = re.compile(rf"[ \t]?\[({_ID}(?:\s*[,;]\s*{_ID})*)\]")
-_ANY_MARKER = re.compile(rf"[ \t]?\[({_ANY_ID}(?:\s*[,;]\s*{_ANY_ID})*)\]", re.IGNORECASE)
-_OPEN_BRACKET_TAIL = re.compile(r"\[(?:P[0-9a-f]{0,4}|f(?:a(?:c(?:t(?:\.[a-z0-9_]*)*)?)?)?)$", re.IGNORECASE)
+_FILE_REF = r"[a-z0-9][a-z0-9_.-]*\.md"
+_ANY_ID = rf"(?:{_ID}|{_FACT_ID}|{_FILE_REF})"
+_ANY_MARKER = re.compile(rf"[ \t]?\[(?:source:\s*)?({_ANY_ID}(?:\s*[,;|]\s*(?:source:\s*)?{_ANY_ID})*)\]",
+                         re.IGNORECASE)
+_MARKER = _ANY_MARKER
+# an unfinished "[P3f", "[fact.rank", "[12_strengths_fa" at the end of the live text: held back until it closes
+_OPEN_BRACKET_TAIL = re.compile(r"\[(?:source:\s*)?(?:[a-z0-9_.\-]+(?:\s*[,;|]\s*(?:source:\s*)?)?)*$",
+                                re.IGNORECASE)
 
 
 def passage_id(title: str, text: str) -> str:
@@ -47,7 +55,7 @@ def strip_markers(text: str) -> str:
 def safe_stream_cut(text: str, limit: int) -> int:
     """Where live text may be cut so a half-written [Pxxxx] marker is never shown."""
     head = text[:limit]
-    m = _OPEN_BRACKET_TAIL.search(head)
+    m = _OPEN_BRACKET_TAIL.search(head, max(0, limit - 160))
     return m.start() if m else limit
 
 
@@ -63,7 +71,7 @@ def claims(text: str) -> list[tuple[str, list[str]]]:
         raw = raw.strip()
         if not raw:
             continue
-        ids = [i for m in _MARKER.finditer(raw) for i in re.findall(_ID, m.group(1))]
+        ids = [i.lower() for m in _MARKER.finditer(raw) for i in re.findall(_ANY_ID, m.group(1), re.IGNORECASE)]
         clean = strip_markers(raw).strip()
         if not clean and ids and out:               # a marker alone on its "sentence": the previous one's
             out[-1][1].extend(ids)
@@ -219,17 +227,25 @@ def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> 
     candidates: [{"passage_id", "text", ...reference fields}]. Returns {"answer": clean text, "sources": [...],
     "supported": n, "rejected": [(claim, id, reason)], "marked": bool}.
     """
-    by_id = {c["passage_id"]: c for c in candidates if c.get("passage_id")}
+    by_id: dict[str, list[dict]] = {}
+    for c in candidates:
+        for key in [c.get("passage_id"), *(c.get("aliases") or [])]:
+            if key:
+                by_id.setdefault(str(key).lower(), []).append(c)
     parts = claims(answer_with_markers)
     marked = any(ids for _, ids in parts)
     chosen: list[dict] = []
     rejected: list[tuple[str, str, str]] = []
+    contradicted: list[tuple[str, str, str]] = []
     supported = 0
     for sentence, ids in parts:
-        pool = [by_id[i] for i in ids if i in by_id] if marked else (
-            [c for c in candidates if len(_words(sentence) & _words(c.get("text", ""))) >= 3] if _latin(sentence)
-            else [])
-        hit = False
+        if ids:
+            pool = [c for i in ids for c in by_id.get(i, [])]
+        elif _latin(sentence):
+            pool = [c for c in candidates if len(_words(sentence) & _words(c.get("text", ""))) >= 3]
+        else:
+            pool = []
+        hit, misses = False, []
         for cand in pool:
             ok, why = supports(sentence, cand.get("text", ""))
             if ok:
@@ -237,7 +253,11 @@ def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> 
                 if cand not in chosen:
                     chosen.append(cand)
             else:
-                rejected.append((sentence[:120], cand.get("passage_id", ""), why))
+                misses.append((sentence[:120], cand.get("passage_id", ""), why))
+        rejected.extend(misses)
+        if ids and pool and not hit:
+            # the model named a source for this sentence and none of the named sources supports it
+            contradicted.extend(m for m in misses if m[2] in _CONTRADICTIONS)
         supported += int(hit)
     sources, seen = [], set()
     for c in chosen:
@@ -249,4 +269,7 @@ def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> 
         if len(sources) >= limit:
             break
     return {"answer": strip_markers(answer_with_markers).strip(), "sources": sources, "supported": supported,
-            "rejected": rejected, "marked": marked}
+            "rejected": rejected, "marked": marked, "contradicted": contradicted}
+
+
+_CONTRADICTIONS = ("the source says the opposite", "amount/date/time not in the source", "different day")
