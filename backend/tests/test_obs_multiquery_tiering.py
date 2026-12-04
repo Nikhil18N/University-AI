@@ -269,14 +269,15 @@ def test_answer_check_does_not_corrupt_100_percent_to_130_percent():
     assert problems == []
 
 
-def test_check_people_allows_cse_head_abbreviation():
+@pytest.mark.asyncio
+async def test_check_people_allows_cse_head_abbreviation():
     from app.sru_agent import answer_check
 
     evidence = [
         "Dr. Sandeep Chintham Associate Professor and Head, Department of Computer Science & Artificial Intelligence"
     ]
     text = "Dr. Sandeep Chintham is the Head of Computer Science and Engineering."
-    checked, problems = answer_check.check_people(text, evidence=evidence)
+    checked, problems = await answer_check.check_people(text, evidence=evidence)
     assert problems == []
     assert "I couldn't verify" not in checked
 

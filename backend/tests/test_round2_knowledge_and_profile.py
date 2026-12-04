@@ -349,10 +349,11 @@ def test_videos_match_the_topic_without_an_ai_call(request_text, category):
     assert len({v["url"] for v in videos}) == len(videos)          # never the same video twice
 
 
-def test_no_video_for_an_unrelated_question():
+@pytest.mark.asyncio
+async def test_no_video_for_an_unrelated_question():
     from app.services.video_service import get_keyword_videos, get_relevant_videos
     assert get_keyword_videos("what is the fee") == []
-    assert get_relevant_videos(user_message="what is the cse fee with 85%") == []
+    assert await get_relevant_videos(user_message="what is the cse fee with 85%") == []
 
 
 def test_video_catalogue_is_clean():

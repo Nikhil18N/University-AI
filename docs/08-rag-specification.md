@@ -35,6 +35,10 @@ At minimum retain:
 Start with configurable top-k retrieval. Evaluate several values rather than assuming
 one is optimal.
 
+Blocking ChromaDB operations must run through `app.db.chroma.run_chroma` so they do not
+stall the async server loop. Answer identity checks should retrieve only documents relevant
+to the names being checked rather than loading the full vector collection.
+
 ## Grounding
 The generation prompt must distinguish:
 - user question
