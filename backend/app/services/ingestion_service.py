@@ -1,5 +1,6 @@
 """Document ingestion service — processes files into searchable chunks."""
 
+import asyncio
 import hashlib
 import logging
 import uuid
@@ -252,11 +253,18 @@ class IngestionService:
             # 7. Store in ChromaDB
             from app.db.chroma import get_chroma_client
 
-            chroma_client = get_chroma_client()
-            collection = chroma_client.get_or_create_collection(
-                name=COLLECTION_NAME,
-                metadata={"hnsw:space": "cosine"},
-            )
+            def _write_chroma():
+                chroma_client = get_chroma_client()
+                collection = chroma_client.get_or_create_collection(
+                    name=COLLECTION_NAME,
+                    metadata={"hnsw:space": "cosine"},
+                )
+                collection.add(
+                    ids=chunk_ids,
+                    embeddings=embeddings,
+                    documents=chunk_texts,
+                    metadatas=metadatas,
+                )
 
             chunk_ids = [f"{doc.id}_{i}" for i in range(len(all_chunks))]
             metadatas = [
@@ -279,12 +287,7 @@ class IngestionService:
                 for chunk in all_chunks
             ]
 
-            collection.add(
-                ids=chunk_ids,
-                embeddings=embeddings,
-                documents=chunk_texts,
-                metadatas=metadatas,
-            )
+            await asyncio.to_thread(_write_chroma)
 
             # 8. Mark as active
             doc_version.chunk_count = len(all_chunks)
