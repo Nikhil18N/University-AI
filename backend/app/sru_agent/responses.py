@@ -8,6 +8,7 @@ import re
 from . import config as _config
 
 _APPLY_HOST = _config.APPLY_URL.replace("https://", "").replace("http://", "").rstrip("/")
+_YEAR_DASH = _config.ADMISSION_YEAR.replace("-", "–")
 
 _SMALL_TALK_CHIPS = ["B.Tech CSE fees", "Scholarship for my marks", "Placements at SRU", "Plan a campus visit"]
 
@@ -110,7 +111,7 @@ def _group_fee_text(heading: str, intro: str, rows: list[tuple[str, str]], extra
         lines.append(f"| **{label}** | **{_fees.inr(p['tuition_per_year'])}** | {_fees.inr(p['tuition_per_year'] / 2)} | "
                      f"+{_fees.inr(p['yearly_increase'])} |")
     ch = data["charges"]
-    return (f"### {heading} — Fee Structure ({_config.ADMISSION_YEAR})\n\n{intro}\n\n" + "\n".join(lines) + "\n\n"
+    return (f"### {heading} — Fee Structure ({_YEAR_DASH})\n\n{intro}\n\n" + "\n".join(lines) + "\n\n"
             f"- **Semester 1 of Year 1** also has the enrollment fee {_fees.inr(ch['enrollment_fee']['amount'])}, "
             f"the other fee {_fees.inr(ch['other_fee']['amount'])} and the Year-1 exam fee "
             f"{_fees.inr(ch['exam_fee']['amount'])}; later years pay the other fee in Semester 1.\n"
@@ -129,7 +130,7 @@ def _concessions_text() -> str:
     items = [c for c in _fees.load_data()["special_concessions"]]
     rows = "\n".join(f"| **{c['label']}** | **{_fees.inr(c['amount'])} / year** |"
                      for c in sorted(items, key=lambda c: -int(c["amount"])))
-    return (f"### 🎖️ Special Category Fee Concessions ({_config.ADMISSION_YEAR})\n\n"
+    return (f"### 🎖️ Special Category Fee Concessions ({_YEAR_DASH})\n\n"
             f"SR University offers annual special-category concessions in **{len(items)} categories**, deducted from "
             "tuition each academic year once your credentials are verified by the Admissions Office:\n\n"
             "| Category / Eligibility | Annual Concession |\n| :--- | :--- |\n" + rows + "\n\n"
@@ -142,7 +143,7 @@ def _btech_tree_text() -> str:
     def line(n, label, key):
         t = d[key]["tuition_per_year"]
         return f"• **{n}. {label}** — **{_fees.inr(t)} / yr** ({_fees.inr(t / 2)} tuition / sem)"
-    return (f"### 📘 B.Tech Fee Structure ({_config.ADMISSION_YEAR})\n\nFor **B.Tech (Bachelor of Technology)**, SR University offers "
+    return (f"### 📘 B.Tech Fee Structure ({_YEAR_DASH})\n\nFor **B.Tech (Bachelor of Technology)**, SR University offers "
             "several engineering streams. Which branch would you like to view the detailed fee structure for?\n\n"
             + "\n".join([line(1, "B.Tech CSE & Allied** (AIML, Data Science, Cyber Security, Robotics, Quantum AI)**", "btech_cse"),
                          line(2, "B.Tech AI & Robotics", "btech_ai_robotics"),
@@ -156,7 +157,7 @@ def _btech_tree_text() -> str:
 def _hostel_fee_text() -> str:
     h = _fees.hostel_per_year()
     e = _fees.load_data()["charges"]["electricity_deposit"]
-    return (f"### 💰 SR University Residential Hostel Fees ({_config.ADMISSION_YEAR})\n\nHostel accommodation is optional. Annual fees "
+    return (f"### 💰 SR University Residential Hostel Fees ({_YEAR_DASH})\n\nHostel accommodation is optional. Annual fees "
             "cover **room and all 4 daily meals** in the 4,000-seat mega dining hall:\n\n"
             "| Room Type | Annual Fee (Room + Mess) |\n| :--- | ---: |\n"
             + "\n".join(f"| **{_fees.HOSTEL_LABELS[k]}** | **{_fees.inr(v)} / year** |" for k, v in h.items())
@@ -167,7 +168,7 @@ def _hostel_fee_text() -> str:
 
 def _combined_hostel_text() -> str:
     r = _fees.calculate_fee("btech_cse", hostel="ac_4")
-    return (f"### 🎓 B.Tech CSE Fee + Hostel (AC 4-Sharing), Year 1 ({_config.ADMISSION_YEAR})\n\nStandard fee before any scholarship, "
+    return (f"### 🎓 B.Tech CSE Fee + Hostel (AC 4-Sharing), Year 1 ({_YEAR_DASH})\n\nStandard fee before any scholarship, "
             "semester by semester:\n\n" + _sem_table("btech_cse", hostel="ac_4") + "\n\n"
             f"Hostel room fees ({r['hostel']['per_year']} a year for AC 4-sharing) are not on the fee circular and are "
             "confirmed by the Admissions Office. Merit scholarships (up to 40%) reduce the tuition only.")
