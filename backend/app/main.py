@@ -384,17 +384,22 @@ async def health_check(request: Request) -> HealthResponse:
 
     # Check ChromaDB
     try:
-        from app.db.chroma import get_chroma_client
+        from app.db.chroma import get_chroma_client, run_chroma
         from app.services.rag_service import COLLECTION_NAME
 
-        client = get_chroma_client()
-        await asyncio.to_thread(client.heartbeat)
-        collection = client.get_or_create_collection(
-            name=COLLECTION_NAME,
-            metadata={"hnsw:space": "cosine"},
-        )
-        count = await asyncio.to_thread(collection.count)
+        def _check_chroma():
+            client = get_chroma_client()
+            client.heartbeat()
+            collection = client.get_or_create_collection(
+                name=COLLECTION_NAME,
+                metadata={"hnsw:space": "cosine"},
+            )
+            return collection.count()
+
+        count = await asyncio.wait_for(run_chroma(_check_chroma), timeout=2.5)
         services["chromadb"] = f"healthy ({count} docs)"
+    except asyncio.TimeoutError:
+        services["chromadb"] = "busy (indexing in progress)"
     except Exception as e:
         services["chromadb"] = f"unhealthy ({e})"
 

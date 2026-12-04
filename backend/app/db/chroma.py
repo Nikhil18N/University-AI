@@ -1,11 +1,28 @@
 """ChromaDB client provider supporting both HTTP and persistent storage."""
 
+import asyncio
+import threading
 from pathlib import Path
 
 import chromadb
 from app.config import settings
 
 _client = None
+_chroma_thread_lock = threading.RLock()
+
+
+def chroma_lock() -> threading.RLock:
+    """Process-wide re-entrant lock protecting ChromaDB PersistentClient (SQLite + hnswlib)."""
+    return _chroma_thread_lock
+
+
+async def run_chroma(fn, *args, **kwargs):
+    """Run a blocking ChromaDB call in a worker thread serialized by _chroma_thread_lock."""
+    def _locked():
+        with _chroma_thread_lock:
+            return fn(*args, **kwargs)
+
+    return await asyncio.to_thread(_locked)
 
 
 def persist_dir() -> Path:

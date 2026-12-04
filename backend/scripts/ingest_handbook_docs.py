@@ -203,10 +203,11 @@ async def _active_documents(db, title: str) -> list[tuple[Document, DocumentVers
 
 
 async def _retire(db, collection, spec: dict, keep_document_id: str, old_docs: list) -> int:
+    from app.db.chroma import run_chroma
     old_ids = {str(d.id) for d, _ in old_docs if str(d.id) != keep_document_id}
-    stale = await asyncio.to_thread(_old_handbook_chunk_ids, collection, spec, keep_document_id, old_ids)
+    stale = await run_chroma(_old_handbook_chunk_ids, collection, spec, keep_document_id, old_ids)
     if stale:
-        await asyncio.to_thread(collection.delete, ids=stale)
+        await run_chroma(collection.delete, ids=stale)
     for doc, ver in old_docs:
         if str(doc.id) == keep_document_id:
             continue
@@ -241,7 +242,8 @@ async def refresh_handbook(db, collection, ingestion_service: IngestionService, 
         for d, v in old_docs:
             if v is None or not v.chunk_count:
                 continue
-            ids = await asyncio.to_thread(_chunk_ids, collection, {"document_id": str(d.id)})
+            from app.db.chroma import run_chroma
+            ids = await run_chroma(_chunk_ids, collection, {"document_id": str(d.id)})
             if len(ids) == v.chunk_count and hashlib.sha256(content).hexdigest() == v.checksum:
                 current = d
                 break
@@ -262,7 +264,8 @@ async def refresh_handbook(db, collection, ingestion_service: IngestionService, 
             )
             new_doc_id = str(doc.id)
             ver = (await db.execute(select(DocumentVersion).where(DocumentVersion.document_id == doc.id))).scalars().first()
-            await asyncio.to_thread(_verify_new_version, collection, new_doc_id, int(ver.chunk_count or 0), version)
+            from app.db.chroma import run_chroma
+            await run_chroma(_verify_new_version, collection, new_doc_id, int(ver.chunk_count or 0), version)
             await db.commit()  # the new version is now the active one
         except Exception as err:
             logger.error("  Could not index %s; its previous version stays in the index: %s", spec["file"], err)
@@ -275,7 +278,8 @@ async def refresh_handbook(db, collection, ingestion_service: IngestionService, 
                 leftovers -= keep
                 if leftovers:
                     collection.delete(ids=sorted(leftovers))
-            await asyncio.to_thread(_cleanup_leftovers)
+            from app.db.chroma import run_chroma
+            await run_chroma(_cleanup_leftovers)
             summary["failed"].append(spec["file"])
             continue
 
@@ -301,9 +305,9 @@ async def ingest_handbook():
     embedding_provider = create_embedding_provider()
     ingestion_service = IngestionService(embedding_provider)
 
-    from app.db.chroma import get_chroma_client
+    from app.db.chroma import get_chroma_client, run_chroma
     chroma_client = get_chroma_client()
-    collection = await asyncio.to_thread(
+    collection = await run_chroma(
         chroma_client.get_or_create_collection,
         name=COLLECTION_NAME,
         metadata={"hnsw:space": "cosine"},

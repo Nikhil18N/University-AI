@@ -104,14 +104,15 @@ async def agent_knowledge_search(query: str) -> list:
     except Exception as err:
         logger.warning("keyword handbook search failed: %s", err)
     try:
-        from app.db.chroma import get_chroma_client
+        from app.db.chroma import get_chroma_client, run_chroma
         from app.services.rag_service import COLLECTION_NAME
-        collection = get_chroma_client().get_or_create_collection(
+        collection = await run_chroma(
+            get_chroma_client().get_or_create_collection,
             name=COLLECTION_NAME,
             metadata={"hnsw:space": "cosine"},
         )
         emb = await _cached_embed_query(query)
-        results = await asyncio.to_thread(collection.query, query_embeddings=[emb], n_results=8)
+        results = await run_chroma(collection.query, query_embeddings=[emb], n_results=8)
         docs = (results.get("documents") or [[]])[0]
         metas = (results.get("metadatas") or [[]])[0]
         dists = (results.get("distances") or [[]])[0] or [None] * len(docs)

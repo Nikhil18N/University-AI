@@ -231,7 +231,9 @@ class RAGService:
         query_embedding = await self.embeddings.embed_single(query)
         collection = self._get_collection()
 
-        results = await asyncio.to_thread(
+        from app.db.chroma import run_chroma
+
+        results = await run_chroma(
             collection.query,
             query_embeddings=[query_embedding],
             n_results=top_k,
