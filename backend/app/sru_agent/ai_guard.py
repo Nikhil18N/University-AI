@@ -42,6 +42,7 @@ _PROMPT_MARKERS = (
     # v4.13.0 sections, and the prompt's own opening line quoted back
     "CONVERSATION STATE (from the app", "ANSWER FROM THESE VERIFIED FACTS", "REPLY BRIEF:", "TOOLS FIRST (never",
     "You are SRU Buddy, the official AI admissions agent",
+    "You are SRU Buddy, SR University's official AI companion",
 )
 
 # Secret shapes. Never in an answer, whatever the source.

@@ -958,7 +958,10 @@ def detect_user_persona(message: str, history: list | None = None, profile: dict
         return "confused"
 
     # 4. Current student
-    if re.search(r"\b(?:my\s+roll\s+no|hall\s+ticket|my\s+attendance|semester\s+exam|re-?evaluation|faculty\s+cabin|id\s+card|current\s+student|second\s+year|third\s+year)\b", msg):
+    if re.search(r"\b(?:my\s+roll\s+no|hall\s+ticket|my\s+attendance|semester\s+exam|re-?evaluation|faculty\s+cabin|id\s+card|current\s+student|second\s+year|third\s+year)\b", msg) \
+            or re.search(r"\b(?:i'?m|i\s+am)\s+(?:a\s+|in\s+)?(?:1st|2nd|3rd|4th|first|final)[\s-]+year\b|\bstudent\s+(?:here|at\s+sru)\b|"
+                         r"\bstudying\s+(?:here|at\s+sru)\b|\bmy\s+(?:mid|semester|sem|internal)\s+exams?\b|"
+                         r"\bmy\s+(?:class\s+coordinator|section|hod|mentor|timetable)\b", msg):
         return "current_student"
 
     # 5. Casual user

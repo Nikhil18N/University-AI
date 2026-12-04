@@ -459,9 +459,23 @@ def _source_candidates(evidence: list, passages: str = "") -> list[dict]:
         title, source, pid, text = m.group(1), m.group(2), m.group(3), m.group(4).strip()
         cands.append({
             "passage_id": pid or passage_id(title, text),
+            "aliases": [source.strip()] if source.strip().lower().endswith(".md") else [],
             "document_id": f"handbook:{title[:60]}",
             "title": title,
             "page_url": source if source.startswith("http") else None,
+            "text": text,
+        })
+    # The verified facts given with the passages ("- [fact.id | verified | source: file.md] statement"): the model
+    # may cite a fact by its id or its file (Dec 2026), so each fact is a source too.
+    for m in re.finditer(r"^- \[(fact(?:\.[a-z0-9_]+)+) \| [^|\]]+ \| source: ([^\]]+)\] (.+)$", passages or "",
+                         re.M | re.I):
+        fact_id, source, text = m.group(1), m.group(2).strip(), m.group(3).strip()
+        cands.append({
+            "passage_id": fact_id,
+            "aliases": [source] if source.lower().endswith(".md") else [],
+            "document_id": f"fact:{fact_id}",
+            "title": "SR University verified facts",
+            "section": source.rsplit(".", 1)[0] if source.lower().endswith(".md") else source,
             "text": text,
         })
     return cands
@@ -497,6 +511,7 @@ def _done(
 ):
     """Build the final SSE done event after applying reply guardrails and card settings."""
     answer = ai_guard.guard_reply(answer) if isinstance(answer, str) else answer
+    raw_suggestions = list(suggestions or [])
     suggestions = _chips_for(answer, suggestions, options)
     fee_plan.apply_card_settings(cards)
     d = {
@@ -509,6 +524,9 @@ def _done(
         "suggestions": list(suggestions),
         "cards": list(cards),
         "flow": None,
+        # for agent.run_agent's chip check (suggestion_policy), which needs the conversation; removed there
+        "_chips_raw": raw_suggestions,
+        "_chips_options": bool(options),
     }
     if profile is not None:
         d["profile"] = profile

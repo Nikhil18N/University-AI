@@ -172,4 +172,4 @@ def test_scenario_8_out_of_domain_rejection_policy():
     """'write python code to reverse a list' -> declines coding question politely."""
     sys_prompt = prompt.build_system_prompt({})
     assert "Off-topic requests (coding, homework, essays, weather, general chat)" in sys_prompt
-    assert "reply in one friendly line that you can only help with SR University admissions" in sys_prompt
+    assert "reply in one friendly line that you can only help with SR University questions" in sys_prompt

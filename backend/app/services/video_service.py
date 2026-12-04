@@ -288,10 +288,19 @@ async def sync_video_vectors(embedding_provider=None) -> int:
         return 0
 
 
+# Whole words (Dec 2026): the cues used to be matched inside other words, so "anything else?" ("yt") and "in short"
+# counted as asking for videos, and "show me the fee structure" too.
+_EXPLICIT_VIDEO_RX = re.compile(
+    r"\b(?:videos?|youtube|yt|shorts|clips?|visuals?|drone\s+(?:videos?|view|shots?)|video\s+(?:tour|walkthrough)|"
+    r"(?:campus|hostel)\s+(?:tour|walkthrough)|watch\s+(?:a\s+)?(?:video|clip)|"
+    r"(?:see|show\s+me|watch)\s+(?:the\s+|a\s+|your\s+|sru'?s?\s+)?(?:campus|hostels?|rooms?|labs?|library|grounds?|"
+    r"sports|fests?|events?|classrooms?|infrastructure|mess|dining)|"
+    r"what\s+does\s+the\s+(?:campus|hostel|room|library)\s+look\s+like)\b", re.I)
+
+
 def is_explicit_video_query(message: str) -> bool:
     """Return True if message explicitly asks to watch or see videos/tours."""
-    msg_lower = message.lower().strip()
-    return any(cue in msg_lower for cue in _EXPLICIT_VIDEO_CUES)
+    return bool(_EXPLICIT_VIDEO_RX.search(message or ""))
 
 
 def is_video_topic_query(message: str) -> bool:
@@ -588,8 +597,10 @@ def topic_videos(question: str, exclude: "set[str] | frozenset[str]" = frozenset
     words = [w for w in re.findall(r"[a-z0-9]{3,}", (question or "").lower()) if w not in _VIDEO_STOP and _rare(w)]
     named = lambda v: any(re.search(rf"\b{w}", (v.get("title") or "").lower() + " " +  # noqa: E731
                                     " ".join(v.get("keywords") or []).lower()) for w in words)
+    # Only the topic's own videos (Dec 2026): a word shared with another topic's video title ("research", "labs",
+    # "through") is not a reason to show it ("what research labs are there?" got Agriculture videos).
     vids = [v for v in get_keyword_videos(question, limit=limit + 4, exclude=exclude)
-            if _same_category(v.get("category"), topic) or named(v)]
+            if _same_category(v.get("category"), topic)]
     if words and any(named(v) for v in vids):
         vids = [v for v in vids if named(v)]   # "what is lumina": the LUMINA videos, not other events
     fresh = [v for v in vids if v.get("id") not in exclude]
