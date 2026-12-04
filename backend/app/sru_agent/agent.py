@@ -4536,6 +4536,41 @@ async def _run_turn(
             async for ev in _say(canned_action_text, message, session_id, conversation_id, used, cards):
                 yield ev
             return
+        if shown > 0 and streamed.strip():
+            # Tokens were already streamed to the browser before the stream timed out: verify any held-back
+            # tail, flush safe text, close with a brief interruption note if mid-sentence, and emit `done`
+            # so the UI never hangs in a loading state.
+            from . import answer_check
+            tail = citations.strip_markers(streamed[shown:])
+            ev_sources = [passages or "", facts_note or "", fee_note or "", faculty_note or ""] + [
+                str(item.get("result") or "") for item in turn_evidence
+            ]
+            safe_tail = ""
+            if tail and not ai_guard.leak_reason(streamed):
+                checked_tail, tail_probs = answer_check.check(tail, sources=ev_sources)
+                if not tail_probs:
+                    _, tail_probs = answer_check.check_people(checked_tail, evidence=ev_sources)
+                if not tail_probs and checked_tail == tail and not _has_unasked_fee_block(tail):
+                    safe_tail = tail
+            note = ""
+            combined_so_far = (citations.strip_markers(streamed[:shown]) + safe_tail).rstrip()
+            if combined_so_far and not combined_so_far.endswith((".", "!", "?", "…", ")", '"', "**")):
+                note = "\n\n*(Response was interrupted — tap Retry or ask a follow-up for the rest.)*"
+            delta = safe_tail + note
+            if delta:
+                yield {"type": "token", "delta": delta}
+            final_partial = (combined_so_far + note).strip()
+            turn_telemetry.total_latency_ms = round((time.perf_counter() - started) * 1000, 2)
+            observability.attach_response_metadata(
+                turn_telemetry, answer=final_partial, cards=cards, suggestions=list(_BUSY_CHIPS),
+                sources=[], used=used,
+            )
+            if not _TURN_TELEMETRY_RECORDED.get():
+                observability.record_policy_telemetry(turn_telemetry, persist_db=_should_persist_telemetry_db())
+                _TURN_TELEMETRY_RECORDED.set(True)
+            yield _done(conversation_id, final_partial, used, cards, list(_BUSY_CHIPS),
+                        telemetry=turn_telemetry.to_dict(), profile=profile, sources=[])
+            return
         # v4.17.0: no keyword-matched answer when the model can't be reached. A canned text picked from the
         # words of the question was often about something else; the student is told plainly that the assistant
         # is busy, with buttons that work without the model (each one runs its own fixed flow).
