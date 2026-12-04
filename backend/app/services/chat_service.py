@@ -57,7 +57,6 @@ from app.services.video_service import (
     create_video_card,
     format_video_offer_prompt,
     get_post_video_suggestions,
-    get_relevant_videos,
     get_semantic_videos,
     is_explicit_video_query,
     is_video_topic_query,
@@ -327,7 +326,7 @@ async def handle_chat(
             if prior_user_msg:
                 try:
                     prior_embs = await rag_service.embeddings.embed([prior_user_msg["content"]])
-                    matching_videos = get_semantic_videos(prior_embs[0], limit=2, max_distance=0.30)
+                    matching_videos = await get_semantic_videos(prior_embs[0], limit=2, max_distance=0.30)
                 except Exception:
                     matching_videos = None
 
@@ -598,7 +597,7 @@ async def handle_chat(
             query_embedding = await rag_service.embeddings.embed_single(request.message)
 
         if video_lookup_allowed and query_embedding:
-            semantic_videos = get_semantic_videos(
+            semantic_videos = await get_semantic_videos(
                 query_embedding,
                 limit=2,
                 max_distance=0.30 if explicit_video else 0.25,
@@ -636,7 +635,7 @@ async def handle_chat(
             answer=answer,
             profile=profile,
             sources=sources,
-            query_embedding=query_embedding,
+            semantic_videos=semantic_videos,
             is_video_confirmed=is_video_yes,
             session_id=request.session_id,
             seen_card_types=seen_card_types,
@@ -818,7 +817,7 @@ async def handle_chat_stream(
                 if prior_user_msg:
                     try:
                         prior_embs = await rag_service.embeddings.embed([prior_user_msg["content"]])
-                        matching_videos = get_semantic_videos(prior_embs[0], limit=2, max_distance=0.30)
+                        matching_videos = await get_semantic_videos(prior_embs[0], limit=2, max_distance=0.30)
                     except Exception:
                         matching_videos = None
 
@@ -1251,7 +1250,7 @@ async def handle_chat_stream(
 
 
             if video_lookup_allowed and query_embedding:
-                semantic_videos = get_semantic_videos(
+                semantic_videos = await get_semantic_videos(
                     query_embedding,
                     limit=2,
                     max_distance=0.30 if explicit_video else 0.25,
@@ -1295,7 +1294,7 @@ async def handle_chat_stream(
                 answer=answer,
                 profile=profile,
                 sources=sources,
-                query_embedding=query_embedding,
+                semantic_videos=semantic_videos,
                 is_video_confirmed=is_video_yes,
                 session_id=request.session_id,
                 seen_card_types=seen_card_types,

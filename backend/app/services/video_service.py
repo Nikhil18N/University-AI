@@ -226,7 +226,9 @@ async def sync_video_vectors(embedding_provider=None) -> int:
     video titles/keywords in the JSON file trigger a full re-sync automatically.
     """
     try:
-        collection = _get_video_collection()
+        from app.db.chroma import run_chroma
+
+        collection = await run_chroma(_get_video_collection)
         if not collection:
             return 0
         videos = load_videos()
@@ -234,14 +236,15 @@ async def sync_video_vectors(embedding_provider=None) -> int:
             return 0
 
         new_hash = _compute_videos_hash(videos)
-        stored_hash = (collection.metadata or {}).get("content_hash", "")
-        if stored_hash == new_hash and collection.count() == len(videos):
+        stored_hash = (await run_chroma(lambda: collection.metadata or {})).get("content_hash", "")
+        count = await run_chroma(collection.count)
+        if stored_hash == new_hash and count == len(videos):
             logger.info(
                 "ChromaDB '%s' collection has %d video vectors. Up to date (hash match).",
                 VIDEO_SEMANTIC_COLLECTION,
-                collection.count(),
+                count,
             )
-            return collection.count()
+            return count
 
         if not embedding_provider:
             from app.providers.factory import create_embedding_provider
@@ -268,13 +271,19 @@ async def sync_video_vectors(embedding_provider=None) -> int:
             }
             for v in videos
         ]
-        collection.upsert(ids=ids, embeddings=embeddings, documents=texts, metadatas=metadatas)
+        await run_chroma(
+            collection.upsert,
+            ids=ids,
+            embeddings=embeddings,
+            documents=texts,
+            metadatas=metadatas,
+        )
         # Store the new hash in collection metadata so the next startup skips re-sync
         try:
-            curr_meta = dict(collection.metadata or {})
+            curr_meta = dict(await run_chroma(lambda: collection.metadata or {}))
             curr_meta["content_hash"] = new_hash
             curr_meta.pop("hnsw:space", None)
-            collection.modify(metadata=curr_meta)
+            await run_chroma(collection.modify, metadata=curr_meta)
         except Exception as meta_err:
             logger.debug("Could not persist content_hash to ChromaDB metadata: %s", meta_err)
         logger.info(
@@ -282,7 +291,7 @@ async def sync_video_vectors(embedding_provider=None) -> int:
             len(ids),
             VIDEO_SEMANTIC_COLLECTION,
         )
-        return collection.count()
+        return await run_chroma(collection.count)
     except Exception as e:
         logger.warning("Failed to sync video vectors into ChromaDB: %s", e)
         return 0
@@ -442,7 +451,7 @@ def is_about_sru_or_campus_query(message: str) -> bool:
     return False
 
 
-def get_semantic_videos(
+async def get_semantic_videos(
     query_embedding: list[float] | None,
     limit: int = 2,
     max_distance: float = DEFAULT_MAX_SEMANTIC_DISTANCE,
@@ -451,87 +460,95 @@ def get_semantic_videos(
     exclude_events: bool = False,
     exclude_hostels: bool = False,
 ) -> list[dict]:
-    """Retrieve video recommendations purely by dense vector semantic search in ChromaDB.
-
-    Zero keyword dependency:
-    - Distance threshold <= max_distance naturally separates conceptually relevant videos
-      from topics with no videos (bus facilities, attendance rules, exam condonation, fees).
-    """
+    """Run semantic retrieval through the serialized Chroma worker thread."""
     if not query_embedding:
         return []
 
     try:
-        collection = _get_video_collection()
-        if not collection or collection.count() == 0:
-            return []
+        from app.db.chroma import run_chroma
 
-        n_query = min(max(limit * 8, 30), collection.count())
-        results = collection.query(
+        collection = await run_chroma(_get_video_collection)
+        if not collection:
+            return []
+        count = await run_chroma(collection.count)
+        if count == 0:
+            return []
+        results = await run_chroma(
+            collection.query,
             query_embeddings=[query_embedding],
-            n_results=n_query,
+            n_results=min(max(limit * 8, 30), count),
             include=["metadatas", "distances"],
         )
-        if not results["metadatas"] or not results["metadatas"][0]:
-            return []
+        return _select_semantic_results(
+            results, limit, max_distance, exclude_categories, preferred_categories,
+            exclude_events, exclude_hostels,
+        )
+    except Exception as e:
+        logger.debug("Semantic video retrieval error: %s", e)
+        return []
 
-        candidates = []
-        seen_ids: set[str] = set()
-        for meta, dist in zip(results["metadatas"][0], results["distances"][0]):
-            if not isinstance(meta, dict):
-                continue
-            if dist is not None and dist <= max_distance:
-                cat = meta.get("category", "")
-                if exclude_categories and cat in exclude_categories:
-                    continue
-                if exclude_hostels and (cat == "Hostels & Living" or "hostel" in meta.get("title", "").lower()):
-                    continue
-                if exclude_events and is_event_or_fest_video(meta):
-                    continue
-                vid_id = meta.get("id") or meta.get("url", "")
-                if vid_id not in seen_ids:
-                    seen_ids.add(vid_id)
-                    candidates.append((dist, meta))
 
-        if not candidates:
-            return []
+def _select_semantic_results(
+    results: dict,
+    limit: int,
+    max_distance: float,
+    exclude_categories: set[str] | list[str] | None,
+    preferred_categories: set[str] | list[str] | None,
+    exclude_events: bool,
+    exclude_hostels: bool,
+) -> list[dict]:
+    if not results.get("metadatas") or not results["metadatas"][0]:
+        return []
 
-        # Sort strictly by cosine distance
-        candidates.sort(key=lambda x: x[0])
-
-        # Prioritize preferred categories if specified (e.g. campus tour for about sru)
-        if preferred_categories:
-            pref = [c for c in candidates if c[1].get("category") in preferred_categories]
-            if len(pref) >= limit:
-                candidates = pref
-            else:
-                other = [c for c in candidates if c[1].get("category") not in preferred_categories]
-                candidates = pref + other
-
-        # Enforce category diversity when selecting top results
-        matched: list[dict] = []
-        seen_categories: set[str] = set()
-
-        # First pass: try selecting unique categories among top candidates
-        for _, meta in candidates:
+    candidates = []
+    seen_ids: set[str] = set()
+    for meta, dist in zip(results["metadatas"][0], results["distances"][0]):
+        if not isinstance(meta, dict):
+            continue
+        if dist is not None and dist <= max_distance:
             cat = meta.get("category", "")
-            if cat not in seen_categories:
-                seen_categories.add(cat)
+            if exclude_categories and cat in exclude_categories:
+                continue
+            if exclude_hostels and (cat == "Hostels & Living" or "hostel" in meta.get("title", "").lower()):
+                continue
+            if exclude_events and is_event_or_fest_video(meta):
+                continue
+            vid_id = meta.get("id") or meta.get("url", "")
+            if vid_id not in seen_ids:
+                seen_ids.add(vid_id)
+                candidates.append((dist, meta))
+
+    if not candidates:
+        return []
+
+    candidates.sort(key=lambda x: x[0])
+
+    if preferred_categories:
+        pref = [c for c in candidates if c[1].get("category") in preferred_categories]
+        if len(pref) >= limit:
+            candidates = pref
+        else:
+            other = [c for c in candidates if c[1].get("category") not in preferred_categories]
+            candidates = pref + other
+
+    matched: list[dict] = []
+    seen_categories: set[str] = set()
+    for _, meta in candidates:
+        cat = meta.get("category", "")
+        if cat not in seen_categories:
+            seen_categories.add(cat)
+            matched.append(meta)
+            if len(matched) == limit:
+                break
+
+    if len(matched) < limit:
+        for _, meta in candidates:
+            if meta not in matched:
                 matched.append(meta)
                 if len(matched) == limit:
                     break
 
-        # Second pass: fill remaining slots from candidates if not enough distinct categories
-        if len(matched) < limit:
-            for _, meta in candidates:
-                if meta not in matched:
-                    matched.append(meta)
-                    if len(matched) == limit:
-                        break
-
-        return matched[:limit]
-    except Exception as e:
-        logger.debug("Semantic video retrieval error: %s", e)
-        return []
+    return matched[:limit]
 
 
 # ---- Keyword matching (no AI call) ----------------------------------------------------------
@@ -703,7 +720,7 @@ def get_keyword_videos(text: str, limit: int = 2, prefer_campus: bool = False,
     return out
 
 
-def get_relevant_videos(
+async def get_relevant_videos(
     user_message: str = "",
     answer: str = "",
     sources: list[dict] | None = None,
@@ -752,7 +769,7 @@ def get_relevant_videos(
     excl_events = should_prefer_campus
 
     if query_embedding:
-        vids = get_semantic_videos(
+        vids = await get_semantic_videos(
             query_embedding,
             limit=limit,
             max_distance=max_dist,
@@ -774,22 +791,19 @@ def get_relevant_videos(
     # When query_embedding is not precomputed, look up using embedding provider
     if user_message:
         try:
-            import asyncio
             from app.providers.factory import create_embedding_provider
 
             provider = create_embedding_provider()
-            loop = asyncio.get_event_loop()
-            if not loop.is_running():
-                embs = loop.run_until_complete(provider.embed([user_message]))
-                if embs:
-                    return get_semantic_videos(
-                        embs[0],
-                        limit=limit,
-                        max_distance=max_dist,
-                        preferred_categories=pref_cats,
-                        exclude_hostels=excl_hostels,
-                        exclude_events=excl_events,
-                    )
+            embs = await provider.embed([user_message])
+            if embs:
+                return await get_semantic_videos(
+                    embs[0],
+                    limit=limit,
+                    max_distance=max_dist,
+                    preferred_categories=pref_cats,
+                    exclude_hostels=excl_hostels,
+                    exclude_events=excl_events,
+                )
         except Exception:
             pass
 

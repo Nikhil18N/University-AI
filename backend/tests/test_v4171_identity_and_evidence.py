@@ -141,17 +141,59 @@ def test_rerank_brings_the_leadership_answer_up_for_who_leads_admissions():
     ("Dr. Rupesh Mishra is the Director of Admissions at SRU.", False),        # a role no source pairs him with
     ("- **Registrar:** Dr. Invented Person Example", False),
 ])
-def test_people_and_offices_are_checked_against_evidence(text, kept):
+@pytest.mark.asyncio
+async def test_people_and_offices_are_checked_against_evidence(text, kept):
     from app.sru_agent.answer_check import check_people, _UNVERIFIED_LINE
-    out, problems = check_people(text)
+    out, problems = await check_people(text)
     assert (out == text and not problems) if kept else (_UNVERIFIED_LINE in out and problems)
 
 
-def test_this_turns_tool_results_count_as_evidence():
+@pytest.mark.asyncio
+async def test_people_check_queries_only_matching_documents_without_blocking_event_loop(monkeypatch):
+    import threading
+    from app.sru_agent import answer_check
+
+    answer_check._corpus_cache.update(at=0.0, text="")
+    answer_check._name_corpus_cache.clear()
+    started = threading.Event()
+    release = threading.Event()
+    ticked_before_release = threading.Event()
+
+    class MockCollection:
+        def get(self, **kwargs):
+            assert kwargs["where_document"] == {"$contains": "Quorvak"}
+            started.set()
+            release.wait(timeout=2)
+            return {"documents": ["Dr. Zed Quorvak attended the programme."]}
+
+    class MockClient:
+        def get_or_create_collection(self, **kwargs):
+            return MockCollection()
+
+    monkeypatch.setattr("app.db.chroma.get_chroma_client", lambda: MockClient())
+    loop = asyncio.get_running_loop()
+    timer = threading.Timer(0.1, release.set)
+    timer.start()
+    loop.call_later(0.01, lambda: ticked_before_release.set() if not release.is_set() else None)
+    try:
+        checked, problems = await answer_check.check_people("Dr. Zed Quorvak attended.")
+        assert started.is_set()
+        assert ticked_before_release.is_set()
+        assert checked == "Dr. Zed Quorvak attended."
+        assert not problems
+    finally:
+        release.set()
+        timer.cancel()
+
+
+@pytest.mark.asyncio
+async def test_this_turns_tool_results_count_as_evidence():
     from app.sru_agent.answer_check import check_people
-    out, problems = check_people("The new hostel coordinator is Dr. Zed Quorvak.",
-                                 evidence=[{"tool": "search_university_info",
-                                            "result": {"passages": [{"text": "Hostel coordinator: Dr. Zed Quorvak"}]}}])
+    out, problems = await check_people(
+        "The new hostel coordinator is Dr. Zed Quorvak.",
+        evidence=[{"tool": "search_university_info",
+                   "result": {"passages": [{"text": "Hostel coordinator: Dr. Zed Quorvak"}]}}],
+    )
     assert not problems
 
 

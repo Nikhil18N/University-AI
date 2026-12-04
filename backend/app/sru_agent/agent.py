@@ -893,7 +893,7 @@ async def _model_words(brief: str, message: str, session_id: str, *, history=Non
     from . import answer_check
     checked, problems = answer_check.check(text, sources=[facts or "", brief])
     if not problems:
-        checked, problems = answer_check.check_people(checked, evidence=[facts or "", brief])
+        checked, problems = await answer_check.check_people(checked, evidence=[facts or "", brief])
     if problems:
         log.info("model words rejected for session %s: %s", (session_id or "")[:8], "; ".join(problems)[:200])
         return None
@@ -3508,8 +3508,8 @@ async def _run_turn(
             scope = f"{session_id}:{conversation_id or ''}"
             cards_to_show = []
             if intent in ("WHY_CHOOSE_SRU_QUERY", "ABOUT_SRU_QUERY") and "why_sru_video" not in get_session_shown_cards(scope):
-                from app.services.video_service import get_relevant_videos, get_keyword_videos, create_video_card
-                vids = get_relevant_videos(message, limit=2) or get_keyword_videos(message, limit=2, prefer_campus=True)
+                from app.services.video_service import get_keyword_videos, create_video_card
+                vids = get_keyword_videos(message, limit=2, prefer_campus=True)
                 vid_card = create_video_card(vids) if vids else None
                 if vid_card:
                     cards_to_show = [vid_card]
@@ -4398,7 +4398,7 @@ async def _run_turn(
                                 seg = citations.strip_markers(seg)
                                 checked_seg, seg_probs = answer_check.check(seg, sources=ev_sources)
                                 if not seg_probs:
-                                    _, seg_probs = answer_check.check_people(checked_seg, evidence=ev_sources)
+                                    _, seg_probs = await answer_check.check_people(checked_seg, evidence=ev_sources)
                                 if not seg_probs and checked_seg == seg and not ai_guard.leak_reason(streamed) and not _has_unasked_fee_block(seg):
                                     if turn_telemetry.first_token_ms is None:
                                         turn_telemetry.first_token_ms = round((time.perf_counter() - started) * 1000, 2)
@@ -4549,7 +4549,7 @@ async def _run_turn(
             if tail and not ai_guard.leak_reason(streamed):
                 checked_tail, tail_probs = answer_check.check(tail, sources=ev_sources)
                 if not tail_probs:
-                    _, tail_probs = answer_check.check_people(checked_tail, evidence=ev_sources)
+                    _, tail_probs = await answer_check.check_people(checked_tail, evidence=ev_sources)
                 if not tail_probs and checked_tail == tail and not _has_unasked_fee_block(tail):
                     safe_tail = tail
             note = ""
@@ -4651,7 +4651,7 @@ async def _run_turn(
         evidence = [passages, fee_note or "", faculty_note or "", facts_note or "", cards, *turn_evidence]
         final, problems = answer_check.check(final, fee_result=fee_card or prefetched_fee, sources=evidence)
         turn_telemetry.verification_failures += len(problems or [])
-        final, people_problems = answer_check.check_people(final, evidence=evidence)
+        final, people_problems = await answer_check.check_people(final, evidence=evidence)
         problems += people_problems
         final, withdrawal_problems = answer_check.guard_faculty_withdrawal(final, history=history)
         problems += withdrawal_problems
@@ -4710,7 +4710,6 @@ async def _run_turn(
 
         # Videos are matched on their own titles and keywords (video_service.get_keyword_videos),
         # so no embedding call is spent here.
-        query_embedding = None
 
         seen_card_types = set()
         for h in history:
@@ -4732,7 +4731,6 @@ async def _run_turn(
             # Videos come from one place (_with_topic_videos: one topic once per chat, never the same video twice);
             # this keyword search only for an explicit "show me videos of ..." (Dec 2026: it added hostel videos
             # again on every hostel follow-up and SRiX / MUN videos under "I came through an ad").
-            query_embedding=query_embedding,
             keyword_videos=video_service.is_explicit_video_query(message or ""))
         personalised = any(t["name"] in _FEE_TOOLS for t in used)
         if any(isinstance(c, dict) and c.get("type") == "calculate_fee" for c in cards):

@@ -129,7 +129,8 @@ def test_is_about_sru_or_campus_query_detection():
     assert is_about_sru_or_campus_query("what are the placements like?") is False
 
 
-def test_about_sru_video_filtering_prefers_campus_and_excludes_hostels_and_events(monkeypatch):
+@pytest.mark.asyncio
+async def test_about_sru_video_filtering_prefers_campus_and_excludes_hostels_and_events(monkeypatch):
     """Verify get_relevant_videos on 'tell me about sru' filters out hostels and events and returns campus videos."""
     from app.services.video_service import get_relevant_videos
 
@@ -173,7 +174,7 @@ def test_about_sru_video_filtering_prefers_campus_and_excludes_hostels_and_event
     monkeypatch.setattr("app.services.video_service._get_video_collection", lambda: MockCollection())
 
     fake_embedding = [0.01] * 768
-    vids = get_relevant_videos(
+    vids = await get_relevant_videos(
         user_message="Tell me about SRU",
         query_embedding=fake_embedding,
     )

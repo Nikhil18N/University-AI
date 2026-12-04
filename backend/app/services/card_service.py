@@ -3,7 +3,6 @@
 import re
 from app.services.video_service import (
     create_video_card,
-    get_relevant_videos,
     is_explicit_video_query,
     is_video_topic_query,
     should_display_videos,
@@ -861,7 +860,7 @@ def generate_cards(
     answer: str,
     profile: dict | None = None,
     sources: list[dict] | None = None,
-    query_embedding: list[float] | None = None,
+    semantic_videos: list[dict] | None = None,
     is_video_confirmed: bool = False,
     session_id: str | None = None,
     seen_card_types: set[str] | None = None,
@@ -1101,19 +1100,12 @@ def generate_cards(
     # 6. University YouTube Media Recommendations (Dense Semantic Search via ChromaDB)
     # Zero keyword matching: relevance is governed purely by ChromaDB semantic cosine distance.
     # Directly displayed for visual / campus / placement queries or when asked/confirmed.
-    if query_embedding:
+    if semantic_videos is not None:
         is_explicit_req = is_video_query or is_explicit_video_query(user_message)
         should_show_videos = is_explicit_req or is_video_confirmed or should_display_videos(user_message)
         if should_show_videos:
-            relevant_videos = get_relevant_videos(
-                user_message=user_message,
-                answer=answer,
-                sources=sources,
-                query_embedding=query_embedding,
-                is_explicit=is_explicit_req,
-            )
-            if relevant_videos:
-                cards.append(create_video_card(relevant_videos, is_explicit=is_explicit_req))
+            if semantic_videos:
+                cards.append(create_video_card(semantic_videos, is_explicit=is_explicit_req))
     elif keyword_videos:
         # No embedding (the agent does not spend an AI call on videos): match on the videos' own
         # titles, categories and keywords instead.

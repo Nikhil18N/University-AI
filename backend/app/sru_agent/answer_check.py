@@ -10,8 +10,11 @@ Answers written by the code itself come from the same data and pass unchanged.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import threading
+import time
 from functools import lru_cache
 
 from . import config, fees
@@ -135,6 +138,8 @@ _ROLE_CLAIM = re.compile(
 _NEGATED = re.compile(r"\b(?:not|isn't|is not|no longer|never|neither|nor)\b|n't\b", re.IGNORECASE)
 _UNVERIFIED_LINE = "I couldn't verify that detail in SR University's official records."
 _corpus_cache: dict = {"at": 0.0, "text": ""}
+_name_corpus_cache: dict[str, tuple[float, str]] = {}
+_corpus_lock = threading.RLock()
 
 
 def _norm_text(text: str) -> str:
@@ -142,33 +147,66 @@ def _norm_text(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 
-def _approved_corpus() -> str:
-    """Normalised text of every approved source of names and titles (cached for 10 minutes)."""
-    import time
+def _approved_local_corpus() -> str:
+    """Normalised faculty and handbook sources, cached for ten minutes."""
     from pathlib import Path
-    if _corpus_cache["text"] and time.time() - _corpus_cache["at"] < 600:
+    now = time.time()
+    with _corpus_lock:
+        if not _corpus_cache["text"] or now - _corpus_cache["at"] >= 600:
+            parts = []
+            try:
+                from . import faculty
+                parts += [f"{p['name']} {p.get('role', '')} {p.get('designation', '')}"
+                          for p in faculty._data()["faculty"]]
+            except Exception:
+                pass
+            try:
+                from app.config import settings
+                for path in sorted(Path(settings.DATA_DIR, "handbook").glob("*.md")):
+                    parts.append(path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+            _corpus_cache.update(at=now, text=" \n ".join(_norm_text(p) for p in parts))
         return _corpus_cache["text"]
-    parts = []
+
+
+async def _approved_corpus(surnames: list[str]) -> str:
+    """Combine local sources with indexed documents matching the names being checked."""
+    now = time.time()
+    corpus_parts = [await asyncio.to_thread(_approved_local_corpus)]
     try:
-        from . import faculty
-        parts += [f"{p['name']} {p.get('role', '')} {p.get('designation', '')}" for p in faculty._data()["faculty"]]
-    except Exception:
-        pass
-    try:
-        from app.config import settings
-        for path in sorted(Path(settings.DATA_DIR, "handbook").glob("*.md")):
-            parts.append(path.read_text(encoding="utf-8"))
-    except Exception:
-        pass
-    try:
-        from app.db.chroma import get_chroma_client
+        from app.db.chroma import get_chroma_client, run_chroma
         from app.services.rag_service import COLLECTION_NAME
-        got = get_chroma_client().get_or_create_collection(name=COLLECTION_NAME).get(include=["documents"])
-        parts += [d for d in got.get("documents") or [] if d]
+
+        collection = await run_chroma(
+            lambda: get_chroma_client().get_or_create_collection(name=COLLECTION_NAME)
+        )
+        for surname in dict.fromkeys(s.strip() for s in surnames if s.strip()):
+            cached = _name_corpus_cache.get(surname)
+            if cached and now - cached[0] < 600:
+                corpus_parts.append(cached[1])
+                continue
+            try:
+                got = await run_chroma(
+                    collection.get,
+                    where_document={"$contains": surname},
+                    include=["documents"],
+                )
+                source_text = " \n ".join(_norm_text(d) for d in got.get("documents") or [] if d)
+                _name_corpus_cache[surname] = (now, source_text)
+                corpus_parts.append(source_text)
+            except Exception:
+                continue
     except Exception:
         pass
-    _corpus_cache.update(at=time.time(), text=" \n ".join(_norm_text(p) for p in parts))
-    return _corpus_cache["text"]
+
+    if len(_name_corpus_cache) > 256:
+        expired = [name for name, (at, _) in _name_corpus_cache.items() if now - at >= 600]
+        for name in expired:
+            _name_corpus_cache.pop(name, None)
+        while len(_name_corpus_cache) > 256:
+            _name_corpus_cache.pop(next(iter(_name_corpus_cache)))
+    return " \n ".join(corpus_parts)
 
 
 def _name_tokens(raw: str) -> list[str]:
@@ -217,14 +255,16 @@ def _sentences(line: str) -> list[str]:
     return [x for x in out if x != ""]
 
 
-def check_people(text: str, evidence: list | None = None) -> tuple[str, list[str]]:
+async def check_people(text: str, evidence: list | None = None) -> tuple[str, list[str]]:
     """(text, problems): sentences naming a person who is in no approved source, or saying that someone holds an
     office no source pairs them with, are replaced by an honest 'could not verify' line."""
     if not text or not _PERSON.search(text):
         return text, []
     turn = " \n ".join(_norm_text(e if isinstance(e, str) else json.dumps(e, ensure_ascii=False, default=str))
                        for e in (evidence or []) if e)
-    corpus = turn + " \n " + _approved_corpus()
+    surnames = [m.group(1).split()[-1].rstrip(".,;:") for m in _PERSON.finditer(text)]
+    approved = await _approved_corpus(surnames)
+    corpus = turn + " \n " + approved
     problems, out_lines = [], []
     for line in text.split("\n"):
         sentences = _sentences(line)

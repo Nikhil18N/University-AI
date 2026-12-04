@@ -34,7 +34,8 @@ def test_load_videos():
         assert "youtube.com/watch?v=" in v["url"] or "youtube.com/shorts/" in v["url"]
 
 
-def test_semantic_vector_search_matching(monkeypatch):
+@pytest.mark.asyncio
+async def test_semantic_vector_search_matching(monkeypatch):
     """Verify semantic vector search returns matching videos when query_embedding is within threshold."""
     mock_results = {
         "metadatas": [[
@@ -61,7 +62,7 @@ def test_semantic_vector_search_matching(monkeypatch):
     monkeypatch.setattr("app.services.video_service._get_video_collection", lambda: MockCollection())
 
     fake_embedding = [0.01] * 768
-    results = get_relevant_videos(
+    results = await get_relevant_videos(
         user_message="where do students sleep and eat?",
         answer="SR University provides comfortable residential hostel accommodations.",
         query_embedding=fake_embedding,
@@ -72,7 +73,31 @@ def test_semantic_vector_search_matching(monkeypatch):
     assert results[0]["category"] == "Hostels & Living"
 
 
-def test_unrelated_queries_filtered_by_distance_threshold(monkeypatch):
+@pytest.mark.asyncio
+async def test_async_semantic_search_runs_chroma_calls_off_event_loop(monkeypatch):
+    import threading
+
+    event_loop_thread = threading.get_ident()
+
+    class MockCollection:
+        def count(self):
+            assert threading.get_ident() != event_loop_thread
+            return 1
+
+        def query(self, **kwargs):
+            assert threading.get_ident() != event_loop_thread
+            return {
+                "metadatas": [[{"id": "v1", "category": "Campus Tour & Infrastructure"}]],
+                "distances": [[0.1]],
+            }
+
+    monkeypatch.setattr("app.services.video_service._get_video_collection", lambda: MockCollection())
+    videos = await get_semantic_videos([0.01] * 768)
+    assert [video["id"] for video in videos] == ["v1"]
+
+
+@pytest.mark.asyncio
+async def test_unrelated_queries_filtered_by_distance_threshold(monkeypatch):
     """Verify queries with distance > 0.25 (bus, attendance, exam fees) return NO videos without any keyword rules."""
     # Mock collection returning distance 0.284 (typical distance for bus/attendance queries)
     mock_unrelated = {
@@ -101,7 +126,7 @@ def test_unrelated_queries_filtered_by_distance_threshold(monkeypatch):
 
     fake_embedding = [0.01] * 768
     # Bus facilities query -> distance 0.284 > 0.25 threshold -> returns []
-    results = get_relevant_videos(
+    results = await get_relevant_videos(
         user_message="What are the bus facilities and transport routes?",
         answer="SR University provides transport routes across Warangal.",
         query_embedding=fake_embedding,
@@ -255,7 +280,8 @@ def test_check_video_affirmative_or_negative():
     assert is_no is False
 
 
-def test_cards_displayed_directly_for_visual_queries(monkeypatch):
+@pytest.mark.asyncio
+async def test_cards_displayed_directly_for_visual_queries(monkeypatch):
     """Verify video cards are displayed directly for visual/facility queries without requiring explicit confirmation."""
     from app.services.card_service import generate_cards
 
@@ -283,12 +309,13 @@ def test_cards_displayed_directly_for_visual_queries(monkeypatch):
 
     monkeypatch.setattr("app.services.video_service._get_video_collection", lambda: MockCollection())
     fake_embedding = [0.01] * 768
+    semantic_videos = await get_semantic_videos(fake_embedding)
 
     # 1. Visual/facilities question about hostels -> Video card is directly attached!
     cards_hostel = generate_cards(
         user_message="Tell me about the hostel facilities and rooms",
         answer="SR University provides separate hostels with study spaces and Wi-Fi.",
-        query_embedding=fake_embedding,
+        semantic_videos=semantic_videos,
     )
     assert any(c.get("type") == "video_recommendations" for c in cards_hostel)
 
@@ -296,7 +323,7 @@ def test_cards_displayed_directly_for_visual_queries(monkeypatch):
     cards_fee = generate_cards(
         user_message="What is the tuition fee for B.Tech CSE?",
         answer="The tuition fee is ₹3,40,000 per year.",
-        query_embedding=fake_embedding,
+        semantic_videos=semantic_videos,
     )
     assert not any(c.get("type") == "video_recommendations" for c in cards_fee)
 
@@ -304,7 +331,7 @@ def test_cards_displayed_directly_for_visual_queries(monkeypatch):
     cards_explicit = generate_cards(
         user_message="Show me a video tour of the campus",
         answer="Here is our official campus tour walkthrough.",
-        query_embedding=fake_embedding,
+        semantic_videos=semantic_videos,
     )
     assert any(c.get("type") == "video_recommendations" for c in cards_explicit)
 
@@ -418,7 +445,8 @@ def test_video_content_hash():
     assert hash1 != hash2
 
 
-def test_category_diversity_in_semantic_retrieval(monkeypatch):
+@pytest.mark.asyncio
+async def test_category_diversity_in_semantic_retrieval(monkeypatch):
     """Verify semantic retrieval prioritizes diverse categories among top candidates."""
     mock_results = {
         "metadatas": [[
@@ -437,7 +465,7 @@ def test_category_diversity_in_semantic_retrieval(monkeypatch):
             return mock_results
 
     monkeypatch.setattr("app.services.video_service._get_video_collection", lambda: MockCollection())
-    results = get_semantic_videos(query_embedding=[0.01] * 768, limit=2, max_distance=0.25)
+    results = await get_semantic_videos(query_embedding=[0.01] * 768, limit=2, max_distance=0.25)
 
     assert len(results) == 2
     # Verify diverse categories are returned (one Hostel, one Campus)
