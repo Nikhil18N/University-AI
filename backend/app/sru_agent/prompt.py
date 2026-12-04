@@ -10,7 +10,7 @@ from . import config
 
 # Change this whenever the wording below changes, so a chat log can be matched to the prompt
 # that produced it (AGENTS.md rule 13: prompts are versioned).
-PROMPT_VERSION = "2026-12-02.7"  # .7: Restore exact prompt regression rules alongside multilingual & unasked-fee guards
+PROMPT_VERSION = "2026-12-04.1"  # .1 (04 Dec): REPLY LANGUAGE per message (language.py); .7: Restore exact prompt regression rules alongside multilingual & unasked-fee guards
 
 _HIDDEN_PROFILE_KEYS = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee",
                        # details from an EARLIER conversation: never used unless the student asks to reuse them
@@ -153,6 +153,7 @@ def build_dynamic_suffix(
     conversation_note: str | None = None,
     reply_brief: str | None = None,
     exemplar_block: str | None = None,
+    reply_language: str | None = None,
 ) -> str:
     profile = profile or {}
     known = ", ".join(f"{k}={_prompt_value(k, v)}" for k, v in profile.items()
@@ -209,8 +210,10 @@ def build_dynamic_suffix(
 
     today = f"{date.today():%d %B %Y}"
     tone_line = _STYLES.splitlines()[(int(variant_id) - 1) % 6].strip()[2:]
+    from .language import instruction as _language_instruction
+    language_line = (_language_instruction(reply_language) + "\n") if reply_language else ""
     return f"""CURRENT TURN CONTEXT
-- Today: {today}
+{language_line}- Today: {today}
 - VARIANT_ID: {variant_id}
 - TONE (VARIANT_ID = {variant_id}): {tone_line}
 - ABOUT_SRU_ANGLE: {about_sru_angle} -> {_about_sru_angle_text(about_sru_angle)}
@@ -240,6 +243,7 @@ def build_system_prompt(
     conversation_note: str | None = None,
     reply_brief: str | None = None,
     exemplar_block: str | None = None,
+    reply_language: str | None = None,
 ) -> str:
     static_prefix = build_static_prefix()
     dynamic_suffix = build_dynamic_suffix(
@@ -258,5 +262,6 @@ def build_system_prompt(
         conversation_note=conversation_note,
         reply_brief=reply_brief,
         exemplar_block=exemplar_block,
+        reply_language=reply_language,
     )
     return f"{static_prefix}\n\n{dynamic_suffix}"
