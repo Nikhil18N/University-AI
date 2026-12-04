@@ -5,6 +5,10 @@ Decouples agent.py from large multi-line markdown texts.
 from __future__ import annotations
 import hashlib
 import re
+from . import config as _config
+
+_APPLY_HOST = _config.APPLY_URL.replace("https://", "").replace("http://", "").rstrip("/")
+_YEAR_DASH = _config.ADMISSION_YEAR.replace("-", "–")
 
 _SMALL_TALK_CHIPS = ["B.Tech CSE fees", "Scholarship for my marks", "Placements at SRU", "Plan a campus visit"]
 
@@ -107,13 +111,13 @@ def _group_fee_text(heading: str, intro: str, rows: list[tuple[str, str]], extra
         lines.append(f"| **{label}** | **{_fees.inr(p['tuition_per_year'])}** | {_fees.inr(p['tuition_per_year'] / 2)} | "
                      f"+{_fees.inr(p['yearly_increase'])} |")
     ch = data["charges"]
-    return (f"### {heading} — Fee Structure (2027–28)\n\n{intro}\n\n" + "\n".join(lines) + "\n\n"
+    return (f"### {heading} — Fee Structure ({_YEAR_DASH})\n\n{intro}\n\n" + "\n".join(lines) + "\n\n"
             f"- **Semester 1 of Year 1** also has the enrollment fee {_fees.inr(ch['enrollment_fee']['amount'])}, "
             f"the other fee {_fees.inr(ch['other_fee']['amount'])} and the Year-1 exam fee "
             f"{_fees.inr(ch['exam_fee']['amount'])}; later years pay the other fee in Semester 1.\n"
             f"- Application form {_fees.inr(ch['application_fee']['amount'])}, paid separately.\n"
             + (f"- {extra}\n" if extra else "")
-            + "- **Scholarships**: 10% to 40% of tuition on your qualifying marks (2027-28 fee circular).")
+            + f"- **Scholarships**: 10% to 40% of tuition on your qualifying marks ({_config.ADMISSION_YEAR} fee circular).")
 
 
 def _tuition_line(key: str) -> str:
@@ -126,12 +130,12 @@ def _concessions_text() -> str:
     items = [c for c in _fees.load_data()["special_concessions"]]
     rows = "\n".join(f"| **{c['label']}** | **{_fees.inr(c['amount'])} / year** |"
                      for c in sorted(items, key=lambda c: -int(c["amount"])))
-    return ("### 🎖️ Special Category Fee Concessions (2027–28)\n\n"
+    return (f"### 🎖️ Special Category Fee Concessions ({_YEAR_DASH})\n\n"
             f"SR University offers annual special-category concessions in **{len(items)} categories**, deducted from "
             "tuition each academic year once your credentials are verified by the Admissions Office:\n\n"
             "| Category / Eligibility | Annual Concession |\n| :--- | :--- |\n" + rows + "\n\n"
             "Concessions apply per academic year, subject to verification of credentials. Submit certificates to the "
-            "Admissions Office (833 100 3030 / info@sru.edu.in) during admission counselling.")
+            f"Admissions Office ({_config.ADMISSIONS_PHONE} / {_config.ADMISSIONS_EMAIL}) during admission counselling.")
 
 
 def _btech_tree_text() -> str:
@@ -139,7 +143,7 @@ def _btech_tree_text() -> str:
     def line(n, label, key):
         t = d[key]["tuition_per_year"]
         return f"• **{n}. {label}** — **{_fees.inr(t)} / yr** ({_fees.inr(t / 2)} tuition / sem)"
-    return ("### 📘 B.Tech Fee Structure (2027–28)\n\nFor **B.Tech (Bachelor of Technology)**, SR University offers "
+    return (f"### 📘 B.Tech Fee Structure ({_YEAR_DASH})\n\nFor **B.Tech (Bachelor of Technology)**, SR University offers "
             "several engineering streams. Which branch would you like to view the detailed fee structure for?\n\n"
             + "\n".join([line(1, "B.Tech CSE & Allied** (AIML, Data Science, Cyber Security, Robotics, Quantum AI)**", "btech_cse"),
                          line(2, "B.Tech AI & Robotics", "btech_ai_robotics"),
@@ -153,18 +157,18 @@ def _btech_tree_text() -> str:
 def _hostel_fee_text() -> str:
     h = _fees.hostel_per_year()
     e = _fees.load_data()["charges"]["electricity_deposit"]
-    return ("### 💰 SR University Residential Hostel Fees (2027–28)\n\nHostel accommodation is optional. Annual fees "
+    return (f"### 💰 SR University Residential Hostel Fees ({_YEAR_DASH})\n\nHostel accommodation is optional. Annual fees "
             "cover **room and all 4 daily meals** in the 4,000-seat mega dining hall:\n\n"
             "| Room Type | Annual Fee (Room + Mess) |\n| :--- | ---: |\n"
             + "\n".join(f"| **{_fees.HOSTEL_LABELS[k]}** | **{_fees.inr(v)} / year** |" for k, v in h.items())
             + f"\n\n• **Electricity deposit (one-time):** {_fees.inr(e['non_ac'])} Non-AC / {_fees.inr(e['ac'])} AC "
-              "(2027-28 fee circular)\n\nHostel room fees are not on the 2027-28 fee circular, so the Admissions Office "
+              f"({_config.ADMISSION_YEAR} fee circular)\n\nHostel room fees are not on the {_config.ADMISSION_YEAR} fee circular, so the Admissions Office "
               "confirms them. Separate hostel blocks are provided for boys and girls on campus.")
 
 
 def _combined_hostel_text() -> str:
     r = _fees.calculate_fee("btech_cse", hostel="ac_4")
-    return ("### 🎓 B.Tech CSE Fee + Hostel (AC 4-Sharing), Year 1 (2027–28)\n\nStandard fee before any scholarship, "
+    return (f"### 🎓 B.Tech CSE Fee + Hostel (AC 4-Sharing), Year 1 ({_YEAR_DASH})\n\nStandard fee before any scholarship, "
             "semester by semester:\n\n" + _sem_table("btech_cse", hostel="ac_4") + "\n\n"
             f"Hostel room fees ({r['hostel']['per_year']} a year for AC 4-sharing) are not on the fee circular and are "
             "confirmed by the Admissions Office. Merit scholarships (up to 40%) reduce the tuition only.")
@@ -174,7 +178,7 @@ def _other_fees_text() -> str:
     ch = _fees.load_data()["charges"]
     e = ch["electricity_deposit"]
     i = _fees.inr
-    return ("As per the official 2027-28 fee circular, the charges other than tuition are:\n\n"
+    return (f"As per the official {_config.ADMISSION_YEAR} fee circular, the charges other than tuition are:\n\n"
             "| Fee Component | Amount | When |\n| :--- | ---: | :--- |\n"
             f"| **Enrollment Fee** | **{i(ch['enrollment_fee']['amount'])}** | One-time, Semester 1 of Year 1 |\n"
             f"| **Other Fee** | **{i(ch['other_fee']['amount'])}** | Every year, paid in Semester 1 (not split) |\n"
@@ -557,21 +561,21 @@ Admissions at SR University are **merit-based and subject to seat availability**
 Key facts regarding admission:
 • **Eligibility vs. Allocation**: Having qualifying marks (such as 50%+ in 10+2 PCM for B.Tech, or 90%+ for scholarships) makes you fully eligible to apply and qualifies you for merit tuition fee waivers, but actual seat allotment depends on available branch vacancies during counselling.
 • **No Informal Reservations**: SR University strictly follows transparent merit-based counselling and document verification; no confirmed seat guarantees are issued without the formal application process.
-• **How to Apply**: To secure your preferred branch, register early through the official admissions portal at [admission.sru.edu.in](https://admission.sru.edu.in/) or connect with the Admissions Office at **833 100 3030**.
+• **How to Apply**: To secure your preferred branch, register early through the official admissions portal at [{_APPLY_HOST}]({_config.APPLY_URL}) or connect with the Admissions Office at **{_config.ADMISSIONS_PHONE}**.
 
 Would you like to calculate your merit scholarship slab, or review the step-by-step application process?"""
 
 _ADMISSION_GUARANTEE_CHIPS = ["Calculate scholarship", "How to apply", "Fee structure", "Contact Admissions"]
 
-_FUTURE_YEAR_FEE_TEXT = """### 📅 Fees for later academic years
+_FUTURE_YEAR_FEE_TEXT = f"""### 📅 Fees for later academic years
 
-The official fee card covers the **2027-28** admission year only. Fees for admissions in later years are **not published yet**, so I can't give a verified figure for them.
+The official fee card covers the **{_config.ADMISSION_YEAR}** admission year only. Fees for admissions in later years are **not published yet**, so I can't give a verified figure for them.
 
-• **What the 2027-28 fee card does list**: each programme's tuition for 2027-28 and a fixed **yearly tuition increase** for that programme, which applies to students admitted in 2027-28 as they move into later years of study. It is not a forecast of fees for later admission years.
-• **Keeping a scholarship in later years**: the conditions are not stated on the 2027-28 fee card; the Admissions Office confirms them.
-• **Questions about later years**: Admissions Office, **833 100 3030** or **info@sru.edu.in**.
+• **What the {_config.ADMISSION_YEAR} fee card does list**: each programme's tuition for {_config.ADMISSION_YEAR} and a fixed **yearly tuition increase** for that programme, which applies to students admitted in {_config.ADMISSION_YEAR} as they move into later years of study. It is not a forecast of fees for later admission years.
+• **Keeping a scholarship in later years**: the conditions are not stated on the {_config.ADMISSION_YEAR} fee card; the Admissions Office confirms them.
+• **Questions about later years**: Admissions Office, **{_config.ADMISSIONS_PHONE}** or **{_config.ADMISSIONS_EMAIL}**.
 
-Would you like the 2027-28 fees for a particular programme?"""
+Would you like the {_config.ADMISSION_YEAR} fees for a particular programme?"""
 
 _FUTURE_YEAR_FEE_CHIPS = ["B.Tech CSE fees", "BBA fees", "MBA fees", "Contact Admissions"]
 
@@ -742,7 +746,7 @@ _ELIGIBILITY_TEXT = (_eligibility_overview() + "\n\nShare your programme and mar
 
 _ELIGIBILITY_CHIPS = [
     "Calculate my scholarship",
-    "Fee Structure 2027-28",
+    f"Fee Structure {_config.ADMISSION_YEAR}",
     "Hostel details",
     "How do I apply?",
 ]
@@ -969,8 +973,8 @@ def facts_reply(message: str, facts: list, seed: str, aspects: list[str] | None 
     """
     aspects = aspects or []
     if not facts:
-        return ("I couldn't find verified information on that. The Admissions Office (833 100 3030, "
-                "info@sru.edu.in) can confirm it for you.", ["📞 Admissions Office"])
+        return (f"I couldn't find verified information on that. The Admissions Office ({_config.ADMISSIONS_PHONE}, "
+                f"{_config.ADMISSIONS_EMAIL}) can confirm it for you.", ["📞 Admissions Office"])
     if recap and not aspects:
         key = "recap"
     elif repeat:

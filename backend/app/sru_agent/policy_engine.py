@@ -8,8 +8,10 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.sru_agent.policy_models import ApprovedAnswerPolicy, ResponseMode, RoutingDecision, VerifiedFact
-from app.sru_agent import fact_service, policy_service
+from app.sru_agent import config, fact_service, policy_service
 from app.services.guardrail_service import normalize_positive_brand_advocacy
+
+_APPLY_HOST = config.APPLY_URL.replace("https://", "").replace("http://", "").rstrip("/")
 
 log = logging.getLogger("sru_agent.engine")
 
@@ -86,7 +88,7 @@ def _synthesize_guided_response(
             "Your academic score makes you **strongly eligible to apply** for admissions at SR University!\n\n"
             "However, admission is strictly merit-based and subject to seat availability, document verification, and official counselling. "
             "SR University never guarantees or reserves seats unconditionally for any score.\n\n"
-            "We encourage you to submit your application early at [admission.sru.edu.in](https://admission.sru.edu.in/) or connect with our Admissions Office at **833 100 3030**."
+            f"We encourage you to submit your application early at [{_APPLY_HOST}]({config.APPLY_URL}) or connect with our Admissions Office at **{config.ADMISSIONS_PHONE}**."
         )
         return ans
 
@@ -113,10 +115,10 @@ def _synthesize_guided_response(
 
     elif policy.intent_id == "FUTURE_YEAR_FEE":
         ans = (
-            "Official fee structures are formally published for the current **2027-28 academic session**. "
-            f"For reference, 2027-28 B.Tech CSE base tuition is {_cse()['tuition']} per year, and the fee circular adds "
+            f"Official fee structures are formally published for the current **{config.ADMISSION_YEAR} academic session**. "
+            f"For reference, {config.ADMISSION_YEAR} B.Tech CSE base tuition is {_cse()['tuition']} per year, and the fee circular adds "
             f"a fixed {_cse()['increase']} a year to tuition in later years (irrespective of scholarship). "
-            "For future projections or official circulars, please confirm with the Admissions Office at **833 100 3030**."
+            f"For future projections or official circulars, please confirm with the Admissions Office at **{config.ADMISSIONS_PHONE}**."
         )
         return ans
 
@@ -131,7 +133,7 @@ def _synthesize_guided_response(
 
     # Fallback to combining required points
     bullets = "\n".join(f"• {pt}" for pt in policy.required_points)
-    return f"**SR University Official Policy ({policy.policy_id})**:\n\n{bullets}\n\nFor more details, contact Admissions at 833 100 3030."
+    return f"**SR University Official Policy ({policy.policy_id})**:\n\n{bullets}\n\nFor more details, contact Admissions at {config.ADMISSIONS_PHONE}."
 
 
 async def execute_policy(

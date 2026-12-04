@@ -1,16 +1,19 @@
 """All settings in one place. Values come from environment variables or app settings."""
 import os
 
-# Active model aliases for deprecated/unavailable Google Gemini models
-MODEL_ALIASES = {
-    "gemini-2.0-flash": "gemini-3.5-flash-lite",
-    "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
-    "gemini-2.5-flash": "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite": "gemini-3.5-flash-lite",
-    "gemini-1.5-flash": "gemini-3.5-flash-lite",
-    "gemini-1.5-pro": "gemini-3.5-flash-lite",
-}
+try:
+    from app.config import GEMINI_MODEL_ALIASES as MODEL_ALIASES
+except Exception:
+    MODEL_ALIASES = {
+        "gemini-2.0-flash": "gemini-3.5-flash-lite",
+        "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-2.5-flash": "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite": "gemini-3.5-flash-lite",
+        "gemini-1.5-flash": "gemini-3.5-flash-lite",
+        "gemini-1.5-flash-8b": "gemini-3.5-flash-lite",
+        "gemini-1.5-pro": "gemini-3.5-flash-lite",
+    }
 
 try:
     from app.config import settings
@@ -109,5 +112,6 @@ CAMPUS_VISIT_WHATSAPP = _wa_digits(os.getenv("CAMPUS_VISIT_WHATSAPP", "918331004
 CAMPUS_VISIT_URL = os.getenv("CAMPUS_VISIT_URL", "https://sru.edu.in/visit-us")
 CAMPUS_ADDRESS = os.getenv("CAMPUS_ADDRESS", "SR University, Ananthasagar, Hasanparthy, Warangal Urban 506371, Telangana")
 FEE_PORTAL_URL = os.getenv("FEE_PORTAL_URL", "https://sru.edu.in/fee-scholarship/")
-FACULTY_URL = "https://sru.edu.in/faculty/"
+FACULTY_URL = os.getenv("FACULTY_URL", "https://sru.edu.in/faculty/")
+YOUTUBE_CHANNEL_URL = os.getenv("YOUTUBE_CHANNEL_URL", "https://www.youtube.com/@SRUniversity/videos")
 

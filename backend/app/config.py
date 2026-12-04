@@ -7,6 +7,20 @@ except ImportError:
     from pydantic import BaseModel as BaseSettings
 
 
+DEFAULT_LLM_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MODEL_ALIASES = {
+    "gemini-2.0-flash": DEFAULT_LLM_MODEL,
+    "gemini-2.0-flash-lite": DEFAULT_LLM_MODEL,
+    "gemini-2.5-flash": DEFAULT_LLM_MODEL,
+    "gemini-2.5-flash-lite": DEFAULT_LLM_MODEL,
+    "gemini-3.1-flash-lite": DEFAULT_LLM_MODEL,
+    "gemini-1.5-flash": DEFAULT_LLM_MODEL,
+    "gemini-1.5-flash-8b": DEFAULT_LLM_MODEL,
+    "gemini-1.5-pro": DEFAULT_LLM_MODEL,
+}
+GEMINI_FALLBACK_MODELS = (DEFAULT_LLM_MODEL, "gemini-3.5-flash", "gemini-3.8-flash")
+
+
 class Settings(BaseSettings):
     """All settings are loaded from env vars or a .env file."""
 
