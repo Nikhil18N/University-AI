@@ -1,0 +1,85 @@
+{
+  "note": "Offline scenario harness (scripted model, fixed video seed 20261204). 'before' = base commit 1080b37, 'after' = this branch; same scenarios.json and harness.",
+  "before": {
+    "questions_only": {
+      "chats": 22,
+      "turns": 48,
+      "turns_clean": 13,
+      "violations": 64,
+      "by_kind": {
+        "card_unrelated": 1,
+        "chip_admissions_push": 3,
+        "chip_already_answered": 2,
+        "chip_off_topic": 5,
+        "chip_repeated": 3,
+        "language": 1,
+        "prompt_pushes_admissions": 31,
+        "video_off_topic": 6,
+        "video_repeated": 4,
+        "video_unwanted": 8
+      },
+      "chips_shown": 60,
+      "chips_flagged": 13,
+      "chip_precision": 0.783,
+      "turns_with_chips": 19,
+      "info_turns_with_admissions_push": 2,
+      "video_cards": 22,
+      "model_calls": 44
+    },
+    "always": {
+      "chats": 22,
+      "turns": 48,
+      "turns_clean": 7,
+      "violations": 146,
+      "by_kind": {
+        "card_unrelated": 1,
+        "chip_admissions_push": 35,
+        "chip_already_answered": 2,
+        "chip_off_topic": 26,
+        "chip_repeated": 32,
+        "language": 1,
+        "prompt_pushes_admissions": 31,
+        "video_off_topic": 6,
+        "video_repeated": 4,
+        "video_unwanted": 8
+      },
+      "chips_shown": 166,
+      "chips_flagged": 95,
+      "chip_precision": 0.428,
+      "turns_with_chips": 47,
+      "info_turns_with_admissions_push": 20,
+      "video_cards": 22,
+      "model_calls": 44
+    }
+  },
+  "after": {
+    "questions_only": {
+      "chats": 22,
+      "turns": 48,
+      "turns_clean": 48,
+      "violations": 0,
+      "by_kind": {},
+      "chips_shown": 42,
+      "chips_flagged": 0,
+      "chip_precision": 1.0,
+      "turns_with_chips": 17,
+      "info_turns_with_admissions_push": 0,
+      "video_cards": 13,
+      "model_calls": 44
+    },
+    "always": {
+      "chats": 22,
+      "turns": 48,
+      "turns_clean": 48,
+      "violations": 0,
+      "by_kind": {},
+      "chips_shown": 68,
+      "chips_flagged": 0,
+      "chip_precision": 1.0,
+      "turns_with_chips": 28,
+      "info_turns_with_admissions_push": 0,
+      "video_cards": 13,
+      "model_calls": 44
+    }
+  }
+}

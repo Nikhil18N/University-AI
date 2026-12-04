@@ -25,7 +25,7 @@ manam ekkada akkada ikkada enduku endhuku entha enni avtundi avuthundi avutundi 
 chestha chesanu chesi chestara kosam gurinchi inka kuda kooda telusukovali telusu teliyadu avvadaniki kavadaniki
 chadavali chaduvu chaduvutunna istara isthara istaru untadi untundi vastundi vasthundi vastaya vasthaya baagundi
 bagundi andi garu emaina edaina ippudu appudu ayithe aithe kani kaani vachanu vachindi vachina chusi choosi chusanu
-oka okka rendu cheyyochaa cheyocha cheyyocha pettali kattali kattala ivvandi ivvu cheppu anna akka thammudu
+oka okka lo tho nundi kada ga rendu cheyyochaa cheyocha cheyyocha pettali kattali kattala ivvandi ivvu cheppu anna akka thammudu
 ammayi abbayi intlo maa mee mana chala chaala koncham konchem tappakunda ante adi idi avunu ledandi sare saree
 """.split())
 _HINDI_WORDS = set("""
@@ -58,6 +58,9 @@ def detect(message: str) -> str | None:
     words = re.findall(r"[a-z]+", text.lower())
     if not words or all(w in _NEUTRAL for w in words):
         return None
+    # Shares count among the words that belong to a language: "hostel lo AC rooms unnaya?" is Telugu even though
+    # "hostel" and "AC" are the same in both (Dec 2026).
+    words = [w for w in words if w not in _NEUTRAL]
     telugu = sum(1 for w in words if w in _TELUGU_WORDS)
     hindi = sum(1 for w in words if w in _HINDI_WORDS)
     if telugu and (telugu >= 2 or telugu / len(words) >= 0.25) and telugu >= hindi:

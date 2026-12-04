@@ -77,8 +77,11 @@ async def test_scenario_a_hostel_multiturn_flow():
 
     # Turn 2: Double sharing clarification
     assert "double sharing" in results[1]["answer"].lower() or "standard" in results[1]["answer"].lower()
-    # Ensure suggestions stay in hostel context
-    assert any("fee" in s.lower() or "mess" in s.lower() or "rule" in s.lower() for s in results[1]["suggestions"])
+    # Suggestions stay in the hostel context and never repeat a chip the chat has already shown (Dec 2026 agentic
+    # relevance: turn 1 already offered the hostel next steps, so a follow-up may get none)
+    assert all(any(w in s.lower() for w in ("hostel", "room", "fee", "mess", "rule", "dining"))
+               for s in results[1]["suggestions"])
+    assert not set(results[1]["suggestions"]) & set(results[0]["suggestions"])
 
     # Turn 4: Annual fee
     assert "1,35,000" in results[3]["answer"]

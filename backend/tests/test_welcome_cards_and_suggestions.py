@@ -98,7 +98,10 @@ async def test_personal_welcome_shown_once_without_repeating_the_tiles():
     done_t1 = next(e for e in events_t1 if e["type"] == "done")
     assert not any(c.get("type") == "welcome_actions" for c in done_t1.get("cards", []))
     assert "**Rahul**" in done_t1.get("answer", "")
-    assert done_t1.get("suggestions") == list(card_service.POST_WELCOME_CHIPS)
+    # Dec 2026 (agentic relevance): the greeting's chips are those topics, without an unasked campus-visit push
+    chips = done_t1.get("suggestions")
+    assert chips and chips == [c for c in card_service.POST_WELCOME_CHIPS if c in chips]
+    assert not any(w in c.lower() for c in chips for w in ("visit", "apply", "counsellor"))
 
     events_t2 = []
     # A tile prompt the code answers by itself (no AI call), so the test needs no API key.

@@ -1,0 +1,308 @@
+"""Which quick-reply chips a reply may show (Dec 2026: "Transform SRU Buddy into an agentic AI").
+
+The chip tables in followups.py offer the next questions for a topic; flows add their own. Until now nothing checked
+a chip against the conversation, so an informational chat ("What are the hostel facilities?", "Where is the
+library?", "Hi") got "Apply for B.Tech CSE", "Talk to a counsellor" or "Check my eligibility", the same chips again
+on the next turn, and chips for what the answer had just said. This is the one check every reply's chips pass
+through (agent.run_agent applies it to the final event of every route):
+
+* answer options (the reply asked "Which board?" and the chips are the boards) are kept as they are;
+* a chip already shown in this chat, or naming what the student just typed, is dropped;
+* a chip asking for what the answer already says is dropped: it is about what the student asked and all its subject
+  words are in the answer. A chip naming an item the answer only lists ("Which branch would you like to explore?")
+  or a side topic it mentions in passing (SRiX under a placements answer) is a next step, not answered;
+* a chip must be about this turn: it shares a subject with the student's message or the answer, or the answer
+  ends with an open invitation ("What would you like to know?") and the chip is a starting point. Under a broad
+  campus question ("How big is the campus?") the campus facilities (sports, hostels, labs, a tour) are on topic;
+* an admissions action (apply, counsellor / callback, visit, calculate my scholarship, concession) only when
+  the student is on an admissions topic now: their message is about applying, fees, eligibility, marks, seats or a
+  visit, the reply itself offers it, or an admissions step (fee check, callback) is open. A question about a
+  programme may get its eligibility, fee and scholarships; applying still waits for the student;
+* at most 4 (none is fine).
+
+When the answer ends by offering choices ("What would you like to explore first: programmes, campus life or
+placements?"), those choices become the chips: they are the answers to the question just asked.
+"""
+from __future__ import annotations
+
+import re
+
+MAX_CHIPS = 4
+
+# Words that say nothing about a chip's subject.
+_STOP = frozenset("""
+a an the of in on at to for from with and or is are was be me my our your you i we it its this that these those there
+do does did can could would should will shall may might how what which who where when why whether if about more
+tell show know see get give find check explore learn ask want like need options option details detail info
+information overview highlights list all any some other also just sru sr university college campus's vs versus
+available availability included include includes including facilit facilities facility things thing kind type types
+let lets us please now next first new same here quick full exact official top best compare record records stats
+""".split())
+
+# Words that mean the same subject (stems of 5 letters, see _stem).
+_SYNONYMS = [
+    {"mess", "food", "dinin", "meal", "meals", "canteen", "cante", "menu", "break", "lunch", "dinne", "snack"},
+    {"hoste", "accom", "dorm", "stay"},
+    {"room", "shari", "bed"},
+    {"fee", "fees", "cost", "charg", "price", "tuiti", "amoun"},
+    {"place", "packa", "recru", "salar", "lpa", "job", "jobs", "compa", "hirin", "offer", "caree"},
+    {"sport", "games", "gym", "groun", "court", "crick", "footb", "baske", "volle", "badmi", "fitne", "athle", "swimm"},
+    {"club", "socie", "chapt"},
+    {"event", "fest", "festi", "cultu", "celeb", "spark", "navad", "swaga"},
+    {"libra", "book", "books", "journ", "borro", "readi"},
+    {"exam", "exams", "exami", "sched", "timet", "mid", "semes"},
+    {"resea", "lab", "labs", "labor", "centr", "publi", "phd", "proje"},
+    {"facul", "profe", "dean", "hod", "teach", "staff"},
+    {"trans", "bus", "buses", "route", "pickup", "reach", "trave"},
+    {"safet", "safe", "secur", "cctv", "warde", "raggi"},
+    {"medic", "healt", "docto", "hospi", "ambul", "clini"},
+    {"schol", "conce", "disco", "merit", "waive"},
+    {"inter", "train"},          # internships / training
+    {"rank", "ranki", "nirf", "naac", "accre", "nba"},
+    {"progr", "cours", "branc", "degre", "speci"},
+    {"in-ti", "curfe", "rule", "rules"},
+]
+_SYN = {w: i for i, group in enumerate(_SYNONYMS) for w in group}
+
+# An admissions action: moves the student towards applying, paying or being called.
+_STRONG_PUSH = re.compile(
+    r"\b(?:apply\s+(?:now|for|to|online|here|today)|^\W*apply\W*$|application|admissions?\s+(?:process|form|open|status)|how\s+(?:do\s+i|to)\s+apply|counsell?or|"
+    r"call\s*back|callback|call\s+me|talk\s+to|book\w*|(?:plan|schedule)\s+(?:a\s+)?(?:campus\s+)?visit|"
+    r"in-person\s+(?:campus\s+)?visit|campus\s+visit|enrol\w*|seats?|concessions?|calculate\s+my|"
+    r"(?:calculate|check|get|claim)\s+(?:my\s+|your\s+)?(?:scholarships?|fees?)|"
+    r"my\s+(?:fee|scholarship|eligibility)|net\s+fee|20\d\d-\d\d)\b", re.I)
+# A softer next step after a question about a programme: its eligibility, fee or scholarships (information, not
+# an action on the student's own fee).
+_SOFT_PUSH = re.compile(r"\b(?:eligib\w*|fees?|tuition|cut-?offs?|scholarships?)\b", re.I)
+# The message names a degree programme ("B.Tech in AI & Robotics", "MBA").
+_PROGRAMME_NAME = re.compile(r"\b(?:b\.?\s?tech|m\.?\s?tech|mba|bba|bca|mca|b\.?\s?sc|m\.?\s?sc|b\.?\s?com|"
+                             r"b\.?\s?des|b\.?\s?pharm|ph\.?\s?d|diploma)\b", re.I)
+# The answer asks the student to pick one of the things it lists: the chips are the picks.
+_PICK = re.compile(r"\b(?:which|select|choose|pick|tap)\b", re.I)
+# A question about the campus as a whole: its facilities are the natural next steps.
+_BROAD_CAMPUS = re.compile(r"\b(?:campus|infrastructure|facilit\w*|amenit\w*|student\s+life)\b", re.I)
+
+# The student is on an admissions topic in this message.
+_ADMISSIONS_NOW = re.compile(
+    r"\b(?:apply\w*|application|admissions?|enrol\w*|eligib\w*|qualif\w*|scholarships?|concessions?|"
+    r"discount|waiver|cut-?offs?|seats?|counsell?or|call\s*back|callback|call\s+me|visit(?:ing)?\s+(?:the\s+)?campus|"
+    r"(?:a|campus)\s+visit|documents?|deadline|last\s+date|entrance|eapcet|eamcet|jee|icet|marks?|percent\w*|cgpa|"
+    r"tuition|accept\w*|admit\w*|loan|refund|intake|reservation|"
+    r"(?:my|eapcet|eamcet|jee)\s+rank|rank\s*(?:of|is|:)?\s*\d|"
+    r"join(?:ing)?\s+(?:sru|sr\b|the\s+university|this\s+university|here|b\.?\s?tech|m\.?\s?tech|mba|bba|bca|mca|"
+    r"b\.?\s?sc|m\.?\s?sc|b\.?\s?com|b\.?\s?des|ph\.?d)|want\s+to\s+join\s*$)\b|\d{2,3}\s*%", re.I)
+_FEE_WORD = re.compile(r"\b(?:fees?|cost|how\s+much|price|charges?)\b", re.I)
+_NON_ADMISSION_FEE = re.compile(r"\b(?:hostel|mess|room|bus|transport|exam|library|laundry)\b", re.I)
+
+_OPEN_INVITE = re.compile(
+    r"\b(?:what|anything)\s+(?:else\s+)?(?:would|do|can|shall)\s+(?:you|i)\b|\bhow\s+can\s+i\s+help\b|"
+    r"\banything\s+else\b|\bwhere\s+would\s+you\s+like\s+to\s+start\b|\bwhat\s+would\s+you\s+like\b", re.I)
+_VERB_START = re.compile(r"^(?:how|use|check|see|get|go|do|make|know|learn|apply|talk|call|book|ask|tell|share|"
+                         r"send|give|start|continue|try|find|visit|calculate|compare)\b", re.I)
+_PREP_START = re.compile(r"^(?:for|as|to|with|in|on|at|by|from|into|a|an|it|this|that|me|you)\b", re.I)
+_YES_NO = re.compile(r"^\W*(?:yes|no)\b", re.I)
+
+
+def _stem(word: str) -> str:
+    w = word.lower()
+    if len(w) > 4 and w.endswith("ies"):
+        w = w[:-3] + "y"
+    elif len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]
+    return w[:5]
+
+
+def subject_words(text: str) -> set[str]:
+    """The stems of the words that say what `text` is about (no question words, fillers or 'SRU')."""
+    out = set()
+    # "B.Tech" is one word, not "tech" ("tech clubs" is not about the B.Tech programme)
+    low = re.sub(r"\b([bm])\.\s?(tech|sc|com|des|e|a|ed|pharm)\b", r"\1\2", str(text or "").lower())
+    for raw in re.findall(r"[a-z][a-z0-9\-]*", low):
+        for w in ([raw] + raw.split("-")) if "-" in raw and raw not in ("in-time", "non-ac") else [raw]:
+            if w in _STOP or (len(w) < 3 and w not in ("ac", "pg", "ug", "it")):
+                continue
+            s = _stem(w)
+            if s in _STOP:
+                continue
+            out.add(s)
+    return out
+
+
+def _key(stem: str):
+    return _SYN.get(stem, stem)
+
+
+def _covers(words: set[str], stem: str) -> bool:
+    if stem in words:
+        return True
+    group = _SYN.get(stem)
+    return group is not None and any(_SYN.get(w) == group for w in words)
+
+
+def _norm(chip: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (chip or "").lower()).strip()
+
+
+def _closing_question(answer: str) -> str:
+    text = re.sub(r"[*_`>#]+", "", str(answer or "")).strip()
+    tail = [line.strip() for line in text.splitlines() if line.strip()][-2:]
+    last = " ".join(tail)
+    sentences = re.split(r"(?<=[.!?])\s+", last)
+    return next((s for s in reversed(sentences) if s.rstrip().endswith("?")), "")
+
+
+def options_from_question(answer: str) -> list[str]:
+    """The choices the answer's closing question offers ("...: programmes, campus life or placements?"), as chips.
+    Only short noun phrases (2+ of them); a question without listed choices gives none."""
+    q = _closing_question(answer)
+    if not q:
+        return []
+    if ":" in q:
+        body = q.rsplit(":", 1)[1].strip().rstrip("?")
+    else:
+        m = re.search(r".*\b(?:about|like|explore|see|know|interested\s+in|start\s+with|choose|prefer)\s+(.+?)\?$", q,
+                      re.I)
+        body = m.group(1) if m else ""
+    if " or " not in body.lower() or "(" in body or ")" in body:
+        return []                 # "Which school would you like details on (eligibility, fees, or syllabus)?"
+    body = re.sub(r"^(?:the|our|more\s+about|about)\s+", "", body.strip(), flags=re.I)
+    parts = [p.strip(" .,:;") for p in re.split(r",\s*|\s+or\s+", body) if p.strip(" .,:;")]
+    parts = [re.sub(r"^(?:and|or|the|about)\s+", "", p, flags=re.I) for p in parts]
+    if len(parts) < 2 or len(parts) > 4:
+        return []
+    if any(len(p.split()) > 4 or len(p) > 32 or _VERB_START.match(p) or _PREP_START.match(p) or "?" in p
+           for p in parts):
+        return []
+    return [p[0].upper() + p[1:] for p in parts]
+
+
+def names_programme(message: str) -> bool:
+    """The message names a degree programme (B.Tech, MBA, B.Sc ...)."""
+    return bool(_PROGRAMME_NAME.search(message or ""))
+
+
+def _last_line(answer: str) -> str:
+    lines = [ln.strip() for ln in re.sub(r"[*_`>#]+", "", str(answer or "")).splitlines() if ln.strip()]
+    return lines[-1] if lines else ""
+
+
+_FACILITY_KEYS = None
+_HOSTEL_FAMILY = None
+
+
+def _hostel_family() -> set:
+    """Hostel, rooms, mess, in-time rules, safety, laundry: one subject for a hostel conversation."""
+    global _HOSTEL_FAMILY
+    if _HOSTEL_FAMILY is None:
+        _HOSTEL_FAMILY = {_key(w) for w in ("hoste", "room", "mess", "in-ti", "safet", "laund")}
+    return _HOSTEL_FAMILY
+
+
+def _facility_keys() -> set:
+    global _FACILITY_KEYS
+    if _FACILITY_KEYS is None:
+        _FACILITY_KEYS = {_key(w) for w in ("sport", "hoste", "room", "mess", "libra", "lab", "trans", "medic",
+                                            "safet", "club", "event", "tour", "virtu", "video")}
+    return _FACILITY_KEYS
+
+
+def admissions_now(message: str) -> bool:
+    """The student's message is about applying, fees, eligibility, marks, seats or a visit (a hostel or bus fee is
+    not an admissions question)."""
+    msg = message or ""
+    if _ADMISSIONS_NOW.search(msg):
+        return True
+    return bool(_FEE_WORD.search(msg) and not _NON_ADMISSION_FEE.search(msg))
+
+
+def admissions_step_open(conv_state: dict | None) -> bool:
+    """An admissions step is waiting for the student (fee / scholarship check, callback, visit request)."""
+    st = conv_state or {}
+    intake = st.get("fee_intake") or {}
+    if isinstance(intake, dict) and intake.get("waiting_for") not in (None, "done"):
+        return True
+    ev = st.get("fee_eval") or {}          # fee_journey.KEY: the fee / scholarship check in progress
+    if isinstance(ev, dict) and ev.get("active") and not ev.get("final_shown"):
+        return True
+    return bool(st.get("pending_action") or st.get("gate_pending") or st.get("offer"))
+
+
+def select(chips, *, message: str, answer: str, options: bool = False, shown_before=(), names_programme: bool = False,
+           admissions_open: bool = False, limit: int = MAX_CHIPS) -> list[str]:
+    """The chips to show, in order (see the module docstring)."""
+    chips = [c for c in (chips or []) if isinstance(c, str) and c.strip()]
+    question = _closing_question(answer)
+    msg_words, q_words = subject_words(message), subject_words(question)
+    said = subject_words(str(answer or "").replace(question, " ")) if question else subject_words(answer)
+    ans_words = said | q_words
+    context = msg_words | ans_words
+    adm_now = admissions_open or admissions_now(message)
+    # the answer lists things and asks the student to pick one: chips naming those things are the picks
+    pick = bool(_PICK.search(question or _last_line(answer)))
+    # "How big is the campus?" is broad; "What are the hostel facilities?" is about the hostel
+    broad = bool(_BROAD_CAMPUS.search(message or "")) and not any(_key(w) in _facility_keys() for w in msg_words)
+    hostel_talk = any(_key(w) == _key("hoste") for w in context)
+
+    def asked(words: set[str]) -> bool:
+        return bool(words & q_words) or any(_covers(q_words, w) for w in words)
+
+    def push(chip: str) -> tuple[bool, bool]:
+        strong = bool(_STRONG_PUSH.search(chip))
+        soft = bool(_SOFT_PUSH.search(chip)) and not _NON_ADMISSION_FEE.search(chip)
+        return strong, soft and not strong
+
+    if options:
+        # The answers to the question just asked (boards, programmes, rooms, "Yes" / "No"); an unasked admissions
+        # action is still not one of them.
+        kept = [c for c in dict.fromkeys(chips)
+                if _YES_NO.match(c) or not push(c)[0] or adm_now or asked(subject_words(c))]
+        return kept[:6]
+    seen = {_norm(c) for c in shown_before or ()}
+    open_invite = bool(question and _OPEN_INVITE.search(question))
+    offered = options_from_question(answer)
+    out: list[str] = []
+
+    def take(chip: str, from_question: bool = False) -> None:
+        n = _norm(chip)
+        if not n or n in seen or any(_norm(c) == n for c in out):
+            return
+        if _YES_NO.match(chip):
+            out.append(chip)
+            return
+        words = subject_words(chip)
+        if not words:
+            return
+        if not from_question:
+            if words <= msg_words or _norm(message) == n:
+                return                                   # what the student just asked
+            asked_for = asked(words)
+            strong, soft = push(chip)
+            if strong and not (adm_now or asked_for):
+                return
+            if soft and not (adm_now or asked_for or names_programme):
+                return
+            keys = {_key(w) for w in words}
+            about_ask = any(_covers(msg_words, w) for w in words)
+            # the closing question offers this chip: every word the chip adds to the message is in the question
+            # (exact words: "sharing" is not offered by "...the hostel fee for an AC room?")
+            new_words = words - msg_words
+            offered_next = bool(new_words) and new_words <= q_words
+            if (len(keys) >= 2 and about_ask and not pick and not offered_next
+                    and all(_covers(said, w) for w in words)):
+                return                                   # the answer already says it (2+ subjects, all in it)
+            # on an admissions topic, an admissions action is on topic ("How do I apply?" -> "Talk to a counsellor");
+            # under a question about the whole campus, its facilities are
+            related = (any(_covers(context, w) for w in words) or (adm_now and (strong or soft))
+                       or (broad and any(_key(w) in _facility_keys() for w in words))
+                       or (hostel_talk and any(_key(w) in _hostel_family() for w in words)))
+            if not (related or asked_for or (open_invite and not strong)):
+                return
+        out.append(chip)
+
+    for chip in offered:
+        take(chip, from_question=True)
+    for chip in chips:
+        if len(out) >= limit:
+            break
+        take(chip)
+    return out[:limit]

@@ -33,8 +33,8 @@ except ImportError:
     types = None
 
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, intents, knowledge, memory, responses, tools
-from app.services import card_service
-from . import campus_life, citations, language, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, tool_runner
+from app.services import card_service, video_service
+from . import campus_life, citations, language, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -775,24 +775,23 @@ def _conversation_note(conv_state: dict | None, profile: dict | None, history: l
 
 _SMALL_TALK_BRIEFS = {
     "greeting": "The student's message is a greeting. If this is the start of the chat, welcome them warmly to SR "
-                "University in one short sentence and invite their field, stream, or admission question. If you have "
-                "already replied in this chat, do NOT welcome them or introduce yourself again: acknowledge briefly and "
-                "carry on with the open step, programme discussed, or one relevant admission next step. One or two "
-                "short sentences, no list of unrelated topics.",
+                "University in one short sentence and invite their question (admissions, campus life or anything about SRU). "
+                "If you have already replied in this chat, do NOT welcome them or introduce yourself again: acknowledge "
+                "briefly and carry on with the open step or the topic being discussed. One or two short sentences, no "
+                "list of unrelated topics.",
     "greeting_ask_name": "The student's message is a greeting and their name is not known yet. Welcome them warmly to SR "
                          "University in one short sentence and ask their name (once). Nothing else.",
-    "how_are_you": "The student asks how you are. Answer warmly in a few words and carry the admissions conversation "
-                   "forward (the open step, programme discussed, or what field they are exploring). One or two short sentences.",
-    "thanks": "The student says thanks. Reply briefly and warmly. If a step is unfinished or a programme/interest was "
-              "discussed (CONVERSATION STATE), nudge one natural next step toward admission (checking eligibility, "
-              "scholarship, or applying); otherwise ask what admission question they want to explore next. One or two short sentences.",
+    "how_are_you": "The student asks how you are. Answer warmly in a few words and carry the conversation forward "
+                   "(the open step or topic being discussed, or ask what they'd like to know). One or two short sentences.",
+    "thanks": "The student says thanks. Reply briefly and warmly. If a step is unfinished (CONVERSATION STATE), say "
+              "they can continue it any time; otherwise nothing more. Never push applying, scholarships or a counsellor "
+              "here. One or two short sentences.",
     "bye": "The student says goodbye. One short warm sentence; if a step is unfinished, say they can come back to it.",
     "who_are_you": "The student asks who or what you are. Say in one or two sentences that you are SRU Buddy, SR "
-                   "University's AI admissions guide, and invite what field, eligibility/scholarship check, or campus "
-                   "question they want to explore now.",
+                   "University's AI companion for admissions, campus life and student questions, and invite their "
+                   "question.",
     "name_given": "The student has just told you their name. Greet them by first name once, in one sentence, and "
-                  "continue: answer their earlier question if they asked one, otherwise ask what field or admission "
-                  "question they'd like to start with.",
+                  "continue: answer their earlier question if they asked one, otherwise ask what they'd like to know.",
     "ask_name_first": "The student asked a question as their first message, and their name is not known. Tell them "
                       "in one short sentence that you'll answer it right away, and ask their name first. Do not answer "
                       "the question yet.",
@@ -878,7 +877,8 @@ async def _model_words(brief: str, message: str, session_id: str, *, history=Non
             system_instruction=build_system_prompt(
                 _prompt_profile(pr), variant_id=(len(openings) % 6) + 1, used_openings=openings,
                 name_used_recently=bool(first_name and re.search(rf"\b{re.escape(first_name)}\b", last_reply, re.I)),
-                conversation_note=_conversation_note(conv_state, pr, history), reply_brief=brief),
+                conversation_note=_conversation_note(conv_state, pr, history), reply_brief=brief,
+                reply_language=language.reply_language(message, (conv_state or {}).get("reply_language"))),
             temperature=0.3,
             max_output_tokens=700,
         )
@@ -1783,6 +1783,11 @@ _NARROW_NON_TARGET_RE = re.compile(
 )
 
 
+_PROGRAMME_QUESTION_RE = re.compile(
+    r"\?|^\W*(?:tell|what|whats|how|why|which|who|where|when|is|are|does|do|can|could|explain|describe|details?|"
+    r"info|about|give|show|any|list)\b", re.I)
+
+
 def _has_admission_intent(message: str) -> bool:
     return bool(_ADMISSION_INTENT_RE.search(message or ""))
 
@@ -1804,8 +1809,10 @@ def _is_target_capture_turn(
         return False
     if st.get("admission_intent") or _has_admission_intent(msg):
         return True
-    # A crisp direct programme selection ("btech civil", "MBA", "B.Tech CSE AIML") also captures as target
-    return len(msg.split()) <= 6
+    # A crisp direct programme selection ("btech civil", "MBA", "B.Tech CSE AIML") also captures as target; a
+    # question about a programme ("Tell me about the MBA programme", "what is BBA?") does not: the student is
+    # exploring, not choosing (Dec 2026: it got Apply / WhatsApp cards and "Apply for MBA" chips).
+    return len(msg.split()) <= 6 and not _PROGRAMME_QUESTION_RE.search(msg)
 
 
 async def _sync_conversation_scope(
@@ -2069,7 +2076,43 @@ async def _lookup_exemplar_block(message: str) -> str:
         return ""
 
 
-async def run_agent(
+async def run_agent(message: str, session_id: str, conversation_id=None, **kwargs):
+    """Async generator of events for one student message (see _run_turn). Every route's final event passes the
+    chip check here (suggestion_policy): only chips about this turn, none shown before in the chat, and no
+    admissions push under an informational question."""
+    async for ev in _run_turn(message, session_id, conversation_id, **kwargs):
+        if isinstance(ev, dict) and ev.get("type") == "done":
+            ev = await _checked_chips(ev, message, session_id, ev.get("conversation_id") or conversation_id)
+        yield ev
+
+
+async def _checked_chips(done: dict, message: str, session_id: str, conversation_id) -> dict:
+    raw, options = done.pop("_chips_raw", None), done.pop("_chips_options", False)
+    if raw is None or list(raw) == list(_BUSY_CHIPS):
+        return done              # the busy reply's buttons are the student's way forward while the model is down
+    try:
+        state = await memory.get_conversation_state(session_id, conversation_id)
+        resume = [c for c in raw if c == fee_journey.RESUME]
+        picked = suggestion_policy.select(
+            [c for c in raw if c != fee_journey.RESUME], message=message, answer=str(done.get("answer") or ""),
+            options=options, shown_before=state.get("chips_shown") or (),
+            names_programme=bool(fees.find_program(message or "")) or suggestion_policy.names_programme(message),
+            # a reply that carries a fee / scholarship / concession card is an admissions step
+            admissions_open=suggestion_policy.admissions_step_open(state) or any(
+                re.search(r"fee|scholar|concession|eligib|admission|callback", str(c.get("type") or ""))
+                for c in done.get("cards") or [] if isinstance(c, dict)))
+        final = _chips_for(done.get("answer"), picked + resume, options)
+        done["suggestions"] = list(final)
+        shown = [c for c in final if c != fee_journey.RESUME and not re.match(r"^\W*(?:yes|no)\b", c, re.I)]
+        if shown and not options:
+            await memory.update_conversation_state(
+                session_id, conversation_id, chips_shown=(list(state.get("chips_shown") or []) + shown)[-20:])
+    except Exception:
+        log.exception("chip check skipped")
+    return done
+
+
+async def _run_turn(
     message: str,
     session_id: str,
     conversation_id=None,
@@ -4651,7 +4694,11 @@ async def run_agent(
         contextual_cards = generate_cards(
             user_message=message, answer=final, profile=ctx.get("profile"),
             session_id=card_scope, seen_card_types=seen_card_types,
-            query_embedding=query_embedding, keyword_videos=True)
+            # Videos come from one place (_with_topic_videos: one topic once per chat, never the same video twice);
+            # this keyword search only for an explicit "show me videos of ..." (Dec 2026: it added hostel videos
+            # again on every hostel follow-up and SRiX / MUN videos under "I came through an ad").
+            query_embedding=query_embedding,
+            keyword_videos=video_service.is_explicit_video_query(message or ""))
         personalised = any(t["name"] in _FEE_TOOLS for t in used)
         if any(isinstance(c, dict) and c.get("type") == "calculate_fee" for c in cards):
             # The student's own fee card is shown: a generic fee table (e.g. "CSE with hostel") would be a
@@ -4700,9 +4747,8 @@ async def run_agent(
         )
 
         async def _cards_coro():
-            if not any(isinstance(c, dict) and c.get("type") in _VIDEO_CARDS for c in cards):
-                return await _with_topic_videos(message, final, list(cards), session_id, conversation_id)
-            return list(cards)
+            # also when a video card is already there (a tool's): the same once-per-topic, no-repeat rule
+            return await _with_topic_videos(message, final, list(cards), session_id, conversation_id)
 
         async def _sugg_coro():
             if offered_chart:
