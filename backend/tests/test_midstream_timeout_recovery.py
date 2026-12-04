@@ -31,3 +31,6 @@ async def test_midstream_timeout_after_tokens_emits_done_instead_of_hanging(monk
     done_ev = events[-1]
     assert "At SR University" in done_ev["answer"]
     assert "Response was interrupted" in done_ev["answer"]
+    assert done_ev["telemetry"]["fallback_decision"] is True
+    assert done_ev["telemetry"]["fallback_reason"] == "stream_interrupted"
+    assert "agent_budget_exhausted" in done_ev["telemetry"]["model_errors"]

@@ -62,6 +62,7 @@ def test_observability_summary_and_row_builder():
             "thoughts_tokens": 0,
             "cached_tokens": 0,
             "fallback_decision": True,
+            "fallback_reason": "stream_interrupted",
         },
     ]
     summary = observability.compute_telemetry_summary(records)
@@ -72,6 +73,7 @@ def test_observability_summary_and_row_builder():
     assert summary["total_cached_tokens"] == 300
     assert summary["cache_hit_rate"] == round(2 / 3, 4)
     assert summary["fallback_rate"] == round(1 / 3, 4)
+    assert summary["stream_interruption_rate"] == round(1 / 3, 4)
     assert summary["by_mode"]["cache"] == 1
 
     row = observability.build_turn_telemetry_row(records[0])
