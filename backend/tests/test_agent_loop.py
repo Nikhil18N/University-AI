@@ -153,7 +153,9 @@ def test_agent_model_aliases_normalize_deprecated_models():
     assert config.MODEL_ALIASES.get("gemini-2.0-flash") == "gemini-3.5-flash-lite"
     assert config.MODEL_ALIASES.get("gemini-2.0-flash-lite") == "gemini-3.5-flash-lite"
     assert config.MODEL_ALIASES.get("gemini-2.5-flash") == "gemini-3.5-flash-lite"
+    assert config.MODEL_ALIASES.get("gemini-3.1-flash-lite") == "gemini-3.5-flash-lite"
     assert config.AGENT_MODEL == "gemini-3.5-flash-lite"
+    assert config.AGENT_LITE_MODEL == "gemini-3.5-flash-lite"
 
 
 @pytest.mark.asyncio
