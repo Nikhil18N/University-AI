@@ -21,7 +21,7 @@ keep the database awake all day. `/health` stays for real monitoring.
 ## Main pinger: cron-job.org (free)
 
 1. Sign up at https://cron-job.org and choose **Create cronjob**.
-2. **URL:** `https://university-ai-luwe.onrender.com/ping` (or your backend URL), method GET.
+2. **URL:** `https://university-ai-1-fby4.onrender.com/ping` (or your backend URL), method GET.
 3. **Schedule → Custom:**
    - **Time zone:** Asia/Kolkata
    - **Minutes:** every 5 minutes (0, 5, 10 … 55)
