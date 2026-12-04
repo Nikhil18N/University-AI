@@ -251,7 +251,7 @@ class IngestionService:
             embeddings = await self.embeddings.embed(chunk_texts)
 
             # 7. Store in ChromaDB
-            from app.db.chroma import get_chroma_client
+            from app.db.chroma import get_chroma_client, run_chroma
 
             def _write_chroma():
                 chroma_client = get_chroma_client()
@@ -287,7 +287,7 @@ class IngestionService:
                 for chunk in all_chunks
             ]
 
-            await asyncio.to_thread(_write_chroma)
+            await run_chroma(_write_chroma)
 
             # 8. Mark as active
             doc_version.chunk_count = len(all_chunks)

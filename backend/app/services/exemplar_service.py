@@ -131,7 +131,9 @@ class ExemplarService:
                 query_embedding = precomputed_embedding
             else:
                 query_embedding = await self.embeddings.embed_single(query)
-            results = await asyncio.to_thread(
+            from app.db.chroma import run_chroma
+
+            results = await run_chroma(
                 collection.query,
                 query_embeddings=[query_embedding],
                 n_results=1,
