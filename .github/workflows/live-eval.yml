@@ -93,7 +93,7 @@ jobs:
       EVAL_MIN_PASS: ${{ vars.EVAL_MIN_PASS }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Point the app at the throwaway CI database
         # Built at run time from the service container's settings, so no connection string with a password is
