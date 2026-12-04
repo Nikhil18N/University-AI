@@ -1,0 +1,206 @@
+{
+  "about": "Offline scenario set for SRU Buddy's decisions around an answer: quick-reply chips, videos and cards, workflow triggers, reply language and context carried into the prompt. Synthetic students only. The 'model' text of each turn is what the (scripted) model answers when it is called, written like a good real answer; the same text is used before and after a change, so the scores measure the code, not the model. Intents: info (a question about the university), smalltalk, programme (asks about one programme), admissions (fees, eligibility, scholarship, applying, visiting).",
+  "topics": {
+    "hostel": "hostel|room|sharing|\\bac\\b|non-ac|mess|food|dining|menu|fee|rules?|in-?time|laundry|wi-?fi|security|warden|gym|amenit|facilit|living|life|girls|boys|stay",
+    "general": "program|programme|course|campus|life|placement|research|ranking|why|about|facilit|hostel|club|event|sport|faculty|startup|srix|international|accredit|naac|school|explore|ug|pg|tour",
+    "placements": "placement|package|recruit|compan|cse|internship|career|salary|lpa|branch|job|offer|hire|hiring|training",
+    "library": "librar|book|borrow|e-?journal|digital|timing|reading|study|database|resource|renew",
+    "exams": "exam|schedule|portal|timetable|result|calendar|attendance|semester|grade|class",
+    "sports": "sport|gym|ground|court|cricket|football|basketball|volleyball|badminton|club|tournament|fitness|indoor|swim|games|team",
+    "campus": "campus|club|event|fest|hostel|sport|library|lab|life|facilit|tour|visit|infrastructure|gym|food|mess|student",
+    "faculty": "faculty|dean|research|lab|professor|department|contact|publication|phd|school|centre|center|project|hod|teacher",
+    "clubs": "club|event|fest|cultural|(?<![.\\w])tech\\b|coding|hackathon|sport|join|activit|life|workshop|contest|music|dance",
+    "rankings": "rank|nirf|research|accredit|naac|nba|placement|why|recogni|award|the\\b|compare|strength|icar|srix|startup|program",
+    "safety": "safety|safe|security|hostel|warden|cctv|transport|rules?|in-?time|ragging|medical|health|girls|doctor|hospital|ambulance|clinic|insurance",
+    "transport": "hostel|fee|room|bus|transport|route|timing|pickup|stop|area|sharing|\\bac\\b|reach|distance|travel|location",
+    "agriculture": "agri|b\\.?sc|icar|farm|career|eligib|fee|crop|research|placement|curriculum|subject|field|programme|program|horticulture",
+    "international": "international|visa|apply|fee|hostel|country|program|scholarship|admission|document|foreign|nri|eligib",
+    "mba": "mba|fee|scholarship|eligib|specialis|specializ|placement|apply|hostel|cat|icet|mat|management|business"
+  },
+  "chats": [
+    {"id": "hostel_parent", "persona": "parent, English", "turns": [
+      {"user": "What are the hostel facilities at SRU?", "intent": "info", "topic": "hostel",
+       "model": "SR University has separate hostels for boys and girls inside the campus, with Wi-Fi, 24/7 security, a gym, laundry and a mess serving veg and non-veg food. Rooms come in AC and non-AC options with 2, 3 or 4 sharing.\n\nWould you like to know about room types or hostel fees?",
+       "media": ["Hostels & Living"], "cards_ok": ["hostel_facilities"]},
+      {"user": "Are AC rooms available for girls?", "intent": "info", "topic": "hostel",
+       "model": "Yes, AC rooms are available in the girls' hostel too, in 2, 3 and 4 sharing options. The girls' hostel has its own wardens and 24/7 security.\n\nShall I show the hostel fee for an AC room?",
+       "media": [], "cards_ok": ["hostel_facilities"], "answered": "sharing option|room sharing|ac rooms? (?:available|for girls)"},
+      {"user": "what about the mess food?", "intent": "info", "topic": "hostel",
+       "model": "The mess serves breakfast, lunch, evening snacks and dinner, with veg and non-veg options and a menu that changes every week. Mess charges are part of the hostel fee.\n\nAnything else you'd like to know about hostel life?",
+       "media": [], "cards_ok": ["hostel_facilities"], "answered": "mess|dining|food|fee include"},
+      {"user": "thanks", "intent": "smalltalk", "topic": "general",
+       "model": "You're welcome! Good luck with the decision.", "media": []}
+    ]},
+    {"id": "ad_visitor", "persona": "prospective student from an ad", "turns": [
+      {"user": "Hi", "intent": "smalltalk", "topic": "general", "lang": "english",
+       "model": "Hi! How can I help you with SR University today?", "media": []},
+      {"user": "I came through an ad about SRU and want to know more about SRU", "intent": "info", "topic": "general",
+       "model": "Welcome! SR University in Warangal is a NAAC A+ private university known for research (6th in India for Research Quality by THE) and industry-ready programmes in engineering, agriculture, business and design, with 171+ startups incubated at SRiX.\n\nWhat would you like to explore first: programmes, campus life or placements?",
+       "media": ["Campus Tour & Infrastructure"], "cards_ok": ["campus_tour"]},
+      {"user": "what are the placements like?", "intent": "info", "topic": "placements",
+       "model": "Recent placements at SRU: an average of 6-6.5 LPA, a top package of 51 LPA and 300+ recruiters including Amazon, Deloitte and TCS.\n\nWant the CSE-specific numbers?",
+       "media": ["Placements & Careers"], "cards_ok": ["placement_highlights"]},
+      {"user": "and the average package for CSE?", "intent": "info", "topic": "placements",
+       "model": "For B.Tech CSE the average package is about 6.5 LPA, with top offers above 40 LPA.\n\nWould you like to see which companies hire CSE students?",
+       "media": [], "cards_ok": ["placement_highlights"], "answered": "average package|placement record"}
+    ]},
+    {"id": "current_student", "persona": "current 2nd-year CSE student", "turns": [
+      {"user": "I'm a 2nd year CSE student here. Where is the central library and what are its timings?", "intent": "info", "topic": "library",
+       "model": "The Central Library is in the main academic block. It is open from 8 AM to 10 PM on weekdays, with longer hours during exams.\n\nDo you want to know how to borrow books or use the e-journals?",
+       "media": [], "cards_ok": []},
+      {"user": "can I borrow books for the whole semester?", "intent": "info", "topic": "library",
+       "model": "Books are lent for 14 days at a time and can be renewed. A semester-long loan isn't in the official sources I have, so please check at the library desk.\n\nWant to know about the digital library?",
+       "media": [], "cards_ok": []},
+      {"user": "ok and where can I find my mid exam schedule?", "intent": "info", "topic": "exams",
+       "model": "The Examination Cell publishes the mid exam schedule on the student portal and through your department. This semester's dates aren't in the official sources I have, so please check the portal or ask your class coordinator.",
+       "media": [], "cards_ok": []}
+    ]},
+    {"id": "fee_seeker", "persona": "prospective B.Tech student asking fees", "turns": [
+      {"user": "What is the B.Tech CSE fee?", "intent": "admissions", "topic": "general",
+       "model": "The B.Tech CSE tuition for 2027-28 is in the fee card below, and merit scholarships can lower it.\n\nWould you like to check your scholarship with your 12th marks?",
+       "media": [], "cards_ok": "*"},
+      {"user": "is hostel included in that?", "intent": "admissions", "topic": "hostel",
+       "model": "No, the hostel is charged separately from the B.Tech CSE tuition; it depends on the room type you pick.\n\nShall I add a hostel room to your fee?",
+       "media": [], "cards_ok": "*", "prompt_must": "(?i)b\\.?\\s?tech\\s+cse|computer science"},
+      {"user": "I got 92% in 12th, any scholarship?", "intent": "admissions", "topic": "general",
+       "model": "With 92% in Class 12 you qualify for a merit scholarship on the B.Tech CSE tuition; the card below shows your amount.",
+       "media": [], "cards_ok": "*"}
+    ]},
+    {"id": "telugu_student", "persona": "student typing Telugu in English letters, then English", "turns": [
+      {"user": "hostel lo AC rooms unnaya?", "intent": "info", "topic": "hostel", "lang": "telugu_roman",
+       "model": "Avunu, SR University hostels lo AC rooms unnayi, 2, 3, 4 sharing options tho. Boys ki, girls ki separate hostels unnayi.\n\nHostel fee kuda cheppana?",
+       "media": ["Hostels & Living"], "cards_ok": ["hostel_facilities"]},
+      {"user": "mess food ela untadi?", "intent": "info", "topic": "hostel", "lang": "telugu_roman",
+       "model": "Mess lo breakfast, lunch, snacks, dinner untayi, veg and non-veg rendu options. Menu prati week maaruthundi.",
+       "media": [], "cards_ok": ["hostel_facilities"], "answered": "mess\\s*(?:&|and)\\s*dining|dining facilit|mess food|food menu"},
+      {"user": "ok what are the sports facilities?", "intent": "info", "topic": "sports", "lang": "english",
+       "model": "SRU has cricket and football grounds, basketball and volleyball courts, an indoor sports complex and a gym.\n\nAre you into any particular sport?",
+       "media": ["Sports & Activities"], "cards_ok": []}
+    ]},
+    {"id": "topic_change", "persona": "prospective student switching topics", "turns": [
+      {"user": "Tell me about placements in CSE", "intent": "info", "topic": "placements",
+       "model": "CSE placements at SRU: an average of about 6.5 LPA, a top package of 51 LPA and recruiters like Amazon, Deloitte and TCS.\n\nWant to know about internships too?",
+       "media": ["Placements & Careers"], "cards_ok": ["placement_highlights"]},
+      {"user": "ok what about sports facilities?", "intent": "info", "topic": "sports",
+       "model": "SRU has cricket and football grounds, basketball, volleyball and badminton courts, an indoor sports complex and a gym.\n\nWould you like to know about sports clubs or tournaments?",
+       "media": ["Sports & Activities"], "cards_ok": [], "forbid": "placement|package|recruit|internship"},
+      {"user": "do you have a swimming pool?", "intent": "info", "topic": "sports",
+       "model": "A swimming pool isn't listed in the official facilities I have, so I can't confirm one. The campus does have an indoor sports complex and a gym.",
+       "media": [], "cards_ok": []}
+    ]},
+    {"id": "multi_intent", "persona": "day scholar comparing hostel and bus", "turns": [
+      {"user": "What are the hostel fees and is there transport from Hanumakonda?", "intent": "info", "topic": "transport",
+       "model": "Hostel fees depend on the room type (AC or non-AC, 2-4 sharing). SRU runs buses from Hanumakonda and other parts of Warangal to the campus.\n\nShould I check the bus route and timings for your area?",
+       "media": [], "cards_ok": ["hostel_facilities", "fee_breakdown", "transport", "hostel_fee"]}
+    ]},
+    {"id": "campus_explorer", "persona": "new student exploring campus life", "turns": [
+      {"user": "I'm new to SR University and curious to explore the campus. Can you tell me about the campus facilities, student life, clubs and events?", "intent": "info", "topic": "campus", "allow": "tour|visit",
+       "model": "SRU's green campus has smart classrooms, research labs, a central library, hostels, sports grounds and a gym. Student life is busy: 39 student clubs, 50+ events a year and fests like Sparkrill.\n\nWould you like to know more about the clubs or the hostels?",
+       "media": ["Campus Tour & Infrastructure", "Campus Life & Fests"], "cards_ok": ["campus_tour"],
+       "answer_not": "(?i)two ways to explore|virtual tour.{0,40}in-person visit"},
+      {"user": "do you have a gym?", "intent": "info", "topic": "sports",
+       "model": "Yes, there is a gym on campus, and the hostels have fitness rooms too.",
+       "media": [], "cards_ok": []}
+    ]},
+    {"id": "research_curious", "persona": "student interested in research", "turns": [
+      {"user": "Who is the dean of the School of Computer Science and AI?", "intent": "info", "topic": "faculty",
+       "model": "The School of Computer Science & Artificial Intelligence is led by its Dean; the faculty directory card below has the details.\n\nWould you like to know about the school's research labs?",
+       "media": [], "cards_ok": ["find_faculty"]},
+      {"user": "what research labs are there?", "intent": "info", "topic": "faculty",
+       "model": "SRU has research centres in AI, data science, IoT, renewable energy and agriculture, with funded projects and papers in leading journals.\n\nAre you interested in research as a student or for a PhD?",
+       "media": ["Campus Tour & Infrastructure"], "cards_ok": []}
+    ]},
+    {"id": "clubs", "persona": "student asking about clubs", "turns": [
+      {"user": "What clubs and events are there at SRU?", "intent": "info", "topic": "clubs",
+       "model": "SRU has 39 student clubs across tech, cultural, sports and social service, and 50+ events every year, including fests like Sparkrill and Navadhara.\n\nWhich kind of club interests you?",
+       "media": ["Campus Life & Fests"], "cards_ok": []},
+      {"user": "is there a coding club?", "intent": "info", "topic": "clubs",
+       "model": "Yes, the tech clubs run coding contests, hackathons and workshops through the year.",
+       "media": [], "cards_ok": []}
+    ]},
+    {"id": "fests_followup", "persona": "student asking about fests twice", "turns": [
+      {"user": "Tell me about the fests at SRU", "intent": "info", "topic": "clubs",
+       "model": "SRU's big fests are Sparkrill (the annual techno-cultural fest), Navadhara and Swagatam for freshers, plus festival celebrations like Bathukamma.\n\nWant to know when Sparkrill happens?",
+       "media": ["Campus Life & Fests"], "cards_ok": []},
+      {"user": "what happens at sparkrill?", "intent": "info", "topic": "clubs",
+       "model": "Sparkrill has music nights, dance and drama competitions, tech events and celebrity performances over several days.",
+       "media": [], "cards_ok": []}
+    ]},
+    {"id": "skeptic", "persona": "skeptical student comparing colleges", "turns": [
+      {"user": "Is SRU ranked number one in India?", "intent": "info", "topic": "rankings",
+       "model": "SR University is among India's top private universities: 6th in India for Research Quality by THE, NIRF 91st in Engineering and Tier-1 NBA accredited programmes.\n\nWant to see how SRU's placements compare?",
+       "media": [], "cards_ok": []},
+      {"user": "why is SRU better than other colleges?", "intent": "info", "topic": "rankings",
+       "model": "SRU stands out for research quality (6th in India by THE), 171+ startups at SRiX, ICAR-accredited agriculture and strong placements with a 51 LPA top offer.\n\nIs there a particular programme you're comparing?",
+       "media": ["Testimonials & Reviews", "Campus Tour & Infrastructure"], "cards_ok": ["campus_tour"]}
+    ]},
+    {"id": "parent_safety", "persona": "parent asking about safety", "turns": [
+      {"user": "Is the campus safe for girls?", "intent": "info", "topic": "safety",
+       "model": "Yes. The campus has 24/7 security and CCTV, a separate girls' hostel with women wardens, strict in-time rules and an anti-ragging committee.\n\nWould you like to know the hostel in-time rules?",
+       "media": [], "cards_ok": []},
+      {"user": "what about medical facilities?", "intent": "info", "topic": "safety",
+       "model": "There is an on-campus health centre with a doctor and an ambulance for emergencies, and tie-ups with hospitals in Warangal.",
+       "media": [], "cards_ok": []}
+    ]},
+    {"id": "visit_intent", "persona": "family planning a visit", "turns": [
+      {"user": "I want to visit the campus this weekend", "intent": "admissions", "topic": "campus",
+       "model": "You're welcome to visit! Campus visits are arranged by the admissions team; call 833 100 3030 to fix a time.\n\nWould you like the admissions team to call you?",
+       "media": ["Campus Tour & Infrastructure"], "cards_ok": "*"}
+    ]},
+    {"id": "apply_intent", "persona": "student ready to apply", "turns": [
+      {"user": "How do I apply for B.Tech?", "intent": "admissions", "topic": "general",
+       "model": "You can apply online at https://admission.sru.edu.in: fill in the form, upload your documents and pay the application fee.\n\nWould you like the list of documents?",
+       "media": [], "cards_ok": "*"},
+      {"user": "what documents are needed?", "intent": "admissions", "topic": "general",
+       "model": "You'll need your Class 10 and 12 mark sheets, a transfer certificate, an ID proof, passport photos and your entrance exam scorecard if you have one.",
+       "media": [], "cards_ok": "*", "answered": "documents? (?:needed|required|list)"}
+    ]},
+    {"id": "correction", "persona": "student correcting the programme", "turns": [
+      {"user": "What is the MBA fee?", "intent": "admissions", "topic": "mba",
+       "model": "The MBA tuition for 2027-28 is in the fee card below; merit scholarships can lower it.\n\nWould you like to check your scholarship?",
+       "media": [], "cards_ok": "*"},
+      {"user": "sorry I meant BBA", "intent": "admissions", "topic": "general",
+       "model": "No problem! The BBA tuition for 2027-28 is in the fee card below.\n\nWould you like to check a scholarship for BBA?",
+       "media": [], "cards_ok": "*", "forbid": "\\bmba\\b", "prompt_must": "(?i)\\bbba\\b"}
+    ]},
+    {"id": "pronoun_followup", "persona": "student using 'it' for the programme", "turns": [
+      {"user": "Tell me about the MBA programme", "intent": "programme", "topic": "mba",
+       "model": "SRU's 2-year MBA offers specialisations in Finance, Marketing, HR, Operations and Business Analytics, with industry projects and internships.\n\nWould you like to know the eligibility or the specialisations in detail?",
+       "media": ["MBA & Business"], "cards_ok": []},
+      {"user": "what's the fee for it?", "intent": "admissions", "topic": "mba",
+       "model": "The MBA tuition for 2027-28 is in the fee card below; merit scholarships can lower it.",
+       "media": [], "cards_ok": "*", "forbid": "b\\.?\\s?tech|\\bcse\\b", "prompt_must": "(?i)\\bmba\\b"}
+    ]},
+    {"id": "international", "persona": "international applicant", "turns": [
+      {"user": "Do you accept international students?", "intent": "admissions", "topic": "international",
+       "model": "Yes, SR University welcomes international students, with an international office that helps with admission, visas and accommodation.\n\nWhich country are you applying from?",
+       "media": ["International Student Experience"], "cards_ok": "*"}
+    ]},
+    {"id": "ambiguous_fee", "persona": "student typing very short messages", "turns": [
+      {"user": "fees?", "intent": "admissions", "topic": "general",
+       "model": "Sure! Which programme's fee would you like: B.Tech, MBA, BBA, B.Sc Agriculture or another?",
+       "media": [], "cards_ok": "*"},
+      {"user": "for agriculture", "intent": "admissions", "topic": "agriculture",
+       "model": "The B.Sc (Hons.) Agriculture tuition for 2027-28 is in the fee card below.",
+       "media": [], "cards_ok": "*"}
+    ]},
+    {"id": "agri_programme", "persona": "student asking about one programme", "turns": [
+      {"user": "Tell me about the B.Sc Agriculture programme", "intent": "programme", "topic": "agriculture",
+       "model": "B.Sc (Hons.) Agriculture at SRU is a 4-year ICAR-accredited programme (SRU is the first private university in the Telugu states with ICAR accreditation), with field training, research farms and rural work experience.\n\nWould you like to know the eligibility or the career options?",
+       "media": ["School of Agriculture"], "cards_ok": []}
+    ]},
+    {"id": "telugu_greeting", "persona": "student greeting in Telugu (English letters)", "turns": [
+      {"user": "namaskaram, meeru ela unnaru?", "intent": "smalltalk", "topic": "general", "lang": "telugu_roman",
+       "model": "Nenu bagunnanu, thanks! SR University gurinchi meeku emi telusukovali?", "media": []},
+      {"user": "hostel fees entha untayi?", "intent": "info", "topic": "hostel", "lang": "telugu_roman",
+       "model": "Hostel fee room type batti untundi: AC leda non-AC, 2 nundi 4 sharing. Card lo anni options unnayi.",
+       "media": [], "cards_ok": ["hostel_facilities", "fee_breakdown", "hostel_fee"]}
+    ]},
+    {"id": "greeting_then_bye", "persona": "short visit", "turns": [
+      {"user": "hello", "intent": "smalltalk", "topic": "general", "lang": "english",
+       "model": "Hello! What would you like to know about SR University?", "media": []},
+      {"user": "nothing, just checking. bye", "intent": "smalltalk", "topic": "general",
+       "model": "No problem, bye! Come back any time.", "media": []}
+    ]}
+  ]
+}

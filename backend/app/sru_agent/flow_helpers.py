@@ -33,11 +33,39 @@ def _open_step(profile: dict, conv_state: dict) -> dict | None:
     return fee_coordinator.open_step(profile, conv_state)
 
 
+# A yes / no question ("Do you have a gym?", "Is there a coding club?", "Are AC rooms available?") is answered in
+# words; a video does not answer it (Dec 2026).
+_CLOSED_QUESTION = re.compile(r"^\W*(?:do|does|did|is|are|was|were|can|could|will|would|has|have|should)\b", re.I)
+
+
+def _seen_video(v: dict, shown: set, topics: list, video_service) -> bool:
+    return v.get("id") in shown or any(video_service._same_category(v.get("category") or "", t) for t in topics)
+
+
 async def _with_topic_videos(message: str, text: str, cards: list, session_id: str, conversation_id) -> list:
-    """Attach up to 2 official SRU videos for informational topics, once per topic per chat."""
+    """Attach up to 2 official SRU videos for informational topics, once per topic per chat. Video cards added by
+    another path keep to the same rule unless the student asked for videos: never a video or a video topic the
+    chat has already shown (Dec 2026: hostel follow-ups showed the same hostel videos again)."""
     from app.services import video_service
 
     types = {c.get("type") for c in cards if isinstance(c, dict)}
+    explicit = video_service.is_explicit_video_query(message or "")
+    if types & _VIDEO_CARDS and not explicit:
+        state = await memory.get_conversation_state(session_id, conversation_id)
+        shown, topics = set(state.get("videos_shown") or []), list(state.get("video_topics") or [])
+        kept = []
+        for c in cards:
+            if isinstance(c, dict) and c.get("type") in _VIDEO_CARDS:
+                holder = c.get("data") if isinstance(c.get("data"), dict) else c
+                vids = [v for v in holder.get("videos") or [] if isinstance(v, dict)]
+                fresh = [v for v in vids if not _seen_video(v, shown, topics, video_service)]
+                if vids and not fresh:
+                    continue
+                if fresh != vids:
+                    c = {**c, "data": {**holder, "videos": fresh}} if holder is not c else {**c, "videos": fresh}
+            kept.append(c)
+        cards = kept
+        types = {c.get("type") for c in cards if isinstance(c, dict)}
     if types & _VIDEO_CARDS:
         vids = [
             v
@@ -59,6 +87,8 @@ async def _with_topic_videos(message: str, text: str, cards: list, session_id: s
     if types - _INFO_CARDS:
         return cards
     if re.search(r"(?:^|\n)\s*Step\s+\d|\bwhich\s+(?:programme|program|board|branch)\b", text or "", re.I):
+        return cards
+    if _CLOSED_QUESTION.match(message or "") and not explicit:
         return cards
     state = await memory.get_conversation_state(session_id, conversation_id)
     if state.get("fee_intake", {}) and (state.get("fee_intake") or {}).get("waiting_for") not in (None, "done"):
