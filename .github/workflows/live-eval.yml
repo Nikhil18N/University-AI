@@ -105,7 +105,7 @@ jobs:
           echo "::add-mask::$pw"
           echo "DATABASE_URL=postgresql+asyncpg://${PGUSER}:${pw}@localhost:5433/university_ai" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
