@@ -98,7 +98,7 @@ greetings never become the chat title.
 3. **Rotate keys**: the Gemini keys and the database password were in the project zip that was
    shared. Create new ones, put them in Render, and delete the old ones.
 4. **GitHub > Settings > Secrets and variables > Actions > Variables**: add
-   `BACKEND_URL = https://university-ai-1-fby4.onrender.com` to switch on the keep-awake job.
+   `BACKEND_URL = https://university-ai-luwe.onrender.com` to switch on the keep-awake job.
 5. **Optional**: narrow `CORS_ORIGIN_REGEX` to your own site once the final address is fixed.
 6. **Check on the live site** (10 minutes): ask a B.Tech CSE fee question with 85% and an EAPCET
    rank; book a campus visit with a date; open `/#admin` and log in; try it on a phone.
