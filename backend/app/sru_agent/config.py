@@ -66,6 +66,9 @@ AGENT_MAX_CONCURRENCY = int(os.getenv("AGENT_MAX_CONCURRENCY", "6"))
 AGENT_RETRY_DELAYS = tuple(float(x) for x in os.getenv("AGENT_RETRY_DELAYS", "0.5,1.5").split(",") if x.strip())
 AGENT_CALL_TIMEOUT = float(os.getenv("AGENT_CALL_TIMEOUT", "10"))
 AGENT_TOTAL_TIMEOUT = float(os.getenv("AGENT_TOTAL_TIMEOUT", "22"))
+# While a turn is still working, /agent/stream sends an SSE comment (": keep-alive") after this many seconds
+# without an event, so the widget can tell a slow answer from a dead connection (Dec 2026). 0 turns it off.
+AGENT_SSE_KEEPALIVE_SECONDS = float(os.getenv("AGENT_SSE_KEEPALIVE_SECONDS", "10"))
 # Thinking makes Gemini 3 models slower. MINIMAL (or LOW where a model has no MINIMAL) is right for
 # an admissions assistant whose facts come from tools; DEFAULT leaves the model's own setting.
 AGENT_THINKING_LEVEL = os.getenv("AGENT_THINKING_LEVEL", "MINIMAL")

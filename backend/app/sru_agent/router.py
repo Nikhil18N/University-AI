@@ -175,6 +175,58 @@ def _sse(event: dict) -> str:
     return "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
 
 
+SSE_KEEPALIVE = ": keep-alive\n\n"   # an SSE comment: browsers and the widget's parser ignore it
+
+
+async def _with_keepalive(chunks, interval: float):
+    """Pass the stream's chunks on and, whenever the next one takes longer than ``interval`` seconds, send an SSE
+    keep-alive comment (Dec 2026). The widget gives up on a stream that sends nothing for a while (a stalled model
+    call, a restarted server, a dropped connection); the comment tells it the turn is still working.
+
+    The stream runs in one task of its own, so its context and cleanup (the edit rollback in ``events``) behave as
+    before. Its errors reach the response as before, and when the response stops early (the student left, the
+    connection broke) the stream is cancelled."""
+    if not interval or interval <= 0:
+        async for chunk in chunks:
+            yield chunk
+        return
+    queue: asyncio.Queue = asyncio.Queue()
+
+    async def pump():
+        try:
+            async for chunk in chunks:
+                queue.put_nowait(("chunk", chunk))
+        except Exception as exc:   # handed to the response below, which raises it as before
+            queue.put_nowait(("error", exc))
+        except BaseException:      # cancelled (by the response below, or inside the turn): nothing more will come
+            queue.put_nowait(("end", None))
+            raise
+        else:
+            queue.put_nowait(("end", None))
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                kind, value = await asyncio.wait_for(queue.get(), timeout=interval)
+            except asyncio.TimeoutError:
+                if task.done() and queue.empty():
+                    return          # the stream ended without saying so: never keep a finished turn "alive"
+                yield SSE_KEEPALIVE
+                continue
+            if kind == "chunk":
+                yield value
+            elif kind == "error":
+                raise value
+            else:
+                return
+    finally:
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+
+
 @router.post("/stream")
 async def agent_stream(req: AgentRequest, request: Request = None):
     async def events():
@@ -311,7 +363,8 @@ async def agent_stream(req: AgentRequest, request: Request = None):
                         except BaseException:   # cancelled with the request: the rollback still finishes
                             pass
 
-    return StreamingResponse(events(), media_type="text/event-stream",
+    return StreamingResponse(_with_keepalive(events(), config.AGENT_SSE_KEEPALIVE_SECONDS),
+                             media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

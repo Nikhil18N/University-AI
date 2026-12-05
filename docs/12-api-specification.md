@@ -223,6 +223,13 @@ the text of a chip, card option or tile the bot offered; any other value is reje
 
 The agent validates the values again. A form with problems is returned with what was entered and nothing is
 saved; a valid form is stored as this conversation's academic details and evaluated (eligibility or scholarship).
+
+**Keep-alive (Dec 2026).** While a turn is still working, `/agent/stream` sends the SSE comment line `: keep-alive`
+after every `AGENT_SSE_KEEPALIVE_SECONDS` (default 10, `0` turns it off) without an event. It carries no data; SSE
+clients ignore comment lines. The widget treats a stream that sends nothing at all (no event and no keep-alive) for
+30 seconds as dead: it closes it and shows "The answer was cut off. Please tap Retry." (or "SRU Buddy is taking too
+long to answer. Please tap Retry." when no words had arrived). A request with no response at all within 100 seconds
+is given up as well. See `docs/69-stream-stall-dec-2026.md`.
 `message` is the readable summary shown in the chat.
 
 `POST /api/v1/agent/calculate` body: `program` (required), `percent`, `board`
