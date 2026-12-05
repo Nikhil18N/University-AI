@@ -26,6 +26,7 @@ def create_llm_provider() -> LLMProvider:
         return GeminiProvider(
             api_keys=keys,
             model=model,
+            base_url=settings.GEMINI_BASE_URL,
         )
     elif provider in ("openrouter", "openai"):
         from app.providers.openrouter import OpenRouterProvider
@@ -66,6 +67,7 @@ def create_embedding_provider() -> EmbeddingProvider:
         return GeminiEmbeddingProvider(
             api_keys=keys,
             model=settings.EMBEDDING_MODEL,
+            base_url=settings.GEMINI_BASE_URL,
         )
     else:
         raise ValueError(

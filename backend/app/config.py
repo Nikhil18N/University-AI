@@ -21,6 +21,14 @@ GEMINI_MODEL_ALIASES = {
 GEMINI_FALLBACK_MODELS = (DEFAULT_LLM_MODEL, "gemini-3.5-flash", "gemini-3.8-flash")
 
 
+def normalize_gemini_base_url(raw_url: str | None) -> str:
+    """Normalize an optional Gemini proxy base URL (strip trailing slashes and /v1beta)."""
+    url = (raw_url or "").strip().rstrip("/")
+    if url.endswith("/v1beta"):
+        url = url[: -len("/v1beta")].rstrip("/")
+    return url
+
+
 class Settings(BaseSettings):
     """All settings are loaded from env vars or a .env file."""
 
@@ -31,6 +39,7 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
     GEMINI_API_KEYS: str = ""  # Comma-separated list of Gemini API keys for pooling/rotation
+    GEMINI_BASE_URL: str = ""  # Optional proxy base URL (e.g. https://gemini-proxy.workers.dev)
     GOOGLE_API_KEY: str | None = None
     OPENROUTER_API_KEY: str = ""
 

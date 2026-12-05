@@ -255,3 +255,62 @@ def test_factory_gemini_multi_keys():
         assert p.key_pool.keys == ["key-one", "key-two", "key-three"]
 
 
+def test_normalize_gemini_base_url():
+    from app.config import normalize_gemini_base_url
+
+    assert normalize_gemini_base_url("") == ""
+    assert normalize_gemini_base_url(None) == ""
+    assert normalize_gemini_base_url("https://proxy.example.com/") == "https://proxy.example.com"
+    assert normalize_gemini_base_url("https://proxy.example.com/v1beta") == "https://proxy.example.com"
+    assert normalize_gemini_base_url("https://proxy.example.com/v1beta/") == "https://proxy.example.com"
+
+
+def test_gemini_providers_custom_base_url():
+    from app.providers.embedding_gemini import GeminiEmbeddingProvider
+    from app.providers.factory import create_embedding_provider
+
+    default_llm = GeminiProvider(api_key="fake-key")
+    assert default_llm.base_url == "https://generativelanguage.googleapis.com/v1beta"
+
+    proxied_llm = GeminiProvider(api_key="fake-key", base_url="https://gemini-proxy.workers.dev/v1beta/")
+    assert proxied_llm.base_url == "https://gemini-proxy.workers.dev/v1beta"
+
+    default_emb = GeminiEmbeddingProvider(api_key="fake-key")
+    assert default_emb.base_url == "https://generativelanguage.googleapis.com/v1beta"
+
+    proxied_emb = GeminiEmbeddingProvider(api_key="fake-key", base_url="https://gemini-proxy.workers.dev/")
+    assert proxied_emb.base_url == "https://gemini-proxy.workers.dev/v1beta"
+
+    with patch("app.config.settings.LLM_PROVIDER", "gemini"), \
+         patch("app.config.settings.EMBEDDING_PROVIDER", "gemini"), \
+         patch("app.config.settings.GEMINI_API_KEY", "fake-key"), \
+         patch("app.config.settings.GEMINI_API_KEYS", ""), \
+         patch("app.config.settings.GOOGLE_API_KEY", None), \
+         patch("app.config.settings.LLM_API_KEY", ""), \
+         patch("app.config.settings.GEMINI_BASE_URL", "https://gemini-proxy.workers.dev"):
+        llm = create_llm_provider()
+        emb = create_embedding_provider()
+        assert llm.base_url == "https://gemini-proxy.workers.dev/v1beta"
+        assert emb.base_url == "https://gemini-proxy.workers.dev/v1beta"
+
+
+def test_sru_agent_keyring_uses_gemini_base_url():
+    from app.sru_agent.llm_loop import _KeyRing
+
+    ring = _KeyRing()
+    with patch("app.sru_agent.llm_loop.config.GEMINI_BASE_URL", "https://gemini-proxy.workers.dev"), \
+         patch("app.sru_agent.llm_loop.genai.Client") as mock_client:
+        ring.client("key-1")
+        mock_client.assert_called_once()
+        http_opts = mock_client.call_args.kwargs["http_options"]
+        assert http_opts.base_url == "https://gemini-proxy.workers.dev"
+
+    ring_default = _KeyRing()
+    with patch("app.sru_agent.llm_loop.config.GEMINI_BASE_URL", ""), \
+         patch("app.sru_agent.llm_loop.genai.Client") as mock_client:
+        ring_default.client("key-2")
+        http_opts = mock_client.call_args.kwargs["http_options"]
+        assert http_opts.base_url is None
+
+
+

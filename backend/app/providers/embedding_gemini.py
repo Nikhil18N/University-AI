@@ -32,13 +32,16 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
         api_key: str | list[str] = "",
         model: str = GEMINI_EMBEDDING_MODEL,
         api_keys: list[str] | str | None = None,
+        base_url: str | None = None,
     ):
         raw_keys = api_keys if api_keys is not None else api_key
         if not raw_keys:
             raise ValueError("Gemini API key is required for embeddings.")
         self.key_pool = APIKeyPool(raw_keys)
         self.model = model.replace("models/", "")
-        self.base_url = "https://generativelanguage.googleapis.com/v1beta"
+        from app.config import normalize_gemini_base_url
+        root_url = normalize_gemini_base_url(base_url) or "https://generativelanguage.googleapis.com"
+        self.base_url = f"{root_url}/v1beta"
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, connect=10.0),
         )
