@@ -1,4 +1,5 @@
 import { safeSession } from "../utils/safeStorage";
+import { fetchWithin, readOrStall, ResponseWaitTimeout, RESPONSE_WAIT_MS, STREAM_IDLE_MS, STREAM_STALLED } from "../utils/streamWatchdog";
 export const API_BASE = (
   import.meta.env.VITE_API_BASE_URL ||
   (typeof window !== "undefined" && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1"
@@ -269,42 +270,34 @@ export function sendMessageStream(
     let tokensStreamed = 0;
 
     const streamFromEndpoint = async (url: string, strict = false): Promise<boolean> => {
+      const post = (signal: AbortSignal) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: sessionId,
+            message,
+            conversation_id: conversationId || null,
+            channel: CHANNEL,
+            ...(url.includes("/agent/") ? { source } : {}),
+            ...(form && url.includes("/agent/") ? { form } : {}),
+            ...(action.replyTo && url.includes("/agent/") ? { reply_to: action.replyTo } : {}),
+            ...(action.editOf && url.includes("/agent/") ? { edit_of: action.editOf } : {}),
+          }),
+          signal,
+        });
       let res: Response;
       try {
-        res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            session_id: sessionId,
-            message,
-            conversation_id: conversationId || null,
-            channel: CHANNEL,
-            ...(url.includes("/agent/") ? { source } : {}),
-            ...(form && url.includes("/agent/") ? { form } : {}),
-            ...(action.replyTo && url.includes("/agent/") ? { reply_to: action.replyTo } : {}),
-            ...(action.editOf && url.includes("/agent/") ? { edit_of: action.editOf } : {}),
-          }),
-          signal: controller.signal,
-        });
+        // Dec 2026: a server that never answers (not even after a cold start) is given up after RESPONSE_WAIT_MS.
+        res = await fetchWithin(post, RESPONSE_WAIT_MS, controller.signal);
       } catch (fetchErr: unknown) {
         if (controller.signal.aborted) throw fetchErr;
+        if (fetchErr instanceof ResponseWaitTimeout) {
+          throw new Error("Connection timed out (backend is waking up from sleep). Please tap Retry.");
+        }
         // If the server was sleeping on cold start, retry once after a short wait
         await new Promise((r) => setTimeout(r, 2000));
-        res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            session_id: sessionId,
-            message,
-            conversation_id: conversationId || null,
-            channel: CHANNEL,
-            ...(url.includes("/agent/") ? { source } : {}),
-            ...(form && url.includes("/agent/") ? { form } : {}),
-            ...(action.replyTo && url.includes("/agent/") ? { reply_to: action.replyTo } : {}),
-            ...(action.editOf && url.includes("/agent/") ? { edit_of: action.editOf } : {}),
-          }),
-          signal: controller.signal,
-        });
+        res = await fetchWithin(post, RESPONSE_WAIT_MS, controller.signal);
       }
 
       if (!res.ok || !res.body) {
@@ -327,8 +320,17 @@ export function sendMessageStream(
       const decoder = new TextDecoder();
       let buffer = "";
 
+      let stalled = false;
       while (true) {
-        const { value, done } = await reader.read();
+        // Dec 2026: the server sends a keep-alive while a turn is working; a stream silent for STREAM_IDLE_MS is
+        // dead (a stalled model call, a restarted server) and ends like a cut-off answer, with Retry.
+        const chunk = await readOrStall(reader, STREAM_IDLE_MS);
+        if (chunk === STREAM_STALLED) {
+          stalled = true;
+          reader.cancel().catch(() => {});
+          break;
+        }
+        const { value, done } = chunk;
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
@@ -376,18 +378,21 @@ export function sendMessageStream(
       // onDone / onError, so a silent end would block every later message.
       if (strict) {
         cutOff = tokensStreamed > 0;
+        timedOut = stalled && !cutOff;
         return false;
       }
       return tokensStreamed > 0;
     };
 
     let cutOff = false;
+    let timedOut = false;
     try {
       // Strict /api/v1/agent/stream path: no silent fallback to legacy /api/v1/chat/stream.
       const success = await streamFromEndpoint(`${API_BASE}/api/v1/agent/stream`, true);
       if (!success && !controller.signal.aborted) {
         throw new Error(cutOff ? "The answer was cut off. Please tap Retry."
-                               : "SRU Buddy could not answer just now. Please tap Retry.");
+                        : timedOut ? "SRU Buddy is taking too long to answer. Please tap Retry."
+                        : "SRU Buddy could not answer just now. Please tap Retry.");
       }
     } catch (err: unknown) {
       if ((err as Error)?.name === "AbortError") return;
