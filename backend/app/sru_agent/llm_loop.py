@@ -55,9 +55,12 @@ class _KeyRing:
 
     def client(self, key: str):
         if key not in self._clients:
+            http_kwargs: dict[str, Any] = {"timeout": round(config.AGENT_CALL_TIMEOUT * 1000)}
+            if getattr(config, "GEMINI_BASE_URL", ""):
+                http_kwargs["base_url"] = config.GEMINI_BASE_URL
             self._clients[key] = genai.Client(
                 api_key=key,
-                http_options=types.HttpOptions(timeout=round(config.AGENT_CALL_TIMEOUT * 1000)),
+                http_options=types.HttpOptions(**http_kwargs),
             )
         return self._clients[key]
 

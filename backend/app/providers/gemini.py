@@ -21,14 +21,16 @@ class GeminiProvider(LLMProvider):
         api_key: str | list[str] = "",
         model: str = "gemini-3.1-flash-lite",
         api_keys: list[str] | str | None = None,
+        base_url: str | None = None,
     ):
         raw_keys = api_keys if api_keys is not None else api_key
         if not raw_keys:
             raise ValueError("Gemini API key is required.")
         self.key_pool = APIKeyPool(raw_keys)
-        from app.config import GEMINI_MODEL_ALIASES
+        from app.config import GEMINI_MODEL_ALIASES, normalize_gemini_base_url
         self.model = model if model == "gemini-3.1-flash-lite" else GEMINI_MODEL_ALIASES.get(model, model)
-        self.base_url = "https://generativelanguage.googleapis.com/v1beta"
+        root_url = normalize_gemini_base_url(base_url) or "https://generativelanguage.googleapis.com"
+        self.base_url = f"{root_url}/v1beta"
         self.last_usage: dict[str, int] | None = None
         self.last_latency_ms: float | None = None
         self._client = httpx.AsyncClient(

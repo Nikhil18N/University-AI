@@ -16,13 +16,20 @@ except Exception:
     }
 
 try:
-    from app.config import settings
+    from app.config import settings, normalize_gemini_base_url
     _default_keys = settings.get_gemini_api_keys()
     _default_key = _default_keys[0] if _default_keys else ""
+    _default_base_url = getattr(settings, "GEMINI_BASE_URL", "")
     _default_redis = settings.REDIS_URL or ""
     _default_model = getattr(settings, "LLM_MODEL", "gemini-3.5-flash-lite")
 except Exception:
+    def normalize_gemini_base_url(raw_url: str | None) -> str:
+        url = (raw_url or "").strip().rstrip("/")
+        if url.endswith("/v1beta"):
+            url = url[: -len("/v1beta")].rstrip("/")
+        return url
     _default_key = ""
+    _default_base_url = ""
     _default_redis = ""
     _default_model = "gemini-3.5-flash-lite"
 
@@ -44,6 +51,7 @@ def _all_keys() -> list:
 
 
 GEMINI_API_KEYS = _all_keys()
+GEMINI_BASE_URL = normalize_gemini_base_url(os.getenv("GEMINI_BASE_URL") or _default_base_url)
 
 # Map any legacy or deprecated model name to active production Gemini models
 _raw_model = os.getenv("AGENT_MODEL") or _default_model
