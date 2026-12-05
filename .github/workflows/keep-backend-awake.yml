@@ -4,7 +4,7 @@
 #
 # Switch:  GitHub repository > Settings > Secrets and variables > Actions > Variables
 #   KEEP_AWAKE  = off   -> this job does nothing (e.g. after moving to a paid Render plan, which never sleeps)
-#   BACKEND_URL = https://university-ai-1-fby4.onrender.com   (optional; this is the default)
+#   BACKEND_URL = https://university-ai-luwe.onrender.com   (optional; this is the default)
 #
 # GitHub runs schedules in UTC. India time is UTC + 5:30, so:
 #   06:00-06:20 IST = 00:30-00:50 UTC,  06:30-00:20 IST = 01:00-18:50 UTC,  00:30-00:50 IST = 19:00-19:20 UTC.
@@ -26,7 +26,7 @@ jobs:
     if: ${{ vars.KEEP_AWAKE != 'off' }}
     runs-on: ubuntu-latest
     env:
-      TARGET_URL: ${{ vars.BACKEND_URL || 'https://university-ai-1-fby4.onrender.com' }}
+      TARGET_URL: ${{ vars.BACKEND_URL || 'https://university-ai-luwe.onrender.com' }}
     steps:
       - name: Ping /ping
         run: |
