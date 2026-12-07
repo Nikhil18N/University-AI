@@ -19,8 +19,10 @@ description: Adding or changing SRU handbook knowledge, the BM25 + Chroma hybrid
   ShodhShuddhi). Available library software is not the same as the mandatory thesis check; until the Dean, R&D
   confirms, state the uncertainty.
 
-Re-index after a handbook change (needs PostgreSQL and a Gemini key):
-1. `auto_seed.refresh_handbook_if_changed()` re-indexes when `chroma_data/handbook.sha256` no longer matches.
-2. Check with `python scripts/repair_vector_index.py`; `--rebuild-to DIR` writes a clean copy.
+Re-index after a handbook change (needs PostgreSQL and a Gemini key; docs/71-handbook-index-dec-2026.md):
+1. `python scripts/rebuild_handbook_index.py` (from backend/) re-embeds only files whose current version is not in the
+   index, applies the start-up fee clean-up and checks the result. `tests/test_handbook_index_current.py` fails in CI
+   until this is done, so production never re-embeds at start-up (its disk is ephemeral).
+2. Check vectors with `python scripts/repair_vector_index.py`; `--rebuild-to DIR` writes a clean copy.
 3. Commit only `backend/chroma_data/chroma.sqlite3` and `handbook.sha256`. Discard runtime churn after tests:
-   `git checkout -- backend/chroma_data`.
+   `git checkout -- backend/chroma_data` (after committing a rebuilt index, not before: it restores the committed one).
