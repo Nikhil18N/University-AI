@@ -73,7 +73,7 @@ async def test_feedback_submission():
     async with TestSession() as session:
         # Create a conversation and message first
         conv = await conversation_service.get_or_create_conversation(
-            session, "test-session-456", None
+            session, "feedback-test-session-0789", None
         )
         msg = await conversation_service.add_message(
             session, conv.id, "assistant", "Sample response"
@@ -85,7 +85,7 @@ async def test_feedback_submission():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         payload = {
-            "session_id": "test-session-456",
+            "session_id": "feedback-test-session-0789",
             "conversation_id": conv_id,
             "message_id": msg_id,
             "rating": 1,

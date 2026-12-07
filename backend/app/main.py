@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from app import security
 from app.config import settings
+from app.revoked_ids import RevokedIdMiddleware
 from app.schemas.common import ErrorResponse, HealthResponse
 
 # Configure logging
@@ -248,6 +249,10 @@ app.add_middleware(
     upload_limit=settings.MAX_UPLOAD_BYTES,
     upload_paths=("/api/v1/admin/documents", "/api/v1/admin/media"),   # media: images for ads / events (v4.15.1)
 )
+
+# Session and conversation IDs made public by the conversation exports in the git history get HTTP 410
+# (app/revoked_ids.py). Added before CORS so the 410 carries CORS headers and the widget can start a new session.
+app.add_middleware(RevokedIdMiddleware)
 
 # CORS
 origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
