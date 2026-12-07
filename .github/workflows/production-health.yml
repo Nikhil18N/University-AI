@@ -1,0 +1,78 @@
+# Checks the live deployment every 2 hours while the backend is meant to be awake (06:00-01:00 India time) and
+# opens ONE GitHub issue labelled "production-alert" when something is wrong; it adds a comment on each further
+# failure and closes the issue when the checks pass again. GitHub e-mails the repository's watchers about new
+# issues and comments, so nobody has to look at Actions. Checks: backend /health (database, Redis, vector index,
+# model key), CORS from the website, and the website's Content-Security-Policy allowing the backend
+# (backend/scripts/production_health.py; docs/uptime-monitoring-setup.md).
+#
+# Switch:  Settings > Secrets and variables > Actions > Variables
+#   HEALTH_ALERTS = off                                         -> this job does nothing
+#   BACKEND_URL   = https://university-ai-luwe.onrender.com    (optional; this is the default)
+#   FRONTEND_URL  = https://university-ai-companion.vercel.app (optional; this is the default)
+#
+# GitHub runs schedules in UTC: 01:07-17:07 UTC every 2 hours = 06:37-22:37 India time.
+name: Production health
+
+on:
+  schedule:
+    - cron: "7 1-17/2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: ${{ vars.HEALTH_ALERTS != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BACKEND_URL: ${{ vars.BACKEND_URL || 'https://university-ai-luwe.onrender.com' }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL || 'https://university-ai-companion.vercel.app' }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: production-alert
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: backend/scripts
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Check the live deployment
+        id: check
+        run: |
+          set +e
+          python backend/scripts/production_health.py --backend "$BACKEND_URL" --frontend "$FRONTEND_URL" --report report.md
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update the alert issue
+        if: steps.check.outputs.status != '0'
+        run: |
+          gh label create "$LABEL" --color B60205 --description "The scheduled production health check failed" 2>/dev/null || true
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          { echo "The scheduled production health check failed ($(date -u '+%Y-%m-%d %H:%M UTC'))."; echo;
+            cat report.md; echo; echo "Run: ${run_url}"; } > body.md
+          open=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file body.md
+          else
+            gh issue create --title "Production health check failing" --label "$LABEL" --body-file body.md
+          fi
+          exit 1
+
+      - name: Close the alert issue after recovery
+        if: steps.check.outputs.status == '0'
+        run: |
+          for n in $(gh issue list --label "$LABEL" --state open --json number --jq '.[].number'); do
+            { echo "Recovered: all checks pass again ($(date -u '+%Y-%m-%d %H:%M UTC'))."; echo; cat report.md; } > body.md
+            gh issue close "$n" --comment "$(cat body.md)"
+          done
