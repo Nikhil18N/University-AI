@@ -34,6 +34,39 @@ _SESSION_ID_RE = re.compile(SESSION_ID_PATTERN)
 PLACEHOLDER_ADMIN_KEY = "change-me-in-production"
 MIN_ADMIN_KEY_LENGTH = 24
 
+# ------------------------------------------------------------------ CORS ----
+# The built-in CORS_ORIGIN_REGEX (app/config.py): local development, this project's Vercel site and its previews,
+# sru.edu.in and its subdomains.
+DEFAULT_CORS_ORIGIN_REGEX: str = type(settings).model_fields["CORS_ORIGIN_REGEX"].default
+# Sites a configured CORS_ORIGIN_REGEX must never allow: any Vercel, Render or Netlify site, any other site, and
+# look-alikes of sru.edu.in. A pattern that allows one of them is too wide (Dec 2026: production allowed every
+# *.vercel.app site) and the built-in default is used instead.
+_CORS_PROBES = (
+    "https://cors-probe-q7x2.vercel.app",
+    "https://cors-probe-q7x2.onrender.com",
+    "https://cors-probe-q7x2.netlify.app",
+    "https://cors-probe-q7x2.example.com",
+    "https://sru.edu.in.cors-probe-q7x2.com",
+    "https://cors-probe-q7x2sru.edu.in",
+    "http://cors-probe-q7x2.example.com",
+    "null",
+)
+
+
+def cors_origin_regex() -> tuple[str, str | None]:
+    """The CORS origin pattern to use, and why the configured one was refused (None when it is used)."""
+    configured = settings.CORS_ORIGIN_REGEX or ""
+    if not configured:
+        return "", None
+    try:
+        compiled = re.compile(configured)
+    except re.error:
+        return DEFAULT_CORS_ORIGIN_REGEX, "CORS_ORIGIN_REGEX is not a valid regular expression"
+    allowed = next((probe for probe in _CORS_PROBES if compiled.fullmatch(probe)), None)
+    if allowed:
+        return DEFAULT_CORS_ORIGIN_REGEX, f"CORS_ORIGIN_REGEX also allows unrelated sites (for example {allowed})"
+    return configured, None
+
 
 # ------------------------------------------------------------------ environment ----
 
@@ -89,10 +122,18 @@ def startup_warnings() -> list[str]:
                             f"long random value (e.g. `python -c \"import secrets; print(secrets.token_urlsafe(32))\"`).")
         if settings.APP_DEBUG:
             warnings.append("APP_DEBUG is true on a production server: set APP_DEBUG=false.")
-        if ".*\\.vercel\\.app" in (settings.CORS_ORIGIN_REGEX or ""):
-            warnings.append("CORS_ORIGIN_REGEX allows every *.vercel.app site: narrow it to this project's domains.")
         if not settings.REDIS_URL:
             warnings.append("REDIS_URL is not set on a production server: rate limits and background job tracking are per-process only.")
+    _, cors_problem = cors_origin_regex()
+    if cors_problem:
+        warnings.append(f"{cors_problem}: it is ignored and the built-in pattern is used (this project's Vercel site "
+                        f"and previews, sru.edu.in, localhost). Delete the variable, or narrow it; list extra sites "
+                        f"in CORS_ORIGINS.")
+    from app.config import gemini_base_url_problem
+    proxy_problem = gemini_base_url_problem(settings.GEMINI_BASE_URL)
+    if proxy_problem:
+        warnings.append(f"GEMINI_BASE_URL {proxy_problem}: it is ignored and Gemini is called directly. Every call "
+                        f"carries the API key and the student's messages, so a proxy must use https://.")
     return warnings
 
 
