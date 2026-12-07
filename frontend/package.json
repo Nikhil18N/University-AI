@@ -12,7 +12,8 @@
     "test:effects": "node scripts/test-effects.mjs",
     "test:widget": "node scripts/test-widget.mjs",
     "test:stream": "node scripts/test-stream-watchdog.mjs",
-    "test": "npm run test:calc && npm run test:effects && npm run test:widget && npm run test:stream",
+    "test:revoked": "node scripts/test-revoked-session.mjs",
+    "test": "npm run test:calc && npm run test:effects && npm run test:widget && npm run test:stream && npm run test:revoked",
     "test:e2e": "playwright test",
     "test:release": "playwright test -c playwright.release.config.ts"
   },
