@@ -1,43 +1,49 @@
 # University AI Companion — Backend
+#
+# Exact versions (Dec 2026). Every deploy installs exactly what CI tested: with open ranges (">="), a new
+# library release went to production on the next deploy without being tested first. On 4 Dec 2026 a new
+# FastAPI release crashed every request in CI (fastapi/telemetry TypeError) without any change on our side.
+# These are the versions of main's green CI run on 5 Dec 2026. Dependabot (.github/dependabot.yml) proposes
+# upgrades weekly as pull requests, so each upgrade runs the full test suite before it can reach production.
+# Python version: see .python-version (also used by CI, the Dockerfile and Render).
 
-fastapi>=0.115.0
-uvicorn[standard]>=0.30.0
-pydantic>=2.0
-pydantic-settings>=2.0
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
 
 # Database
 # Async event loop (faster than default asyncio loop)
-uvloop>=0.19.0
-sqlalchemy[asyncio]>=2.0
-asyncpg>=0.30.0
-alembic>=1.13.0
+uvloop==0.23.0
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.32.0
+alembic==1.20.1
 
 # Redis
-redis>=5.0
+redis==8.2.0
 
 # HTTP client
-httpx>=0.27.0
+httpx==0.29.0
 
 # File uploads
-python-multipart>=0.0.9
+python-multipart==0.0.34
 
 # Environment
-python-dotenv>=1.0
+python-dotenv==1.2.4
 
 # Document processing
-pymupdf>=1.25.0
-python-docx>=1.1.0
+pymupdf==2.2
+python-docx==1.2.0
 
 # Vector database
-chromadb>=0.5.0
+chromadb==1.5.9
 
 # YAML parser
-pyyaml>=6.0
+pyyaml==6.0.4
 
 # Testing (backend functionality verification per AGENTS.md rule 9)
-pytest>=8.0.0
-pytest-asyncio>=0.23.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
 
 # AI Agent & Function Calling (Official Google GenAI SDK for SRU Buddy tool execution)
-google-genai>=1.0
-
+google-genai==3.7.0

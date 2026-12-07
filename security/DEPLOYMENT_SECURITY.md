@@ -10,7 +10,8 @@ item is **BLOCKED** until someone with dashboard access does it and records the 
 | `APP_ENV` | `production` | Locks the placeholder admin key, hides `/docs`, enables HSTS (also detected through Render's `RENDER` variable) |
 | `APP_DEBUG` | `false` | Same, and the start-up warning goes away |
 | `ADMIN_API_KEY` | 32+ random characters (`python -c "import secrets; print(secrets.token_urlsafe(32))"`) | The only admin credential. **Rotate it now** if it was ever placed in a URL ("Open live chat" / "Copy chat link" in older versions put it in links, history and logs) |
-| `CORS_ORIGINS` / `CORS_ORIGIN_REGEX` | The production site(s) only. Remove any `.*\.vercel\.app` value | An explicit Render value overrides the safer code default |
+| `CORS_ORIGINS` / `CORS_ORIGIN_REGEX` | Leave `CORS_ORIGIN_REGEX` unset (the built-in pattern covers this project's Vercel site and previews, sru.edu.in and its subdomains); list any other site in `CORS_ORIGINS` | Since Dec 2026 a pattern that also allows unrelated sites (any `*.vercel.app`, `*.onrender.com`, `*.netlify.app`, any other site, or look-alikes of sru.edu.in) is ignored: the built-in pattern is used and start-up logs a warning |
+| `GEMINI_BASE_URL` | Unset, or an `https://` proxy | Every Gemini call carries the API key and the student's messages; a plain `http://` value (other than localhost) is ignored and start-up logs a warning |
 | `TRUSTED_PROXY_HOPS` | `1` (verify; see below) | Correct client IP for rate limits |
 | `CLIENT_IP_HEADER` | Set only if Render documents a trusted client-IP header | |
 | `REDIS_URL` | A Redis with a password, TLS (`rediss://`), not publicly reachable | Rate-limit counters shared across instances |

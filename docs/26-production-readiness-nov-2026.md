@@ -99,7 +99,8 @@ greetings never become the chat title.
    shared. Create new ones, put them in Render, and delete the old ones.
 4. **GitHub > Settings > Secrets and variables > Actions > Variables**: add
    `BACKEND_URL = https://university-ai-luwe.onrender.com` to switch on the keep-awake job.
-5. **Optional**: narrow `CORS_ORIGIN_REGEX` to your own site once the final address is fixed.
+5. **CORS**: delete `CORS_ORIGIN_REGEX` on Render (the built-in pattern covers this project's Vercel site
+   and sru.edu.in). Since Dec 2026 a wider pattern (for example any `*.vercel.app`) is ignored anyway.
 6. **Check on the live site** (10 minutes): ask a B.Tech CSE fee question with 85% and an EAPCET
    rank; book a campus visit with a date; open `/#admin` and log in; try it on a phone.
 
