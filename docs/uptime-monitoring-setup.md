@@ -49,3 +49,27 @@ Leaving them on is harmless (a few thousand tiny requests a month).
 
 - Render may restart a free service at any time, and every deploy restarts it (about a minute to start).
 - Files written on the server (such as the local search index in `chroma_data/`) are lost on restart and rebuilt.
+
+## Alerts when something breaks (Dec 2026)
+
+Keeping the server awake does not tell anyone when it is broken. `.github/workflows/production-health.yml` runs
+`backend/scripts/production_health.py` every 2 hours from 06:37 to 22:37 India time. A failing check is retried
+twice, a minute apart, before it counts. The checks:
+
+| Check | Catches |
+|---|---|
+| Backend `/health` reports every service healthy | Database, Redis, vector index or model key down or missing |
+| CORS preflight from the website is allowed | Backend `CORS_ORIGINS` / `CORS_ORIGIN_REGEX` refusing the site (every chat fails in the browser) |
+| The website's Content-Security-Policy allows the backend | A Vercel build with an old policy. In Dec 2026 this showed "Connection timed out" while the backend was healthy |
+
+When a check fails, the workflow opens one issue labelled `production-alert`, or comments on the open one. GitHub
+e-mails people who watch the repository. When the checks pass again, the issue is closed with a "Recovered" comment.
+`/health` touches the database, so it runs every 2 hours, not every few minutes: frequent checks would keep the free
+database awake. Fast checks every few minutes belong to the `/ping` pinger above.
+
+- **Get the e-mails:** Watch the repository (Watch, then All Activity, or Custom with Issues selected).
+- **Switch off:** add the Actions variable `HEALTH_ALERTS` = `off`.
+- **Other addresses:** add the Actions variables `BACKEND_URL` / `FRONTEND_URL`.
+- **Run it now:** Actions, then Production health, then Run workflow.
+
+For a faster alert, also turn on failure e-mails in the cron-job.org job above. It sees an outage within 5 minutes.
