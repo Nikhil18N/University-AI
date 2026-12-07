@@ -4,6 +4,14 @@ import './index.css'
 import App from './App.tsx'
 import './styles/polish.css'
 import './styles/official-widget.css'
+import { API_BASE } from './services/api'
+import { startFreshSession } from './hooks/useSession'
+import { safeSession } from './utils/safeStorage'
+import { installRevokedSessionGuard, recoverFromRevokedSession } from './utils/revokedSession'
+
+// A session ID the API has revoked (HTTP 410, utils/revokedSession.ts) starts a new session and reloads once.
+installRevokedSessionGuard(API_BASE, window, () =>
+  recoverFromRevokedSession({ startFresh: startFreshSession, storage: safeSession }))
 
 // The embeddable widget (public/widget.js opens /?mode=widget) uses the official sru.edu.in look
 // (styles/official-widget.css). Set before the first render so there is no flash of the other look.

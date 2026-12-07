@@ -317,6 +317,7 @@ selections are kept in the conversation state under `fee_eval` (not exposed by t
 | Admin routes | HTTP 503 while `ADMIN_API_KEY` is the placeholder on a production server (`APP_ENV=production`, on Render, or `APP_DEBUG=false`) |
 | `/docs`, `/openapi.json` | Only on a development machine (`APP_DEBUG=true`, not production) |
 | Errors | Production error messages never name internal services, hosts or ports |
+| Revoked IDs (Dec 2026) | A request that carries a revoked session or conversation ID (query `session_id` / `conversation_id`, `X-Session-Id`, a JSON body's `session_id` / `conversation_id`, or the ID in `/conversations/{id}`, `/shared/{id}` and the memory conversation routes) gets HTTP 410 `{"detail": "This chat has expired. Please start a new chat.", "code": "session_revoked"}`, with CORS headers. Admin routes are not affected. The widget then starts a new session and reloads once. See `docs/70-revoked-session-ids-dec-2026.md` |
 
 ## v4.12.0 endpoints (`docs/35-agentic-features-and-admin-switches-nov-2026.md`)
 
