@@ -25,6 +25,8 @@ try:
 except Exception:
     def normalize_gemini_base_url(raw_url: str | None) -> str:
         url = (raw_url or "").strip().rstrip("/")
+        if url and not url.lower().startswith("https://"):   # key and messages only over HTTPS (app/config.py)
+            return ""
         if url.endswith("/v1beta"):
             url = url[: -len("/v1beta")].rstrip("/")
         return url

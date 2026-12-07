@@ -256,12 +256,15 @@ app.add_middleware(RevokedIdMiddleware)
 
 # CORS
 origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+# A configured pattern that also allows unrelated sites is replaced by the built-in one (security.cors_origin_regex;
+# start-up logs why).
+cors_origin_regex, _ = security.cors_origin_regex()
 # The website sends no cookies (students are identified by a random id in the request), so
 # credentials are not allowed: another site can never make a request "as" a student.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins if "*" not in origins else ["*"],
-    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
+    allow_origin_regex=cors_origin_regex or None,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
@@ -278,7 +281,7 @@ def _origin_allowed(origin: str) -> bool:
         return False
     if "*" in origins or origin in origins:
         return True
-    return bool(settings.CORS_ORIGIN_REGEX and _re.fullmatch(settings.CORS_ORIGIN_REGEX, origin))
+    return bool(cors_origin_regex and _re.fullmatch(cors_origin_regex, origin))
 
 
 @app.middleware("http")
