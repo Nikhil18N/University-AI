@@ -32,7 +32,7 @@ How each group of endpoints is protected after the hardening (v4.7.0). Contract 
 | Control | Implementation |
 |---|---|
 | Body size | `BodySizeLimitMiddleware`: 256 KB (API), 50 MB (`/api/v1/admin/documents`). Over the limit: 413 before parsing, including chunked bodies |
-| CORS | Configured `CORS_ORIGINS` plus `CORS_ORIGIN_REGEX` (default: localhost for development, `university-ai-companion[-*].vercel.app`, `*.sru.edu.in`). `allow_credentials=False`, so no cookies or HTTP auth ride on cross-site requests |
+| CORS | Configured `CORS_ORIGINS` plus `CORS_ORIGIN_REGEX` (default: localhost for development, `university-ai-companion[-*].vercel.app`, `*.sru.edu.in`). A configured pattern that also allows unrelated sites is ignored in favour of the default (`app/security.py` `cors_origin_regex`). `allow_credentials=False`, so no cookies or HTTP auth ride on cross-site requests |
 | CSRF | Not applicable: no cookies or ambient credentials. Every credential is sent explicitly by the app |
 | Client IP | `security.client_ip`: trusted header, else the X-Forwarded-For entry `TRUSTED_PROXY_HOPS` from the right, else the socket. Rate-limit keys use a SHA-256 prefix of the IP |
 | Response headers (API) | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, HSTS in production |

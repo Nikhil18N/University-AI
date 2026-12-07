@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from app import security
 from app.config import settings
+from app.revoked_ids import RevokedIdMiddleware
 from app.schemas.common import ErrorResponse, HealthResponse
 
 # Configure logging
@@ -249,14 +250,21 @@ app.add_middleware(
     upload_paths=("/api/v1/admin/documents", "/api/v1/admin/media"),   # media: images for ads / events (v4.15.1)
 )
 
+# Session and conversation IDs made public by the conversation exports in the git history get HTTP 410
+# (app/revoked_ids.py). Added before CORS so the 410 carries CORS headers and the widget can start a new session.
+app.add_middleware(RevokedIdMiddleware)
+
 # CORS
 origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+# A configured pattern that also allows unrelated sites is replaced by the built-in one (security.cors_origin_regex;
+# start-up logs why).
+cors_origin_regex, _ = security.cors_origin_regex()
 # The website sends no cookies (students are identified by a random id in the request), so
 # credentials are not allowed: another site can never make a request "as" a student.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins if "*" not in origins else ["*"],
-    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
+    allow_origin_regex=cors_origin_regex or None,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
@@ -273,7 +281,7 @@ def _origin_allowed(origin: str) -> bool:
         return False
     if "*" in origins or origin in origins:
         return True
-    return bool(settings.CORS_ORIGIN_REGEX and _re.fullmatch(settings.CORS_ORIGIN_REGEX, origin))
+    return bool(cors_origin_regex and _re.fullmatch(cors_origin_regex, origin))
 
 
 @app.middleware("http")
