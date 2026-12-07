@@ -128,12 +128,38 @@ async def retire_obsolete_fee_knowledge() -> int:
     return removed
 
 
+def handbook_index_problem(collection, handbook_dir: Path) -> str | None:
+    """Why the vector index does not hold the current handbook text, or None when it does.
+
+    Read from the index itself: every registered handbook file must have chunks stamped with its current
+    source_version (and no other), and no chunk with its title may lack that stamp (a legacy index). Blocking
+    Chroma calls: run it through app.db.chroma.run_chroma from async code."""
+    try:
+        from scripts.ingest_handbook_docs import HANDBOOK_DOCS, file_version
+    except Exception as err:
+        return f"handbook registry unavailable ({err})"
+    for spec in HANDBOOK_DOCS:
+        path = handbook_dir / spec["file"]
+        if not path.exists():
+            continue
+        current = file_version(path.read_bytes())
+        by_file = collection.get(where={"source_file": spec["file"]}, include=["metadatas"]) or {}
+        versions = {(m or {}).get("source_version") for m in by_file.get("metadatas") or []}
+        if versions != {current}:
+            return f"{spec['file']} is not indexed at its current version"
+        legacy = set((collection.get(where={"title": spec["title"][:100]}) or {}).get("ids") or [])
+        if legacy - set(by_file.get("ids") or []):
+            return f"{spec['file']} still has chunks from an older index"
+    return None
+
+
 async def refresh_handbook_if_changed() -> bool:
     """Re-index the handbook when its files changed since the vector index was built.
 
     The vector index is only seeded when it is empty, so an edited handbook file used to leave the
     OLD text in the index for ever. A fingerprint of the handbook files is kept beside the index;
-    when it no longer matches, the handbook documents are replaced. Best effort: if the embedding
+    when it no longer matches, the index itself is checked (handbook_index_problem) and the handbook
+    documents are replaced only when it does not hold the current text. Best effort: if the embedding
     quota is exhausted the old index stays and this is retried on the next start. (The admissions
     agent does not depend on it: it reads the handbook files directly.)
     """
@@ -145,7 +171,21 @@ async def refresh_handbook_if_changed() -> bool:
     try:
         if marker.exists() and marker.read_text(encoding="utf-8").strip() == fingerprint:
             return False
-        logger.info("Handbook files changed since the last indexing; refreshing the vector index...")
+        # The marker can be stale or missing while the index is current (a fresh container, a marker that was not
+        # committed): ask the index itself before paying for embeddings (Dec 2026: every Render start re-indexed).
+        from app.db.chroma import run_chroma
+        collection = await run_chroma(lambda: get_chroma_client().get_or_create_collection(
+            name=COLLECTION_NAME, metadata={"hnsw:space": "cosine"}))
+        problem = await run_chroma(handbook_index_problem, collection, handbook_dir)
+        if problem is None:
+            logger.info("The vector index already holds the current handbook; no re-index needed.")
+            try:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(fingerprint, encoding="utf-8")
+            except OSError as marker_err:
+                logger.warning("Could not record the handbook fingerprint: %s", marker_err)
+            return False
+        logger.info("Handbook not current in the vector index (%s); refreshing the vector index...", problem)
         from scripts.ingest_handbook_docs import ingest_handbook
         await ingest_handbook()
         marker.parent.mkdir(parents=True, exist_ok=True)
