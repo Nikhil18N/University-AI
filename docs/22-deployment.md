@@ -64,6 +64,13 @@ JWT_SECRET
      volume such as `/data/chroma_data`) is used exactly as given for every index read and write and for the
      handbook fingerprint (`handbook.sha256`), even though the repository also bundles `backend/chroma_data`;
      a relative path keeps finding the bundled index (`app/db/chroma.py: persist_dir`).
+   - **Versions (Dec 2026).** Python is **3.12** everywhere: `.python-version` (repository root and `backend/`)
+     is read by Render's native Python build and by CI (`actions/setup-python` `python-version-file`), and the
+     Dockerfile uses `python:3.12-slim`. On Render, remove any `PYTHON_VERSION` environment variable or set it to
+     `3.12` (the variable wins over the file). Libraries are pinned exactly in `backend/requirements.txt` (the
+     versions of main's last green CI run); Dependabot proposes upgrades weekly as pull requests, so a new library
+     release reaches production only after the full test suite has passed with it. Before pinning, Render built
+     with Python 3.14 and whatever library versions were newest that day, which CI had never run.
 2. **Neon.tech (Free Serverless PostgreSQL)**:
    - Provides free `DATABASE_URL` (`postgresql+asyncpg://...`).
 3. **Upstash (Free Serverless Redis)**:
