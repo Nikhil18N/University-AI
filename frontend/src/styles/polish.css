@@ -424,3 +424,16 @@
 .chat-page--widget .chat-input-disclaimer {
   font-size: 11px;
 }
+
+/* iOS Safari zooms the whole page into any text field under 16px when it is focused, and does not zoom back out.
+   Inside the widget iframe on the university site the host page's viewport tag decides, so our own
+   maximum-scale=1 cannot stop it: the zoomed page then looked wider than the phone (cards, input and footer
+   cut off on the right, header icons pushed off screen; v4.20.0 on iPhone). Every field a student can type in
+   is therefore at least 16px on phones. No student-facing field is designed larger than 16px. */
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

@@ -26,7 +26,7 @@ Rules that apply to every change (AGENTS.md):
 - The LLM stays behind the provider interface (`llm_loop`, `app/providers/`); never hardcode keys.
 - Tool arguments must come from what the student said or confirmed; side-effect tools need explicit consent.
 - Keep business logic out of route handlers; typed schemas in `app/schemas/`.
-- The disclaimer text is fixed: "SRU Buddy is an AI assistant and can make mistakes. Please verify important details." (since 1 Dec 2026)
+- The disclaimer text is fixed: "SRU Buddy is AI and can make mistakes." (since 10 Dec 2026)
 - Small PRs on a `feat/` or `fix/` branch; tests in `backend/tests/`; docs in `docs/`.
 
 Run the backend tests: `cd backend && GEMINI_API_KEY=ci-dummy-gemini-key python -m pytest -q`.

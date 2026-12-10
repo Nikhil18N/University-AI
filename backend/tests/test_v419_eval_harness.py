@@ -120,8 +120,9 @@ def test_new_telemetry_fields_reach_response_meta():
 
 
 def test_disclaimer_text_is_unchanged():
-    # wording approved by the project owner on 1 Dec 2026 (was "May contain inaccuracies. Verify with official ...")
-    text = "SRU Buddy is an AI assistant and can make mistakes. Please verify important details."
+    # wording set by the project owner on 10 Dec 2026 (before: "SRU Buddy is an AI assistant and can make mistakes.
+    # Please verify important details.", 1 Dec 2026; earlier "May contain inaccuracies. Verify with official ...")
+    text = "SRU Buddy is AI and can make mistakes."
     page = (ROOT / "frontend/src/pages/ChatPage.tsx").read_text(encoding="utf-8")
     assert text in page
 

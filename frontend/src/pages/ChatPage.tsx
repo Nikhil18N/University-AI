@@ -1518,7 +1518,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 className="sru-widget-textarea"
                 placeholder={
                   showInlineLeadForm
-                    ? "Please share your name & mobile number above to chat"
+                    ? "Share your name & number above to chat"
                     : replyTarget
                       ? t("chat.reply_placeholder")
                       : t("chat.placeholder")
@@ -1578,7 +1578,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   <line x1="12" y1="16" x2="12" y2="12" />
                   <line x1="12" y1="8" x2="12.01" y2="8" />
                 </svg>
-                SRU Buddy is an AI assistant and can make mistakes. Please verify important details.
+                SRU Buddy is AI and can make mistakes.
               </div>
               <div className="sru-widget-watermark">
                 <span className="sru-watermark-version">{APP_VERSION_LABEL}</span>
@@ -2090,7 +2090,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                     className="sru-widget-textarea"
                     placeholder={
                       showInlineLeadForm
-                        ? "Please share your name & mobile number above to chat"
+                        ? "Share your name & number above to chat"
                         : replyTarget
                       ? t("chat.reply_placeholder")
                       : t("chat.placeholder")
@@ -2143,7 +2143,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 </form>
 
                 <div className="sru-response-disclaimer" role="note">
-              SRU Buddy is an AI assistant and can make mistakes. Please verify important details.
+              SRU Buddy is AI and can make mistakes.
             </div>
             <div className="sru-widget-watermark">
                   <span className="sru-watermark-version">{APP_VERSION_LABEL}</span>
