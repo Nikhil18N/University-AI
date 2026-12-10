@@ -59,3 +59,10 @@ def test_salary_figures_are_not_fee_amounts():
     text = "- **Highest package:** ₹44 LPA\n- **First-year total:** ₹2,80,000\n"
     out, problems = answer_check.check(text, fee_result=_calc(), sources=[])
     assert out == text and problems == []
+
+
+def test_unknown_programme_still_gives_the_application_fee():
+    # "What is the application fee?" can reach the calculator with no programme; the fee is the same for all.
+    r = fees.calculate_fee("")
+    assert r["status"] == "unknown_program"
+    assert r["application_fee"] == fees.calculate_fee("btech_cse", 85)["application_fee"] == "₹1,100"

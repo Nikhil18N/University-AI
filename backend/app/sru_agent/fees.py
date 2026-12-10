@@ -754,6 +754,8 @@ def calculate_fee(program: str, percent=None, board="state_board", eapcet_rank=N
     if not key:
         return {"status": "unknown_program",
                 "ask_student": "Ask which course or branch they mean.",
+                # the same for every programme, so "what is the application fee?" is answered from here
+                "application_fee": inr(charge_amount("application_fee")),
                 "known_programs": list_programs()["programs"]}
     cleaned, err = _validate_scores(percent, eapcet_rank, jee_percentile, ib_score)
     if err:
