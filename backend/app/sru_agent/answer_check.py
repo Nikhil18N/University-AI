@@ -94,22 +94,114 @@ def _engine_amounts() -> set[int]:
 
 # A list line ("- **Other fees:** ₹20,000", "* ...", "1. ...").
 _LIST_LINE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+# A fee written in lakhs ("₹14.84 lakh", "Rs 3.4L"); not a salary ("₹6 LPA") or a stipend ("₹1.25L/month").
+_LAKH_FEE = re.compile(r"(?:₹|\brs\.?|\binr)\s?(\d+(?:\.\d+)?)\s*(?:lakhs?|lacs?|l)\b"
+                       r"(?!\s*(?:/|per\s+)\s*(?:month|mo)\b)", re.IGNORECASE)
+# Leading markup kept when a line loses its first sentence: "> ", "### ", "**Note:** " is not markup.
+_LINE_PREFIX = re.compile(r"^\s*(?:>\s*)*(?:#{1,6}\s+)?")
+# A sentence end: not "Rs." / "Dr." / "No." / "e.g." / "i.e." before a figure or a name.
+_SENTENCE_END = re.compile(r"(?<!\bRs\.)(?<!\brs\.)(?<!\bDr\.)(?<!\bNo\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<=[.!?।])\s+")
+_CALLOUT_HEAD = re.compile(r"^\s*>\s*\[![A-Za-z]+\]\s*$")
 
 
-def _drop_uncalculated_fee_lines(text: str, allowed: set[int]) -> tuple[str, list[int]]:
+def _numbers(obj) -> set[int]:
+    """Every whole number in a text or a JSON-able object ("₹3,40,000" -> 340000, 1484000 -> 1484000)."""
+    if not obj:
+        return set()
+    text = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False, default=str)
+    return {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text) if n.replace(",", "").isdigit()}
+
+
+@lru_cache(maxsize=1)
+def _fee_heads() -> frozenset[int]:
+    """Single fee heads from the circular (other fee, exam fee, bus, hostel room fees...): quoting one is not
+    computing money, even when this turn's calculation did not include it. The hostel electricity deposits are left
+    out: ₹10,000 is also what the model writes for "enrollment + exam fee" (₹5,000 + ₹5,000)."""
+    data = fees.load_data()
+    found = {int(c["amount"]) for c in data.get("charges", {}).values()
+             if isinstance(c, dict) and isinstance(c.get("amount"), (int, float))}
+    found |= {int(v) for v in fees.hostel_per_year().values() if isinstance(v, (int, float))}
+    return frozenset(a for a in found if a > 0)
+
+
+def _exact_lakh_amounts(text: str, allowed: set[int], said: str = "") -> tuple[str, list[int], dict[str, int]]:
+    """Write a fee given in lakhs as the engine's exact amount ("₹14.84 lakh" -> "₹14,84,000"). A figure that
+    matches no engine amount, or more than one, or is too rough ("₹14.8 lakh"), is not rewritten: it is returned
+    as bad, and its sentence is removed (the fee card shows the exact amount).
+
+    Returns (text, amounts rewritten, {lakh text: value} for lakh figures that match no engine amount)."""
+    rewritten, bad = [], {}
+
+    def fix(m):
+        raw = m.group(1)
+        value = round(float(raw) * 100000)
+        decimals = len(raw.split(".")[1]) if "." in raw else 0
+        if raw in re.findall(r"\d+(?:\.\d+)?", said or ""):
+            return m.group(0)   # the student's own figure ("my budget is 3 lakh")
+        # the engine's amount itself, or the only engine amount that rounds to it to the thousand ("₹14.84 lakh" for
+        # ₹14,83,900); "₹3.6 lakh" is too rough to say which amount was meant
+        match = [value] if value in allowed else sorted(
+            a for a in allowed if a >= 10000 and decimals >= 2 and round(a / 100000, decimals) == float(raw))
+        if len(match) != 1:
+            bad[m.group(0)] = value
+            return m.group(0)
+        rewritten.append(match[0])
+        return fees.inr(match[0])
+
+    return _LAKH_FEE.sub(fix, text), rewritten, bad
+
+
+def _bad_amounts(part: str, allowed: set[int], also: dict[str, int] | None) -> list[int]:
+    bad = [a for a in _amounts(part) if a not in allowed]
+    bad += [v for k, v in (also or {}).items() if k in part]
+    return bad
+
+
+def _drop_uncalculated_fee_lines(text: str, allowed: set[int], also: dict[str, int] | None = None
+                                 ) -> tuple[str, list[int]]:
     """Remove list lines quoting a rupee amount that this turn's fee calculation did not produce.
 
     The model must never compute money: a line like "Other fees & exam fee: ₹20,000" is the model adding two
     items itself. The fee card beside the answer lists every item with the engine's own amounts, so the line is
-    dropped rather than shown. Only list lines are dropped; an amount in running text gets the note instead."""
+    dropped rather than shown. `also`: lakh figures already found to match no engine amount."""
     kept, dropped = [], []
     for line in text.split("\n"):
-        bad = [a for a in _amounts(line) if a not in allowed]
+        bad = _bad_amounts(line, allowed, also)
         if bad and _LIST_LINE.match(line):
             dropped.extend(bad)
             continue
         kept.append(line)
     return "\n".join(kept), sorted(set(dropped))
+
+
+def _drop_uncalculated_fee_sentences(text: str, allowed: set[int], also: dict[str, int] | None = None
+                                     ) -> tuple[str, list[int]]:
+    """Remove sentences of running text (and table rows) quoting an amount this turn's fee calculation did not
+    produce: "Other fees and the exam fee come to ₹20,000." The fee card already shows every item."""
+    kept, dropped = [], []
+    for line in text.split("\n"):
+        if not _bad_amounts(line, allowed, also):
+            kept.append(line)
+            continue
+        prefix = _LINE_PREFIX.match(line).group(0)
+        body = line[len(prefix):]
+        sentences = _SENTENCE_END.split(body)
+        good = []
+        for sentence in sentences:
+            bad = _bad_amounts(sentence, allowed, also)
+            if bad:
+                dropped.extend(bad)
+            else:
+                good.append(sentence)
+        if good and re.search(r"\w", " ".join(good)):
+            kept.append(prefix + " ".join(good))
+    # a callout header ("> [!NOTE]") whose only line was removed
+    out = [ln for i, ln in enumerate(kept)
+           if not (_CALLOUT_HEAD.match(ln) and not (i + 1 < len(kept) and kept[i + 1].lstrip().startswith(">")))]
+    result = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")
+    if text.endswith("\n") and result:
+        result += "\n"
+    return result, sorted(set(dropped))
 
 
 # Dec 2026 (real chats): "verify cheyyachu **start_guided_check** dwara", "...eligibility kanna takkuva undi
@@ -140,9 +232,10 @@ def scrub_tool_names(text: str) -> tuple[str, bool]:
 
 
 def check(text: str, *, fee_result: dict | None = None, sources: list | None = None,
-          said: str = "") -> tuple[str, list[str]]:
+          said: str = "", fee_sources: list | None = None) -> tuple[str, list[str]]:
     """(text to send, problems found). `sources`: strings or JSON-able objects verified for this turn.
-    `said`: the student's message (amounts they typed may be repeated)."""
+    `said`: the student's message (amounts they typed may be repeated). `fee_sources`: what the fee engine
+    produced this turn besides `fee_result` (fee note, fee tool results, fee cards)."""
     if not text:
         return text, []
     problems = []
@@ -168,16 +261,33 @@ def check(text: str, *, fee_result: dict | None = None, sources: list | None = N
 
         out = _PCT_SCHOLARSHIP.sub(fix, out)
     # what the student typed, with or without a rupee sign ("my budget is 3,00,000")
-    turn_verified = {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", said or "") if n.replace(",", "").isdigit()}
+    typed = _numbers(said)
+    turn_verified = set(typed)
     for src in list(sources or []) + ([fee_result] if fee_result else []):
         turn_verified |= _amounts(src if isinstance(src, str) else json.dumps(src, ensure_ascii=False, default=str))
     if fee_result and fee_result.get("status") == "ok":
-        # A fee was calculated this turn: the answer's amounts must be this turn's, not any figure that happens
-        # to be somewhere in the fee data (Dec 2026: "₹15,000 + ₹5,000" written as "₹20,000" passed that way).
-        out, dropped = _drop_uncalculated_fee_lines(out, turn_verified)
+        # A fee was calculated this turn: every amount in the answer must be the engine's, not a figure from a
+        # handbook passage or one that happens to be somewhere in the fee data (Dec 2026: "₹15,000 + ₹5,000"
+        # written as "₹20,000" passed that way, first in a list line, then in running text and as "₹14.8 lakh").
+        engine = typed | _numbers(fee_result) | _fee_heads()
+        for src in fee_sources or []:
+            engine |= _numbers(src)
+        out, rewritten, bad_lakh = _exact_lakh_amounts(out, engine, said)
+        if rewritten:
+            problems.append("lakh amounts written out exactly: " + ", ".join(fees.inr(a) for a in rewritten[:5]))
+        out, dropped = _drop_uncalculated_fee_lines(out, engine, also=bad_lakh)
+        trimmed, dropped_text = _drop_uncalculated_fee_sentences(out, engine, also=bad_lakh)
+        if dropped_text and re.search(r"\w", trimmed):
+            out = trimmed
+            dropped += dropped_text
+        elif dropped_text:
+            # nothing would be left: keep the answer, flagged, rather than send an empty one
+            problems.append("unverified amounts: " + ", ".join(fees.inr(a) for a in dropped_text[:5]))
+            return out.rstrip() + NOTE.format(phone=config.ADMISSIONS_PHONE), problems
         if dropped:
             problems.append("amounts not from this fee calculation removed: "
-                            + ", ".join(fees.inr(a) for a in dropped[:5]))
+                            + ", ".join(fees.inr(a) for a in sorted(set(dropped))[:5]))
+        turn_verified |= engine
     verified = set(_fee_data_amounts()) | turn_verified
     unknown = sorted(a for a in _amounts(out) if a not in verified)
     if unknown:

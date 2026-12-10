@@ -25,3 +25,25 @@ still did it in 2 to 3 runs out of 8, writing ₹20,000, ₹25,000 or ₹10,000.
 - `backend/tests/test_fee_answer_engine_amounts.py` (7 tests).
 - Real model, `tool-with-marks` 8 times: 8 of 8 passed. The check removed a made-up line in 3 of them.
 - Full PR subset with the stream-cut fix (`docs/73`) merged in: gate PASSED with 0 wrong fee amounts.
+
+## Follow-up: running text and lakh figures (PR #107)
+The live eval failed `fee-btech-cse` ("What is the fee for B.Tech CSE?") once: the answer quoted a rupee amount the
+calculation did not produce, and the self-check let it through. Three gaps were left open by the fix above:
+- an amount in **running text** was only checked against all of the fee data, so a made-up sum such as ₹20,000
+  passed when it sat in a sentence rather than a list line;
+- a list line's amount counted as verified when it appeared in a **handbook passage** or other evidence, which is
+  not the calculator's output;
+- a fee written in **lakhs** ("₹14.8 lakh") was never checked at all (lakh figures were treated like salaries).
+
+Now, when a fee was calculated this turn, `answer_check.check(..., fee_sources=...)` allows only amounts from the
+calculation, the turn's other fee-engine results (fee note, `compare_programs`, `get_special_concessions`, ...),
+single fee heads from the circular (other fee, bus, hostel rooms; not the ₹10,000 deposit) and numbers the student typed:
+- a lakh figure that is an engine amount (to the thousand) is written out exactly ("₹14.84 lakh" -> ₹14,84,000);
+  a rougher or unknown one is treated as made up;
+- a list line or a sentence with a made-up amount is removed (the fee card shows every item); if nothing would be
+  left, the answer keeps the "couldn't verify" note instead;
+- salaries and funding ("₹51 LPA", "₹76+ Cr", "₹1.25L/month") are still not fee amounts.
+
+Tests: `backend/tests/test_fee_answer_engine_amounts.py` (13 tests). Real model after the fix: 4 fee answers, one
+made-up line (₹20,000) removed; a ₹10,000 "enrollment + exam fee" sum seen in another run is now removed too
+(the hostel electricity deposit, also ₹10,000, is not counted as a fee head).

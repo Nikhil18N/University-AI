@@ -1378,6 +1378,22 @@ def _turn_fee_result(turn_evidence: list, prefetched_fee: dict | None) -> dict |
     return prefetched_fee
 
 
+# Tools whose results come from the fee engine (fees.py): a fee answer may quote their amounts.
+_FEE_ENGINE_TOOLS = frozenset({"calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate",
+                               "get_program_info", "list_programs"})
+
+
+def _fee_engine_sources(turn_evidence: list, fee_note: str | None = None, cards: list | None = None) -> list:
+    """What the fee engine produced this turn: the fee note, fee tool results and the cards. When a fee was
+    calculated, the answer's amounts must come from these, never from a handbook passage (Dec 2026 live eval)."""
+    out: list = [fee_note or ""]
+    out += [item.get("result") for item in turn_evidence or []
+            if isinstance(item, dict) and item.get("tool") in _FEE_ENGINE_TOOLS]
+    if cards:
+        out.append(cards)
+    return out
+
+
 def _fee_overview_question(text: str) -> bool:
     """An overview or several programmes in one fee question: answered with the fees, not an evaluation."""
     if _FEE_OVERVIEW.search(text or ""):
@@ -4586,7 +4602,8 @@ async def _run_turn(
                                 seg = citations.strip_markers(seg)
                                 checked_seg, seg_probs = answer_check.check(
                                     seg, fee_result=_turn_fee_result(turn_evidence, prefetched_fee),
-                                    sources=ev_sources, said=message)
+                                    sources=ev_sources, said=message,
+                                    fee_sources=_fee_engine_sources(turn_evidence, fee_note))
                                 if not seg_probs:
                                     _, seg_probs = await answer_check.check_people(checked_seg, evidence=ev_sources)
                                 if not seg_probs and checked_seg == seg and not ai_guard.leak_reason(streamed) and not _has_unasked_fee_block(seg):
@@ -4749,7 +4766,8 @@ async def _run_turn(
             safe_tail = ""
             if tail and not ai_guard.leak_reason(streamed):
                 checked_tail, tail_probs = answer_check.check(
-                    tail, fee_result=_turn_fee_result(turn_evidence, prefetched_fee), sources=ev_sources, said=message)
+                    tail, fee_result=_turn_fee_result(turn_evidence, prefetched_fee), sources=ev_sources, said=message,
+                    fee_sources=_fee_engine_sources(turn_evidence, fee_note))
                 if not tail_probs:
                     _, tail_probs = await answer_check.check_people(checked_tail, evidence=ev_sources)
                 if not tail_probs and checked_tail == tail and not _has_unasked_fee_block(tail):
@@ -4857,7 +4875,8 @@ async def _run_turn(
                          and isinstance(c.get("data"), dict)), None)
         evidence = [passages, fee_note or "", faculty_note or "", facts_note or "", cards, *turn_evidence]
         final, problems = answer_check.check(final, fee_result=fee_card or _turn_fee_result(turn_evidence, prefetched_fee),
-                                             sources=evidence, said=message)
+                                             sources=evidence, said=message,
+                                             fee_sources=_fee_engine_sources(turn_evidence, fee_note, cards))
         turn_telemetry.verification_failures += len(problems or [])
         final, people_problems = await answer_check.check_people(final, evidence=evidence)
         problems += people_problems
