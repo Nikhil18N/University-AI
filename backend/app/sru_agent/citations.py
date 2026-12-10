@@ -38,8 +38,16 @@ _ANY_ID = rf"(?:{_ID}|{_FACT_ID}|{_FILE_REF})"
 _ANY_MARKER = re.compile(rf"[ \t]?\[(?:source:\s*)?({_ANY_ID}(?:\s*[,;|]\s*(?:source:\s*)?{_ANY_ID})*)\]",
                          re.IGNORECASE)
 _MARKER = _ANY_MARKER
-# an unfinished "[P3f", "[fact.rank", "[12_strengths_fa" at the end of the live text: held back until it closes
-_OPEN_BRACKET_TAIL = re.compile(r"\[(?:source:\s*)?(?:[a-z0-9_.\-]+(?:\s*[,;|]\s*(?:source:\s*)?)?)*$",
+# What may follow an unfinished "[" at the end of the live text ("[P3f", "[fact.rank", "[12_strengths_fa",
+# "[Pa3f1, P"): ids separated by , ; | with an optional "source:" before each. It is held back until it closes.
+# Dec 2026: the old form "\[(?:source:\s*)?(?:[a-z0-9_.\-]+(?:SEP)?)*$" could split a long id in every possible way
+# before failing, so one cited handbook file name such as "[12_strengths_faculty_and_visits_nov2026.md]" in a streamed
+# answer kept the event loop busy for hours and froze the server for every student. Here an id can only end at a
+# separator or at the end of the text, so each character is read one way; it matches exactly what the old form did
+# ("\n?": the old "$" also matched before one final newline).
+_TAIL_ID = r"[a-z0-9_.\-]+"
+_TAIL_SEP = r"\s*[,;|]\s*(?:source:\s*)?"
+_OPEN_BRACKET_TAIL = re.compile(rf"(?:source:\s*)?(?:{_TAIL_ID}(?:{_TAIL_SEP}{_TAIL_ID})*(?:{_TAIL_SEP})?)?\n?",
                                 re.IGNORECASE)
 
 
@@ -55,8 +63,9 @@ def strip_markers(text: str) -> str:
 def safe_stream_cut(text: str, limit: int) -> int:
     """Where live text may be cut so a half-written [Pxxxx] marker is never shown."""
     head = text[:limit]
-    m = _OPEN_BRACKET_TAIL.search(head, max(0, limit - 160))
-    return m.start() if m else limit
+    # Only the last "[" can open a tail that runs to the end ("[" is not an id character), so check just that one.
+    start = head.rfind("[", max(0, limit - 160))
+    return start if start >= 0 and _OPEN_BRACKET_TAIL.fullmatch(head, start + 1) else limit
 
 
 # ---- claims ---------------------------------------------------------------------------------------------------
