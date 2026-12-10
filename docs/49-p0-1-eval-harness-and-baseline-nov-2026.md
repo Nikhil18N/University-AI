@@ -10,7 +10,7 @@ paths only; turns the model answered went to a stand-in model and were not score
 | Runner | `evals/run_eval.py` | Runs each item through `run_agent` exactly like `/api/v1/agent/stream`. Resumable (`--resume`), quota-aware (stops and reports **INCOMPLETE**, exit 2), busy replies recorded as errors and re-run (`--retry-errors`), tokens kept separately (input, cached, output, reasoning), model and embedding calls, tool calls **with arguments** (invented-argument check), optional judge, cost from `evals/pricing.json`, phone numbers masked. `--rescore` / `--rejudge` re-grade stored answers without asking the agent again. |
 | Judge | `backend/prompts/eval_judge.md` (versioned) | Grades faithfulness against the cited handbook excerpt: verdict, contradictions, unsupported claims, language match. Run with a different model from the one answering. |
 | promptfoo | `evals/promptfoo/` | The same golden set against a running backend (single-turn items). |
-| CI | `.github/workflows/live-eval.yml` | 50-question live check with the dedicated `GEMINI_EVAL_API_KEY` secret. Never runs for forks. A missing key or a quota stop **fails** the job. |
+| CI | `.github/workflows/live-eval.yml` | 50-question live check with the dedicated `GEMINI_EVAL_API_KEY` secret. Never runs for forks. A missing key, a quota stop, the 25-minute run limit or a stuck run **fails** the job; one run uses the key at a time; progress is printed per item (docs/72-live-eval-time-limit-dec-2026.md). |
 | Telemetry | `turn_telemetry.response_meta` (no schema change) | Model calls, round latencies, tool latency per tool, failed model calls, recovery, verification failures (P0-2 adds dropped arguments). |
 
 ## Baseline: `main` + the beta tag, before any P0 fix (run `20261130-0517-all`)

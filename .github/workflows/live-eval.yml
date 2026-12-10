@@ -5,13 +5,25 @@ name: Live model eval
 #
 # Secret: GEMINI_EVAL_API_KEY - a dedicated TESTING key (not the production key), with its own quota limits.
 # Pull requests from forks never receive secrets: this job does not run for them.
-# A run that is missing the key, or that stops on quota, FAILS. It is never reported as passed.
+# A run that is missing the key, or that stops on quota or the time limit, FAILS. It is never reported as passed.
 #
 # Gate (evals/run_eval.py, Dec 2026 audit finding 12): a complete run passes only at or above the accepted baseline's
 # minimum pass rate in evals/baseline.json (PR subset: 86% = baseline 96% from run 20261130-0951-pr minus a 10-point
 # noise allowance), with NO wrong fee amount and NO unconsented action (each fails on its own). A subset without an
 # accepted baseline is flagged and uses a 50% floor. The repository variable EVAL_MIN_PASS can only raise the bar.
-# Exit codes: 0 passed, 1 failed, 2 incomplete (quota), 3 skipped (no key).
+# Exit codes: 0 passed, 1 failed, 2 incomplete (quota or time limit), 3 skipped (no key), 124 stuck (see below).
+#
+# Time (Dec 2026): a normal run takes about 7 minutes (50 items of ~3 s plus a 4 s pause). Progress
+# ([n/50] id: PASS (3.1s)) is printed as each item finishes. Two limits, so the job never ends as a blank "cancelled":
+#   * the eval stops itself after EVAL_MAX_MINUTES and reports INCOMPLETE with what it scored;
+#   * if the agent blocks the event loop (synchronous code that never yields), the eval cannot stop itself, so
+#     `timeout` stops it 3 minutes later; it prints every thread's stack first and the job reports STUCK.
+# Runs #54-#57 were cancelled at 40 minutes with no output: the stream-cut regex froze on a cited handbook file name
+# (docs/73-stream-cut-freeze-dec-2026.md); see docs/72-live-eval-time-limit-dec-2026.md.
+#
+# One run at a time uses the testing key (job concurrency group below). GitHub keeps only the NEWEST waiting run in a
+# group: when a third run queues behind a running one, the older waiting run is cancelled (shown grey, not passed);
+# re-run it from Actions if it is still needed. A new push to the same PR still cancels that PR's older run.
 
 on:
   pull_request:
@@ -60,6 +72,9 @@ jobs:
     if: needs.key-check.outputs.has_key == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    concurrency:
+      group: live-eval-testing-key
+      cancel-in-progress: false
 
     services:
       postgres:
@@ -91,6 +106,8 @@ jobs:
       AUTO_CREATE_SCHEMA: "true"
       GEMINI_API_KEY: ${{ secrets.GEMINI_EVAL_API_KEY }}
       EVAL_MIN_PASS: ${{ vars.EVAL_MIN_PASS }}
+      # The eval stops itself here (INCOMPLETE, exit 2, results kept), well before timeout-minutes cancels the job.
+      EVAL_MAX_MINUTES: "25"
 
     steps:
       - uses: actions/checkout@v5
@@ -125,7 +142,12 @@ jobs:
           set +e
           extra=""
           if [ -n "$EVAL_MIN_PASS" ]; then extra="--min-pass $EVAL_MIN_PASS"; fi
-          python evals/run_eval.py --subset "${{ github.event.inputs.subset || 'pr' }}" --pause 4 $extra 2>&1 | grep -v -E "^(INFO|DEBUG)| INFO | DEBUG " | tail -200
+          # -u and --line-buffered: each "[n/50] id: PASS (3.1s)" line shows in the log as soon as the item finishes.
+          # timeout: 3 minutes after the eval's own limit, for a run whose event loop is blocked (exit 124, stack
+          # printed); --kill-after in case it does not stop on SIGTERM.
+          timeout --kill-after=30 $(( EVAL_MAX_MINUTES * 60 + 180 )) \
+            python -u evals/run_eval.py --subset "${{ github.event.inputs.subset || 'pr' }}" --pause 4 $extra 2>&1 \
+            | grep --line-buffered -v -E "^(INFO|DEBUG)| INFO | DEBUG "
           code=${PIPESTATUS[0]}
           echo "code=$code" >> "$GITHUB_OUTPUT"
           exit $code
@@ -155,8 +177,9 @@ jobs:
           case "${{ steps.eval.outputs.code }}" in
             0) echo "Result: PASSED." >> "$GITHUB_STEP_SUMMARY" ;;
             1) echo "Result: FAILED (below the baseline minimum, a wrong fee amount, or an unconsented action)." >> "$GITHUB_STEP_SUMMARY" ;;
-            2) echo "Result: INCOMPLETE: the run stopped on quota. Not passed." >> "$GITHUB_STEP_SUMMARY" ;;
+            2) echo "Result: INCOMPLETE: the run stopped early (quota or the ${EVAL_MAX_MINUTES}-minute limit; the reason is above). Not passed." >> "$GITHUB_STEP_SUMMARY" ;;
             3) echo "Result: SKIPPED: no model key. Not passed." >> "$GITHUB_STEP_SUMMARY" ;;
+            124|137) echo "Result: STUCK: the agent stopped responding (event loop blocked) and the run was stopped; the thread stacks at the end of the eval step's log show where. Not passed." >> "$GITHUB_STEP_SUMMARY" ;;
           esac
 
       - name: Keep the results
