@@ -131,7 +131,7 @@ def welcome_brief(state_name: str, parent: bool) -> str:
     note = {"home": "the university's own state", "international": "outside India: do not guess the country",
             "out_of_state": "a different state from the university's (Telangana)"}.get(category or "", "")
     cue = home_states.GREETING_CUES.get(state_name) or "none"
-    return (load_prompt("home_state_welcome_v1")
+    return (load_prompt("home_state_welcome_v2")
             .replace("{{STATE}}", state_name if category != "international" else "Outside India")
             .replace("{{CATEGORY_NOTE}}", note)
             .replace("{{WHO}}", "a parent asking for their child" if parent else "the student")

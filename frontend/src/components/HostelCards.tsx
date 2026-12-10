@@ -1,5 +1,17 @@
 import { useId, useMemo, useRef, useState } from "react";
 import "./HostelCards.css";
+import { getUiLocale, loadCatalog, translate, useI18n, type Locale } from "../i18n";
+
+/** docs/75: a card's words in the language and script of the reply it came with (else the chat's UI language).
+ * English keeps the card's own text; other languages use the reviewed catalogue, English when a text is missing. */
+function useCardText(card: any) {
+  useI18n();
+  const locale: Locale =
+    card && card.language ? { language: card.language, script: card.script || "Latn" } : getUiLocale();
+  if (locale.language !== "en") void loadCatalog(locale);
+  return (key: string, fallback?: string) =>
+    locale.language === "en" ? fallback || translate(key, locale) : translate(key, locale);
+}
 
 /** The home state form's answer, sent as structured data (`home_state` on /api/v1/agent/stream, docs/74). */
 export type HomeStatePayload = {
@@ -38,6 +50,7 @@ export function HomeStateFormCard({
   card: any;
   onSelect?: (text: string, payload?: HomeStatePayload) => void;
 }) {
+  const tx = useCardText(card);
   const options: StateOption[] = useMemo(() => (Array.isArray(card.options) ? card.options : []), [card.options]);
   const initial = options.find((o) => o.name === card.selected) || null;
   const [query, setQuery] = useState<string>(initial ? initial.name : "");
@@ -134,15 +147,15 @@ export function HomeStateFormCard({
         </span>
         <div>
           <h4 className="hs-title" id={`${labelId}-title`}>
-            {card.title || "Let's get to know you better"}
+            {tx("home_state_form.title", card.title)}
           </h4>
-          <p className="hs-subtitle">{card.subtitle || "Personalized hostel assistance"}</p>
+          <p className="hs-subtitle">{tx("home_state_form.subtitle", card.subtitle)}</p>
         </div>
       </div>
-      {card.description && <p className="hs-desc">{card.description}</p>}
+      {card.description && <p className="hs-desc">{tx("home_state_form.description", card.description)}</p>}
 
       <label className="hs-label" id={labelId} htmlFor={`hs-input-${uid}`}>
-        {card.label || "Home state"}
+        {tx("home_state_form.label", card.label)}
       </label>
       <div className={`hs-combo ${open ? "is-open" : ""}`}>
         <input
@@ -156,7 +169,7 @@ export function HomeStateFormCard({
           aria-controls={listId}
           aria-activedescendant={open && filtered[active] ? `${listId}-${filtered[active].code}` : undefined}
           aria-invalid={Boolean(query && !valid && !open)}
-          placeholder={card.placeholder || "Select your state"}
+          placeholder={tx("home_state_form.placeholder", card.placeholder)}
           autoComplete="off"
           value={query}
           disabled={disabled}
@@ -213,13 +226,13 @@ export function HomeStateFormCard({
 
       <div className="hs-actions">
         <button type="submit" className="hs-continue" disabled={!valid || disabled}>
-          {card.continue_label || "Continue"}
+          {tx("home_state_form.continue", card.continue_label)}
         </button>
         <button type="button" className="hs-link" disabled={disabled} onClick={later}>
-          {card.later_label || "Maybe later"}
+          {tx("home_state_form.later", card.later_label)}
         </button>
       </div>
-      <p className="hs-privacy">{card.privacy_note || "Used to personalize your university guidance."}</p>
+      <p className="hs-privacy">{tx("home_state_form.privacy", card.privacy_note)}</p>
     </form>
   );
 }
@@ -262,16 +275,17 @@ export function HomeAwayCard({
   onSelect?: (text: string, payload?: HomeStatePayload) => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
+  const tx = useCardText(card);
   const from = card.from || {};
   const to = card.to || { name: "SR University", place: "Warangal, Telangana" };
   const actions: { key: string; title: string; description: string; prompt: string }[] = card.actions || [];
   const sameState = card.category === "home";
 
   return (
-    <section className="rich-card ha-card" aria-label={card.title || "Your Home Away From Home"}>
+    <section className="rich-card ha-card" aria-label={tx("home_away.title", card.title)}>
       <header className="ha-head">
-        <h4 className="ha-title">{card.title || "Your Home Away From Home"}</h4>
-        <p className="ha-subtitle">{card.subtitle}</p>
+        <h4 className="ha-title">{tx("home_away.title", card.title)}</h4>
+        <p className="ha-subtitle">{tx("home_away.subtitle", card.subtitle)}</p>
       </header>
 
       <div className="ha-journey" role="img"
@@ -281,7 +295,11 @@ export function HomeAwayCard({
             <LocationIcon size={16} />
           </span>
           <span className="ha-stop-name">{from.name}</span>
-          <span className="ha-stop-note">{from.label || "Your home"}</span>
+          <span className="ha-stop-note">
+            {card.category === "international"
+              ? tx("home_away.your_home_country", from.label)
+              : tx("home_away.your_home", from.label)}
+          </span>
         </div>
         <svg className={`ha-path ${sameState ? "is-short" : ""}`} viewBox="0 0 200 40" preserveAspectRatio="none"
           aria-hidden="true" focusable="false">
@@ -301,7 +319,10 @@ export function HomeAwayCard({
       </div>
 
       {card.greeting && <p className="ha-greeting">{card.greeting}</p>}
-      {card.message && <p className="ha-message">{card.message}</p>}
+      {/* docs/75: the greeting is localised by the server (lingo.localize); the fixed texts by the catalogue */}
+      {card.message && (
+        <p className="ha-message">{tx(`home_away.message.${card.category || "out_of_state"}`, card.message)}</p>
+      )}
 
       <div className="ha-actions" role="group" aria-label="Plan your hostel life">
         {actions.map((a) => (
@@ -322,8 +343,8 @@ export function HomeAwayCard({
               </svg>
             </span>
             <span className="ha-action-text">
-              <span className="ha-action-title">{a.title}</span>
-              <span className="ha-action-desc">{a.description}</span>
+              <span className="ha-action-title">{tx(`home_away.action.${a.key}.title`, a.title)}</span>
+              <span className="ha-action-desc">{tx(`home_away.action.${a.key}.description`, a.description)}</span>
             </span>
           </button>
         ))}
@@ -335,7 +356,7 @@ export function HomeAwayCard({
         disabled={!onSelect}
         onClick={() => onSelect?.(card.change_prompt || "Change my home state", { home_state: { choice: "change" } })}
       >
-        {card.change_label || "Change state"}
+        {tx("home_away.change_state", card.change_label)}
       </button>
     </section>
   );

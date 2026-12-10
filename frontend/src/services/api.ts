@@ -41,9 +41,23 @@ export interface ChatResponse {
   answer: string;
   sources: SourceReference[];
   suggestions?: string[];
+  /** docs/75: the label shown for a chip (its value, the key, is what is sent back when it is tapped). */
+  suggestion_labels?: Record<string, string>;
+  /** docs/75: the language and script this reply used. */
+  language?: TurnLanguage | null;
   cards?: any[];
   flow?: any;
   model?: string;
+}
+
+export interface TurnLanguage {
+  language: string;
+  script: string;
+  source: string;
+  detected?: string | null;
+  confidence?: number;
+  mixed?: boolean;
+  status?: string;
 }
 
 export interface MessageData {
@@ -52,6 +66,7 @@ export interface MessageData {
   content: string;
   sources?: SourceReference[];
   suggestions?: string[];
+  suggestion_labels?: Record<string, string>;
   cards?: any[];
   flow?: any;
   model?: string;
@@ -965,6 +980,11 @@ export interface ProspectiveLeadItem {
   hostel_interested?: boolean;
   hostel_interest_at?: string | null;
   state_captured_at?: string | null;
+  // adaptive language (docs/75): preferred_* were chosen by the student; last_detected_language is automatic
+  preferred_language?: string | null;
+  preferred_script?: string | null;
+  last_detected_language?: string | null;
+  language_preference_updated_at?: string | null;
 }
 
 /** Lead filters added with the hostel insights (docs/74). Dates are YYYY-MM-DD (whole days, local time). */
@@ -973,9 +993,11 @@ export interface LeadHostelFilters {
   hostel: "all" | "yes" | "no";
   dateFrom: string;
   dateTo: string;
+  /** Chosen language: "all", "not_selected" or a language code (docs/75). */
+  language?: string;
 }
 
-export const DEFAULT_LEAD_HOSTEL_FILTERS: LeadHostelFilters = { homeState: "all", hostel: "all", dateFrom: "", dateTo: "" };
+export const DEFAULT_LEAD_HOSTEL_FILTERS: LeadHostelFilters = { homeState: "all", hostel: "all", dateFrom: "", dateTo: "", language: "all" };
 
 function dayBound(day: string, end: boolean): string | undefined {
   if (!day) return undefined;
@@ -987,6 +1009,7 @@ function hostelFilterParams(f: LeadHostelFilters | undefined, out: URLSearchPara
   if (!f) return out;
   if (f.homeState && f.homeState !== "all") out.set("home_state", f.homeState);
   if (f.hostel !== "all") out.set("hostel_interested", f.hostel === "yes" ? "true" : "false");
+  if (f.language && f.language !== "all") out.set("preferred_language", f.language);
   const from = dayBound(f.dateFrom, false);
   const to = dayBound(f.dateTo, true);
   if (from) out.set("date_from", from);
@@ -1364,4 +1387,94 @@ export function fetchCopilotDraft(adminKey: string, leadId: string) {
   return adminJson<{ lead_id: string; text: string; whatsapp_url?: string | null }>(
     adminKey, `/copilot/draft/${encodeURIComponent(leadId)}`
   );
+}
+
+
+// ---- Adaptive Language Intelligence (docs/75) --------------------------------------------------------------------
+export interface LanguagePreferences {
+  preferred_language: string | null;
+  preferred_script: string;
+  auto_language_switch: boolean;
+  language_lock?: boolean;
+  language_preference_updated_at?: string | null;
+  last_detected_language?: string | null;
+  onboarding?: "completed" | "skipped" | null;
+  preferred_language_other?: string | null;
+}
+
+export async function fetchLanguagePreferences(sessionId: string): Promise<LanguagePreferences> {
+  const res = await fetch(`${API_BASE}/api/v1/agent/language-preferences?session_id=${encodeURIComponent(sessionId)}`);
+  if (!res.ok) throw new Error("Could not load your language settings");
+  return (await res.json()).preferences;
+}
+
+export async function saveLanguagePreferences(
+  sessionId: string,
+  changes: {
+    preferred_language?: string | null;
+    preferred_script?: string;
+    auto_language_switch?: boolean;
+    custom_language?: string;
+    onboarding?: "completed" | "skipped";
+    source?: "onboarding" | "settings";
+    conversation_id?: string | null;
+  },
+): Promise<LanguagePreferences> {
+  const body: Record<string, unknown> = { session_id: sessionId, ...changes };
+  if ("preferred_language" in changes) body.preferred_language = changes.preferred_language || "auto";
+  const res = await fetch(`${API_BASE}/api/v1/agent/language-preferences`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error("Could not save your language settings");
+  return (await res.json()).preferences;
+}
+
+export interface LanguageInsights {
+  explicit_users: number;
+  users_without_explicit: number;
+  active_users: number;
+  by_language: { code: string; name: string; count: number }[];
+  detected_languages: { code: string; name: string; count: number }[];
+  reply_languages: { code: string; name: string; turns: number }[];
+  scripts: { roman: number; native: number };
+  modes: { auto: number; locked: number };
+  by_state: { state: string; total: number; languages: { code: string; name: string; count: number }[] }[];
+  trend: { date: string; languages: Record<string, number> }[];
+  changes: { from: string; from_name: string; to: string; to_name: string; count: number }[];
+  change_sources: Record<string, number>;
+  total_changes: number;
+}
+
+export interface LanguageInsightFilters {
+  dateFrom?: string;
+  dateTo?: string;
+  language?: string;
+  homeState?: string;
+}
+
+function languageInsightQuery(f: LanguageInsightFilters): string {
+  const q = new URLSearchParams();
+  if (f.dateFrom) q.set("date_from", new Date(f.dateFrom + "T00:00:00").toISOString());
+  if (f.dateTo) q.set("date_to", new Date(f.dateTo + "T23:59:59").toISOString());
+  if (f.language && f.language !== "all") q.set("language", f.language);
+  if (f.homeState && f.homeState !== "all") q.set("home_state", f.homeState);
+  return q.toString();
+}
+
+export async function fetchLanguageInsights(adminKey: string, f: LanguageInsightFilters): Promise<LanguageInsights> {
+  const res = await fetch(`${API_BASE}/api/v1/admin/language-insights?${languageInsightQuery(f)}`, {
+    headers: { "X-Admin-Key": adminKey },
+  });
+  if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "Not authorised" : "Could not load language insights");
+  return res.json();
+}
+
+export async function exportLanguageInsights(adminKey: string, f: LanguageInsightFilters): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/api/v1/admin/language-insights/export?${languageInsightQuery(f)}`, {
+    headers: { "X-Admin-Key": adminKey },
+  });
+  if (!res.ok) throw new Error("Could not export");
+  return res.blob();
 }

@@ -32,3 +32,14 @@ states represented, not provided and the state completion rate; a schematic tile
 filter the leads), the top states and Telangana vs out-of-state, for the last 7 or 30 days, all time or custom dates.
 The leads table shows each lead's home state and hostel interest (with their times); filters for home state, hostel
 interest and dates apply to the table and to Export CSV, which has the four new columns.
+
+## Language & Regional Insights (Dec 2026, docs/75)
+
+Admin > Leads, under the hostel section: students who chose a language, chatting students without a choice, students
+who chatted, preference changes; preferred languages (chosen) beside languages detected in messages (automatic),
+reply script (English letters vs native), mode (adapt vs locked), preference changes and their source, reply
+languages per day (top three + Other, table view, hover values), language by home state with search; filters for
+7 / 30 days / all time / custom dates, language and home state; CSV export. Only database rows are shown: nothing is
+estimated or filled in. The leads table shows the chosen language and script with its date, and the detected
+language labelled as detected; a Preferred Language filter reaches the list and the CSV. Language is never used to
+infer ethnicity, religion, culture or admission suitability.

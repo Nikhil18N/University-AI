@@ -32,6 +32,8 @@ interface Props {
   content: string;
   sources?: any[];
   suggestions?: string[];
+  /** docs/75: the label shown for each chip, in the student's language; the chip still sends its own text. */
+  suggestionLabels?: Record<string, string>;
   cards?: any[];
   flow?: any;
   messageId?: string;
@@ -60,6 +62,7 @@ function MessageBubble({
   role,
   content,
   suggestions,
+  suggestionLabels,
   cards,
   flow,
   messageId,
@@ -312,7 +315,8 @@ function MessageBubble({
             <div className="suggestion-chips-list">
               {suggestions.map((suggestion, idx) => {
                 const cleanSuggestion = suggestion.replace(/Ask admissions to call me/gi, "Ask counsellor to call me");
-                const { icon, label } = parseSuggestionChip(cleanSuggestion);
+                const shown = suggestionLabels?.[suggestion] || cleanSuggestion;
+                const { icon, label } = parseSuggestionChip(shown);
                 return (
                   <button
                     key={idx}
@@ -322,8 +326,8 @@ function MessageBubble({
                       if (!isBusy) onSuggestionClick?.(cleanSuggestion);
                     }}
                     type="button"
-                    title={cleanSuggestion}
-                    aria-label={cleanSuggestion}
+                    title={shown}
+                    aria-label={shown}
                   >
                     {icon && <span className="suggestion-chip-icon">{icon}</span>}
                     {(() => {
@@ -424,6 +428,7 @@ const areMessagePropsEqual = (previous: Props, next: Props): boolean =>
   previous.content === next.content &&
   previous.sources === next.sources &&
   previous.suggestions === next.suggestions &&
+  previous.suggestionLabels === next.suggestionLabels &&
   previous.cards === next.cards &&
   previous.flow === next.flow &&
   previous.messageId === next.messageId &&

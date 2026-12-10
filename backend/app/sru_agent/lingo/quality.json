@@ -1,0 +1,142 @@
+{
+ "_about": "Measured by evals/language/run_language_eval.py on the production model. Only measured pairs are listed; anything else keeps its default (scheduled: beta, regional: limited).",
+ "model": "gemini-3.5-flash-lite",
+ "generated_at": "2026-12-10T05:24:05+00:00",
+ "thresholds": {
+  "script": 1.0,
+  "facts": 1.0,
+  "language": 0.9,
+  "limit_below": 0.67,
+  "min_cases_supported": 3
+ },
+ "languages": {
+  "bn": {
+   "scripts": {
+    "Beng": "beta"
+   }
+  },
+  "gu": {
+   "scripts": {
+    "Gujr": "beta"
+   }
+  },
+  "hi": {
+   "scripts": {
+    "Deva": "beta"
+   },
+   "status": "beta"
+  },
+  "kn": {
+   "scripts": {
+    "Knda": "beta"
+   },
+   "status": "beta"
+  },
+  "ml": {
+   "scripts": {
+    "Mlym": "beta"
+   },
+   "status": "beta"
+  },
+  "mr": {
+   "scripts": {
+    "Deva": "beta"
+   },
+   "status": "beta"
+  },
+  "ta": {
+   "scripts": {
+    "Taml": "beta"
+   },
+   "status": "beta"
+  },
+  "te": {
+   "scripts": {
+    "Telu": "beta"
+   },
+   "status": "beta"
+  },
+  "ur": {
+   "scripts": {
+    "Arab": "beta"
+   }
+  }
+ },
+ "results": {
+  "bn-Beng": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "gu-Gujr": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "hi-Deva": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "hi-Latn": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "kn-Knda": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "kn-Latn": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "ml-Latn": {
+   "status": "beta",
+   "cases": 2,
+   "pass_rate": 0.5
+  },
+  "ml-Mlym": {
+   "status": "beta",
+   "cases": 2,
+   "pass_rate": 0.5
+  },
+  "mr-Deva": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "mr-Latn": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "ta-Latn": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "ta-Taml": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "te-Latn": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "te-Telu": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  },
+  "ur-Arab": {
+   "status": "beta",
+   "cases": 1,
+   "pass_rate": 1.0
+  }
+ }
+}

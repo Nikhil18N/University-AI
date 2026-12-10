@@ -1,0 +1,99 @@
+"""Cross-language understanding for retrieval and the code's own rules (spec section 11), with no model call.
+
+"What is the hostel fee?", "Hostel fees entha?", "Hostel ki fees kitni hai?", "Hostel chi fee kiti aahe?",
+"Hostel fee evlo?" and "హాస్టల్ ఫీజు ఎంత?" all mean the same thing. The handbook is in English, and several rules
+in the agent look for English words (a fee question allows fee amounts; the fee tool is offered for "fee").
+
+english_gloss() returns the English words for the concepts a message names ("hostel fee how much"). It is ADDED to
+the retrieval query and to the text those rules read; the student's own words are never replaced, never shown,
+and never sent anywhere else. The final answer is still written from the retrieved English facts, in the
+student's language (instruct.py).
+"""
+from __future__ import annotations
+
+import re
+
+# concept -> words for it, in Indian scripts and as typed in English letters
+_CONCEPTS: dict[str, tuple[str, ...]] = {
+    "hostel": ("హాస్టల్", "హాస్టల్‌", "वसतिगृह", "हॉस्टल", "होस्टल", "छात्रावास", "ஹாஸ்டல்", "விடுதி", "ಹಾಸ್ಟೆಲ್",
+               "ವಸತಿ", "ഹോസ്റ്റൽ", "হোস্টেল", "ছাত্রাবাস", "હોસ્ટેલ", "છાત્રાલય", "ਹੋਸਟਲ", "ہاسٹل", "ହଷ୍ଟେଲ", "হোষ্টেল",
+               "vasatigruh", "chhatravas", "viduthi"),
+    "fee": ("ఫీజు", "ఫీజులు", "రుసుము", "फीस", "फी", "शुल्क", "கட்டணம்", "பீஸ்", "ಶುಲ್ಕ", "ಫೀಸ್", "ഫീസ്",
+            "ഫീസ്", "ফি", "ফিস", "বেতন", "ফী", "ફી", "ਫੀਸ", "فیس", "ଫି", "ଶୁଳ୍କ", "fij", "phees", "katanam",
+            "kattanam", "shulk", "shulka"),
+    "scholarship": ("స్కాలర్‌షిప్", "స్కాలర్షిప్", "ఉపకార", "स्कॉलरशिप", "छात्रवृत्ति", "शिष्यवृत्ती",
+                    "உதவித்தொகை", "ஸ்காலர்ஷிப்", "ವಿದ್ಯಾರ್ಥಿವೇತನ", "ಸ್ಕಾಲರ್‌ಶಿಪ್", "സ്കോളർഷിപ്പ്", "বৃত্তি",
+                    "স্কলারশিপ", "શિષ્યવૃત્તિ", "ਵਜ਼ੀਫ਼ਾ", "ਸਕਾਲਰਸ਼ਿਪ", "وظیفہ", "ବୃତ୍ତି", "chhatravritti",
+                    "shishyavrutti", "vazifa", "scolarship", "scholorship", "scholership"),
+    "admission": ("ప్రవేశం", "ప్రవేశ", "అడ్మిషన్", "प्रवेश", "दाखिला", "एडमिशन", "ॲडमिशन", "சேர்க்கை", "அட்மிஷன்",
+                  "ಪ್ರವೇಶ", "ಅಡ್ಮಿಷನ್", "പ്രവേശനം", "അഡ്മിഷൻ", "ভর্তি", "ভৰ্তি", "પ્રવેશ", "એડમિશન", "ਦਾਖਲਾ",
+                  "ਦਾਖ਼ਲਾ", "داخلہ", "ଭର୍ତ୍ତି", "pravesh", "dakhila", "dakhla", "serkkai", "admision", "admisson"),
+    "eligibility": ("అర్హత", "पात्रता", "योग्यता", "தகுதி", "ಅರ್ಹತೆ", "യോഗ്യത", "যোগ্যতা", "পাত্ৰতা", "પાત્રતા",
+                    "ਯੋਗਤਾ", "اہلیت", "ଯୋଗ୍ୟତା", "arhata", "patrata", "yogyata", "thaguthi", "eligiblity"),
+    "placement": ("ప్లేస్‌మెంట్", "ప్లేస్మెంట్", "प्लेसमेंट", "नौकरी", "नोकरी", "வேலைவாய்ப்பு", "பிளேஸ்மென்ட்",
+                  "ಪ್ಲೇಸ್‌ಮೆಂಟ್", "ഉദ്യോഗം", "പ്ലേസ്മെന്റ്", "চাকরি", "প্লেসমেন্ট", "નોકરી", "ਨੌਕਰੀ", "نوکری",
+                  "naukri", "naukari", "udyogam", "velai", "placment", "plcement", "package", "salary", "jobs"),
+    "course": ("కోర్సు", "కోర్స్", "कोर्स", "पाठ्यक्रम", "अभ्यासक्रम", "படிப்பு", "கோர்ஸ்", "ಕೋರ್ಸ್", "കോഴ്സ്",
+               "কোর্স", "કોર્સ", "ਕੋਰਸ", "کورس", "ପାଠ୍ୟକ୍ରମ", "padippu"),
+    "food mess": ("భోజనం", "మెస్", "खाना", "भोजन", "मेस", "जेवण", "சாப்பாடு", "உணவு", "ಊಟ", "ಮೆಸ್", "ഭക്ഷണം",
+                  "മെസ്", "খাবার", "খাদ্য", "ભોજન", "ਖਾਣਾ", "کھانا", "ଖାଦ୍ୟ", "khana", "jevan", "bhojanam", "saapadu",
+                  "sapadu", "oota", "bhakshanam", "khabar"),
+    "room": ("గది", "రూమ్", "कमरा", "रूम", "खोली", "அறை", "ரூம்", "ಕೊಠಡಿ", "ರೂಮ್", "മുറി", "ঘর", "রুম", "ઓરડો",
+             "રૂમ", "ਕਮਰਾ", "کمرہ", "କୋଠରୀ", "gadi", "kamra", "kholi", "arai", "kothadi", "muri"),
+    "transport bus": ("బస్సు", "బస్", "बस", "பேருந்து", "ಬಸ್", "ബസ്", "বাস", "બસ", "ਬੱਸ", "بس", "ବସ୍",
+                      "bassu", "perunthu"),
+    "university": ("యూనివర్సిటీ", "విశ్వవిద్యాలయం", "यूनिवर्सिटी", "विश्वविद्यालय", "विद्यापीठ", "பல்கலைக்கழகம்",
+                   "ಯೂನಿವರ್ಸಿಟಿ", "ವಿಶ್ವವಿದ್ಯಾಲಯ", "സർവകലാശാല", "বিশ্ববিদ্যালয়", "યુનિવર્સિટી", "ਯੂਨੀਵਰਸਿਟੀ",
+                   "یونیورسٹی", "ବିଶ୍ୱବିଦ୍ୟାଳୟ", "യൂണിവേഴ്സിറ്റി", "ইউনিভার্সিটি", "யுனிவர்சிட்டி", "ୟୁନିଭର୍ସିଟି"),
+    "campus": ("క్యాంపస్", "कैंपस", "परिसर", "வளாகம்", "ಕ್ಯಾಂಪಸ್", "ക്യാമ്പസ്", "ক্যাম্পাস", "કેમ્પસ", "ਕੈਂਪਸ"),
+    "last date deadline": ("చివరి తేదీ", "अंतिम तिथि", "आखिरी तारीख", "शेवटची तारीख", "கடைசி தேதி", "ಕೊನೆಯ ದಿನಾಂಕ",
+                           "അവസാന തീയതി", "শেষ তারিখ", "છેલ્લી તારીખ", "ਆਖਰੀ ਤਾਰੀਖ", "akhri tarikh", "last tarikh",
+                           "chivari tedi"),
+    "documents": ("పత్రాలు", "డాక్యుమెంట్స్", "दस्तावेज", "कागजात", "कागदपत्रे", "ஆவணங்கள்", "ದಾಖಲೆಗಳು",
+                  "രേഖകൾ", "নথি", "કાગળો", "ਦਸਤਾਵੇਜ਼", "kagzat", "kagaj", "patralu"),
+    "how much": ("ఎంత", "ఎన్ని", "कितनी", "कितना", "कितने", "किती", "எவ்வளவு", "எத்தனை", "ಎಷ್ಟು", "എത്ര", "কত",
+                 "કેટલી", "કેટલું", "કેટલા", "ਕਿੰਨੀ", "ਕਿੰਨਾ", "کتنی", "کتنا", "କେତେ", "কিমান", "कति", "entha", "enta",
+                 "enni", "kitni", "kitna", "kitne", "kiti", "evlo", "evvalavu", "evalavu", "ethana", "eshtu", "estu",
+                 "ethra", "koto", "ketli", "ketlu", "ketla", "kinni", "kinna", "kete", "kiman", "kati"),
+    "how": ("ఎలా", "कैसे", "कसा", "कसे", "कशी", "எப்படி", "ಹೇಗೆ", "എങ്ങനെ", "কিভাবে", "કેવી રીતે", "ਕਿਵੇਂ",
+            "کیسے", "କିପରି", "ela", "elaa", "kaise", "kasa", "kase", "epdi", "eppadi", "hege", "engane", "kivabe",
+            "kevi", "kiven", "kiwen"),
+    "available": ("ఉన్నాయా", "ఉందా", "मिलती", "मिलता", "उपलब्ध", "मिळेल", "இருக்கா", "கிடைக்குமா", "ಇದೆಯಾ",
+                  "ഉണ്ടോ", "আছে", "મળશે", "ਮਿਲਦੀ", "unnaya", "unnayaa", "untaya", "milti", "milta", "milegi", "milel",
+                  "irukka", "kidaikkuma", "ideya", "undo", "malse"),
+    "where": ("ఎక్కడ", "कहाँ", "कहां", "कुठे", "எங்கே", "ಎಲ್ಲಿ", "എവിടെ", "কোথায়", "ક્યાં", "ਕਿੱਥੇ", "کہاں",
+              "ekkada", "kahan", "kaha", "kuthe", "enga", "elli", "evide", "kothay", "kithe"),
+    "when": ("ఎప్పుడు", "कब", "केव्हा", "எப்போது", "ಯಾವಾಗ", "എപ്പോൾ", "কখন", "ક્યારે", "ਕਦੋਂ", "کب", "eppudu",
+             "kab", "kevha", "eppo", "yavaga", "eppol", "kokhon", "kyare", "kado"),
+}
+
+_ROMAN_INDEX: dict[str, str] = {}
+_NATIVE_TERMS: list[tuple[str, str]] = []
+for _concept, _words in _CONCEPTS.items():
+    for _w in _words:
+        if _w.isascii():
+            _ROMAN_INDEX[_w.lower()] = _concept
+        else:
+            _NATIVE_TERMS.append((_w, _concept))
+_NATIVE_TERMS.sort(key=lambda kv: -len(kv[0]))
+
+
+def english_gloss(message: str) -> str:
+    """English words for the concepts the message names, in order, without repeats ('' when none / English)."""
+    text = message or ""
+    found: list[str] = []
+    for term, concept in _NATIVE_TERMS:
+        if term in text and concept not in found:
+            found.append(concept)
+    for word in re.findall(r"[a-zA-Z]+", text):
+        concept = _ROMAN_INDEX.get(word.lower())
+        if concept and concept not in found:
+            found.append(concept)
+    # Latin words already in English (B.Tech, CSE, hostel) stay in the student's text and need no gloss
+    return " ".join(found)
+
+
+def understood(message: str) -> str:
+    """The message plus its English gloss: what retrieval and the code's English-word rules read."""
+    gloss = english_gloss(message)
+    return f"{message} ({gloss})" if gloss else (message or "")

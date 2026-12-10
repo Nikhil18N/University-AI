@@ -37,7 +37,10 @@ DURABLE_KEYS = ("name", "phone", "program_interest", "percent", "board", "board_
                 "saved_academic_conv",
                 # hostel interest and regional personalization (docs/74)
                 "home_state", "hostel_interested", "hostel_interest_at", "state_captured_at",
-                "state_form_declined")
+                "state_form_declined",
+                # adaptive language intelligence (docs/75): explicit preferences, and apart the detected language
+                "preferred_language", "preferred_script", "auto_language_switch", "language_preference_updated_at",
+                "last_detected_language", "language_onboarding", "preferred_language_other")
 _last_saved: dict[str, dict] = {}
 
 

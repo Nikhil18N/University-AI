@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getUiLocale, t, useI18n } from "../i18n";
 import { EventHighlightsCard } from "./CampusCards";
 import { WELCOME_QUICK_ACTIONS } from "../data/welcomeQuickActions";
 import { WelcomeTileIcon } from "./WelcomeTileIcon";
@@ -2136,6 +2137,7 @@ export function CounsellorProgramCard({ card, onSelect }: { card: any; onSelect?
 }
 
 export function WelcomeActionsCard({ card, onSelect }: { card: any; onSelect?: (text: string) => void }) {
+  useI18n();
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null);
   // The opening welcome message (card.live) shows the tiles set in the admin panel; the built-in list until they
   // arrive, or if they can't be loaded. Saved chats keep the tiles they showed.
@@ -2161,7 +2163,12 @@ export function WelcomeActionsCard({ card, onSelect }: { card: any; onSelect?: (
 
   return (
     <div className="welcome-actions-card-wrapper">
-      {card.heading && <div className="welcome-actions-heading">{card.heading}</div>}
+      {card.heading && (
+        <div className="welcome-actions-heading">
+          {/* docs/75: the heading in the chat's language; the tiles keep the titles set in Admin */}
+          {getUiLocale().language === "en" ? card.heading : `⚡ ${t("welcome.quick_start")}`}
+        </div>
+      )}
       <div className={`welcome-actions-grid ${items.length % 2 ? "is-odd" : ""}`}>
         {items.map((item: any) => {
           const isSelected = selectedPrompt === item.prompt;

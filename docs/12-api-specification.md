@@ -406,3 +406,25 @@ existing `messages.metadata` JSON column.
 - `GET /api/v1/admin/leads/hostel-insights?date_from=&date_to=` (admin key) returns `total_interested`, `telangana`,
   `other_states`, `outside_india`, `not_provided`, `states_represented`, `completion_rate`, `by_state[{state, code,
   count}]`. Counts are unique students (one per mobile number).
+
+## Adaptive language (docs/75)
+
+* `GET /api/v1/agent/languages`: the language registry (code, English and native name, group `scheduled` /
+  `regional`, scripts) with the support status measured by the multilingual evaluation (`supported` / `beta` /
+  `limited`, per script in `script_status`).
+* `GET /api/v1/agent/language-preferences?session_id=`: `{status, preferences: {preferred_language,
+  preferred_script, auto_language_switch, language_lock, language_preference_updated_at, last_detected_language,
+  onboarding, preferred_language_other}}`.
+* `PUT /api/v1/agent/language-preferences`: body `{session_id, conversation_id?, preferred_language? ("auto" or a
+  code), preferred_script? ("default" or an ISO 15924 code the language uses), auto_language_switch?,
+  custom_language?, onboarding? ("completed" | "skipped"), source ("onboarding" | "settings")}`. Omitted fields stay
+  as they are. 422 for an unknown language or a script the language is not written in. Takes effect on the next
+  reply without a reload; it clears only this conversation's temporary language switch.
+* The chat's `done` event gains `language: {language, script, source, detected, confidence, mixed, status}` and
+  `suggestion_labels` (chip value -> label in the student's language; the chip still sends the value).
+* Admin (admin key): `GET /api/v1/admin/language-insights?date_from=&date_to=&language=&home_state=` and
+  `GET /api/v1/admin/language-insights/export` (CSV, chat session ids masked). `GET /api/v1/admin/leads` and
+  `/leads/export` take `preferred_language` (a code, `not_selected` or `all`); the CSV gains Preferred Language
+  (chosen), Preferred Script (chosen), Last Detected Language (automatic) and Language Preference Updated At.
+* `POST /api/v1/leads` accepts `preferred_language`, `preferred_script`, `last_detected_language`,
+  `language_preference_updated_at` (validated against the registry).

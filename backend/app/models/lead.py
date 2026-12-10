@@ -17,6 +17,7 @@ class ProspectiveLead(Base):
     __table_args__ = (
         Index("idx_leads_home_state", "home_state"),
         Index("idx_leads_hostel_interest", "home_state", postgresql_where=text("hostel_interested = TRUE")),
+        Index("idx_leads_preferred_language", "preferred_language"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -47,6 +48,13 @@ class ProspectiveLead(Base):
     )
     hostel_interest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     state_captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Adaptive Language Intelligence (docs/75, migration n4o5p6q7r890): a copy of the student's EXPLICIT language
+    # choice for admissions staff (the profile in user_memories stays the source of truth), and, kept apart, the
+    # language last detected in their messages. BCP 47 language tags, ISO 15924 script codes.
+    preferred_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    preferred_script: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    last_detected_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    language_preference_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     def __repr__(self) -> str:
         return f"<ProspectiveLead {self.id} name={self.name} phone={self.phone} program={self.program_interest}>"

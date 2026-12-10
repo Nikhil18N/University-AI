@@ -48,3 +48,12 @@ are durable (kept across conversations of the session; "Start fresh" starts a ne
 The conversation state keeps `hostel` (interest level, the model's reading, form shown / open, card shown for which
 state). A state is saved only from the form or from the student's own explicit statement, never inferred from a
 city, an exam or a board, and nothing (language, food, religion, finances) is inferred from it.
+
+## Language preferences (Dec 2026, docs/75)
+
+The preferred language, script and mode are durable profile keys (`agent.preferred_language`, ...); the language of
+the current conversation and a temporary switch ("Explain in English") are conversation state. A fresh chat keeps
+the saved preferences and starts without the previous conversation's switch; resuming a chat restores its language.
+"From now on, speak in Hindi" (or the settings) updates the saved preference; "Telugu lo cheppu" changes only the
+conversation. Detection writes only `last_detected_language` and never overwrites the explicit choice. Forgetting
+the profile also deletes the language change events.

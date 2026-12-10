@@ -55,6 +55,28 @@ async def agent_hostel_syncer(profile: dict) -> int:
             state_captured_at=_when(profile.get("state_captured_at")))
 
 
+async def agent_language_event_recorder(session_id: str, before: dict, after: dict, source: str) -> None:
+    """One row per explicit language preference change (docs/75)."""
+    from app.db.session import async_session_factory
+    from app.services import language_service
+
+    async with async_session_factory() as session:
+        await language_service.record_event(session, session_id, before, after, source)
+
+
+async def agent_language_syncer(profile: dict) -> int:
+    """Put the student's explicit language preference (and the detected language) on their leads (docs/75)."""
+    from app.db.session import async_session_factory
+    from app.services import language_service
+
+    async with async_session_factory() as session:
+        return await language_service.sync_lead_language(
+            session, phone=profile.get("phone"), lead_id=profile.get("last_lead_id"),
+            preferred_language=profile.get("preferred_language"), preferred_script=profile.get("preferred_script"),
+            last_detected_language=profile.get("last_detected_language"),
+            updated_at=_when(profile.get("language_preference_updated_at")))
+
+
 async def agent_lead_canceller(lead_id: str, reason: str = "") -> bool:
     """Mark a lead as do-not-contact when requested by the student."""
     from app.db.session import async_session_factory
@@ -248,6 +270,9 @@ def wire_agent_callbacks() -> None:
     agent_tools.set_lead_canceller(agent_lead_canceller)
     agent_tools.set_lead_updater(agent_profile_store.update_lead_contact)
     agent_hostel.set_lead_syncer(agent_hostel_syncer)
+    from app.sru_agent import language_turn
+    language_turn.set_event_recorder(agent_language_event_recorder)
+    language_turn.set_lead_syncer(agent_language_syncer)
 
     agent_memory.set_profile_store(agent_profile_store.load_profile, agent_profile_store.save_profile)
     agent_memory.set_history_loader(agent_profile_store.load_history)

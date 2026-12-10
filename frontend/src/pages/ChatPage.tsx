@@ -30,6 +30,13 @@ import {
 import { playChime, triggerConfetti, isEligibleResponse, claimEligibilityCelebration } from "../utils/effects";
 import { APP_VERSION, APP_VERSION_BASE, APP_VERSION_LABEL, IS_BETA } from "../version";
 import "./ChatPage.css";
+import { languageByCode, shortLanguageLabel, useI18n } from "../i18n";
+import { useLanguage } from "../hooks/useLanguage";
+import {
+  GlobeIcon,
+  LanguageOnboardingCard,
+  LanguageSettingsPanel,
+} from "../components/LanguageForm";
 import { safeLocal, safeSession } from "../utils/safeStorage";
 
 const ScholarshipCalculatorModal = lazy(() => import("../components/ScholarshipCalculatorModal"));
@@ -204,6 +211,19 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   const [visibleMessageCount, setVisibleMessageCount] = useState(MESSAGE_RENDER_WINDOW);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const activeConvIdRef = useRef<string | null>(activeConvId);
+  // Adaptive Language Intelligence (docs/75): settings, the first-visit form and the UI language
+  const { t } = useI18n();
+  const lang = useLanguage(sessionId, activeConvId);
+  const studentHasWritten = messages.some((m) => m.role === "user");
+  const showLanguageOnboarding = lang.needsOnboarding && !studentHasWritten;
+  const langLabel = shortLanguageLabel(lang.turn?.language || lang.prefs.preferred_language,
+    lang.turn?.script || lang.prefs.preferred_script);
+  const langLongLabel = (() => {
+    const info = languageByCode(lang.turn?.language || lang.prefs.preferred_language);
+    if (!info) return null;
+    const script = lang.turn?.script || lang.prefs.preferred_script;
+    return info.code === "en" ? info.name : `${info.name} (${script && script !== "Latn" ? info.native : "Roman"})`;
+  })();
   const [copiedChatLink, setCopiedChatLink] = useState(false);
 
   useEffect(() => {
@@ -872,6 +892,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     action: MessageAction = {}
   ) {
     if (inFlightSendRef.current) return;
+    if (showLanguageOnboarding) lang.skip();   // docs/75: the form is optional and never asked twice
     inFlightSendRef.current = true;
     isLoadingRef.current = true;
     const sendToken = {};
@@ -1022,6 +1043,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
           activeConvIdRef.current = data.conversation_id;
         }
         applyServerProfile(data.profile);
+        if (data.language) lang.setTurn(data.language, data.conversation_id || activeConvIdRef.current);
         playChime();
 
         if (isEligibleResponse(data) && claimEligibilityCelebration(sessionIdRef.current)) {
@@ -1076,6 +1098,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               content: data.answer || accumulatedContent,
               sources: data.sources?.length ? data.sources : undefined,
               suggestions: data.suggestions?.length ? data.suggestions : undefined,
+              suggestion_labels: data.suggestion_labels,
               cards: finalCards.length ? finalCards : undefined,
               flow: data.flow,
               model: data.model,
@@ -1092,6 +1115,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   content: data.answer || accumulatedContent,
                   sources: data.sources?.length ? data.sources : undefined,
                   suggestions: data.suggestions?.length ? data.suggestions : undefined,
+                  suggestion_labels: data.suggestion_labels,
                   cards: finalCards.length ? finalCards : undefined,
                   flow: data.flow,
                   model: data.model,
@@ -1291,6 +1315,16 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
             <div className="sru-widget-header-actions">
               <button
+                className="sru-widget-hdr-btn lf-hdr-btn"
+                onClick={() => lang.setShowSettings((v) => !v)}
+                title={t("lang.settings.button")}
+                aria-label={`${t("lang.settings.button")}${langLongLabel ? `: ${langLongLabel}` : ""}`}
+                aria-expanded={lang.showSettings}
+              >
+                <GlobeIcon size={16} />
+                <span className="lf-hdr-code">{langLabel}</span>
+              </button>
+              <button
                 className="sru-widget-hdr-btn"
                 onClick={() => setShowSettings(true)}
                 title="Student Profile & Settings"
@@ -1342,6 +1376,24 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
             </div>
           </div>
 
+          {lang.showSettings && (
+
+            <LanguageSettingsPanel
+
+              initial={lang.choice}
+
+              autoSwitch={lang.prefs.auto_language_switch}
+
+              currentLabel={langLongLabel}
+
+              onSave={(choice, auto) => lang.save(choice, auto, "settings")}
+
+              onClose={() => lang.setShowSettings(false)}
+
+            />
+
+          )}
+
           {/* Body */}
           <div className="sru-widget-body" ref={messagesAreaRef} onScroll={handleBodyScroll}>
             {shownMessages.length > visibleMessages.length && (
@@ -1350,7 +1402,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 onClick={() => setVisibleMessageCount((count) => Math.min(messages.length, count + MESSAGE_RENDER_WINDOW))}
                 style={{ alignSelf: "center", margin: "8px auto", color: "#0055a4", background: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: "999px", padding: "5px 12px", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600 }}
               >
-                Load older messages
+                {t("chat.load_older")}
               </button>
             )}
             {visibleMessages.filter((m) => !(m.id === streamingMsgId && !(m.content || "").trim())).map((msg, index) => (
@@ -1362,10 +1414,11 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               >
                 <MessageBubble
                   role={msg.role}
-                  content={msg.content}
+                  content={msg.id === "welcome-sru-buddy" ? t("welcome.text") : msg.content}
                   cards={msg.cards}
                   sources={msg.sources}
                   suggestions={msg.suggestions}
+                  suggestionLabels={msg.suggestion_labels}
                   flow={msg.flow}
                   messageId={msg.id}
                   feeOutdated={!!latestFeeMsgId && msg.id !== latestFeeMsgId}
@@ -1387,6 +1440,14 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 )}
               </div>
             ))}
+
+            {showLanguageOnboarding && !recovery && (
+              <LanguageOnboardingCard
+                initial={lang.choice}
+                onSubmit={(choice) => lang.save(choice, true, "onboarding")}
+                onSkip={lang.skip}
+              />
+            )}
 
             {recovery && (
               <WelcomeBackPanel
@@ -1420,7 +1481,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                       <span></span>
                       <span></span>
                     </div>
-                    <span className="sru-typing-tool-label">{activeToolStatus || "Thinking..."}</span>
+                    <span className="sru-typing-tool-label">{activeToolStatus || t("chat.thinking")}</span>
                   </div>
                 </div>
               </div>
@@ -1435,7 +1496,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
             {showJumpToLatest && (
               <button type="button" className="sru-jump-latest" onClick={() => scrollToLatest("smooth")} aria-label="Scroll to the latest message">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></svg>
-                Latest
+                {t("chat.latest")}
               </button>
             )}
 
@@ -1459,8 +1520,8 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   showInlineLeadForm
                     ? "Please share your name & mobile number above to chat"
                     : replyTarget
-                      ? "Write your reply..."
-                      : "Ask SRU Buddy..."
+                      ? t("chat.reply_placeholder")
+                      : t("chat.placeholder")
                 }
                 rows={1}
                 value={widgetInput}
@@ -1793,6 +1854,16 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
             <div className="sru-widget-header-actions">
               <button
+                className="sru-widget-hdr-btn lf-hdr-btn"
+                onClick={() => lang.setShowSettings((v) => !v)}
+                title={t("lang.settings.button")}
+                aria-label={`${t("lang.settings.button")}${langLongLabel ? `: ${langLongLabel}` : ""}`}
+                aria-expanded={lang.showSettings}
+              >
+                <GlobeIcon size={16} />
+                <span className="lf-hdr-code">{langLabel}</span>
+              </button>
+              <button
                 className="sru-widget-hdr-btn"
                 onClick={() => setShowSettings(true)}
                 title="Student Profile & Settings"
@@ -1875,6 +1946,24 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
             </div>
           </div>
 
+          {lang.showSettings && (
+
+            <LanguageSettingsPanel
+
+              initial={lang.choice}
+
+              autoSwitch={lang.prefs.auto_language_switch}
+
+              currentLabel={langLongLabel}
+
+              onSave={(choice, auto) => lang.save(choice, auto, "settings")}
+
+              onClose={() => lang.setShowSettings(false)}
+
+            />
+
+          )}
+
           {/* Body */}
           {!isMinimized && (
             <>
@@ -1885,7 +1974,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                     onClick={() => setVisibleMessageCount((count) => Math.min(messages.length, count + MESSAGE_RENDER_WINDOW))}
                     style={{ alignSelf: "center", margin: "8px auto", color: "#0055a4", background: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: "999px", padding: "5px 12px", cursor: "pointer", fontSize: "0.75rem", fontWeight: 600 }}
                   >
-                    Load older messages
+                    {t("chat.load_older")}
                   </button>
                 )}
                 {visibleMessages.filter((m) => !(m.id === streamingMsgId && !(m.content || "").trim())).map((msg, index) => (
@@ -1897,10 +1986,11 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   >
                     <MessageBubble
                       role={msg.role}
-                      content={msg.content}
+                      content={msg.id === "welcome-sru-buddy" ? t("welcome.text") : msg.content}
                       cards={msg.cards}
                       sources={msg.sources}
                       suggestions={msg.suggestions}
+                      suggestionLabels={msg.suggestion_labels}
                       flow={msg.flow}
                       messageId={msg.id}
                       feeOutdated={!!latestFeeMsgId && msg.id !== latestFeeMsgId}
@@ -1922,6 +2012,14 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                     )}
                   </div>
                 ))}
+
+                {showLanguageOnboarding && !recovery && (
+                  <LanguageOnboardingCard
+                    initial={lang.choice}
+                    onSubmit={(choice) => lang.save(choice, true, "onboarding")}
+                    onSkip={lang.skip}
+                  />
+                )}
 
                 {recovery && (
                   <WelcomeBackPanel
@@ -1955,7 +2053,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                           <span></span>
                           <span></span>
                         </div>
-                        <span className="sru-typing-tool-label">{activeToolStatus || "Thinking..."}</span>
+                        <span className="sru-typing-tool-label">{activeToolStatus || t("chat.thinking")}</span>
                       </div>
                     </div>
                   </div>
@@ -1970,7 +2068,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 {showJumpToLatest && (
                   <button type="button" className="sru-jump-latest" onClick={() => scrollToLatest("smooth")} aria-label="Scroll to the latest message">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></svg>
-                    Latest
+                    {t("chat.latest")}
                   </button>
                 )}
 
@@ -1994,8 +2092,8 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                       showInlineLeadForm
                         ? "Please share your name & mobile number above to chat"
                         : replyTarget
-                      ? "Write your reply..."
-                      : "Ask SRU Buddy..."
+                      ? t("chat.reply_placeholder")
+                      : t("chat.placeholder")
                     }
                     rows={1}
                     value={widgetInput}

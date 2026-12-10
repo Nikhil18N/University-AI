@@ -1,6 +1,8 @@
 import { DEFAULT_LEAD_HOSTEL_FILTERS, type LeadHostelFilters, type LeadStats, type ProspectiveLeadItem } from "../../services/api";
 import { HOME_STATE_NAMES } from "../../data/homeStates";
 import { HostelInsightsPanel } from "./HostelInsightsPanel";
+import { LanguageInsightsPanel } from "./LanguageInsightsPanel";
+import { LANGUAGES, SCRIPTS, languageByCode } from "../../i18n";
 
 interface LeadsTabProps {
   adminKey: string;
@@ -70,6 +72,7 @@ export function LeadsTab({
   };
   const hostelFiltered =
     leadHostelFilters.homeState !== "all" || leadHostelFilters.hostel !== "all" ||
+    (leadHostelFilters.language ?? "all") !== "all" ||
     Boolean(leadHostelFilters.dateFrom || leadHostelFilters.dateTo);
   return (
     <div className="tab-pane-container">
@@ -78,6 +81,7 @@ export function LeadsTab({
         refreshToken={leadsRefreshedAt}
         onFilterState={(state) => setHostel({ homeState: state, hostel: "yes" })}
       />
+      <LanguageInsightsPanel adminKey={adminKey} refreshToken={leadsRefreshedAt} />
       <div className="admin-metrics-grid">
         <div className="metric-box">
           <span className="metric-title">Total Verified Leads</span>
@@ -203,6 +207,21 @@ export function LeadsTab({
             <option value="no">Not hostel interested</option>
           </select>
 
+          <select
+            className="admin-select"
+            aria-label="Preferred language"
+            value={leadHostelFilters.language ?? "all"}
+            onChange={(e) => setHostel({ language: e.target.value })}
+          >
+            <option value="all">Any Preferred Language</option>
+            <option value="not_selected">Not selected</option>
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+
           <label className="admin-date-filter">
             <span>From</span>
             <input
@@ -270,6 +289,7 @@ export function LeadsTab({
                   <th className="col-score">Score / Qualifying Exam</th>
                   <th className="col-source">Lead Source</th>
                   <th className="col-state">Home State / Hostel</th>
+                  <th className="col-lang">Language</th>
                   <th className="col-date">Captured On</th>
                   <th className="col-status">Admission Status</th>
                   <th className="col-actions">Actions</th>
@@ -327,6 +347,32 @@ export function LeadsTab({
                           </span>
                           {lead.hostel_interested && lead.hostel_interest_at && (
                             <span className="lead-sub-date">Since {shortDate(lead.hostel_interest_at)}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="col-lang" data-label="Language">
+                        <div className="lead-state-cell">
+                          {lead.preferred_language ? (
+                            <>
+                              <span title="Chosen by the student">
+                                {languageByCode(lead.preferred_language)?.name || lead.preferred_language}
+                                {lead.preferred_script && (
+                                  <span className="lead-sub-date">
+                                    {" "}· {lead.preferred_script === "Latn" ? "English letters" : SCRIPTS[lead.preferred_script]?.name || lead.preferred_script}
+                                  </span>
+                                )}
+                              </span>
+                              {lead.language_preference_updated_at && (
+                                <span className="lead-sub-date">Chosen {shortDate(lead.language_preference_updated_at)}</span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="cell-muted">Not selected</span>
+                          )}
+                          {lead.last_detected_language && (
+                            <span className="lead-sub-date" title="Detected automatically from messages, not chosen">
+                              Detected: {languageByCode(lead.last_detected_language)?.name || lead.last_detected_language}
+                            </span>
                           )}
                         </div>
                       </td>

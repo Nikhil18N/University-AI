@@ -277,39 +277,27 @@ _HINGLISH_CUES_RE = re.compile(
 
 
 def detect_language_hint(message: str) -> str | None:
-    """Return a concise per-turn language enforcement instruction matching the student's current message."""
+    """Kept for older callers; the reply language now comes from app/sru_agent/lingo (docs/75) and is put into the
+    prompt once, as the REPLY LANGUAGE line. This only describes the latest message, consistently with it."""
     msg = (message or "").strip()
     if not msg:
         return None
     if _TELUGU_SCRIPT_RE.search(msg):
-        return (
-            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Telugu script. "
-            "Write your ENTIRE response naturally in Telugu script (keeping only portal URLs unchanged)."
-        )
+        return ("RESPONSE LANGUAGE (MANDATORY): The student wrote in Telugu script. Reply in Telugu written in English "
+                "letters (Roman), unless they asked for Telugu script.")
     if _DEVANAGARI_SCRIPT_RE.search(msg):
-        return (
-            "RESPONSE LANGUAGE (MANDATORY): The student wrote in Hindi (Devanagari). "
-            "Write your ENTIRE response naturally in Hindi (Devanagari)."
-        )
+        return ("RESPONSE LANGUAGE (MANDATORY): The student wrote in Hindi (Devanagari). Reply in Hindi written in "
+                "English letters (Roman), unless they asked for Devanagari.")
     if _OTHER_NON_LATIN_RE.search(msg):
-        return (
-            "RESPONSE LANGUAGE (MANDATORY): Write your ENTIRE response strictly in the same language and script as the student's message."
-        )
+        return "RESPONSE LANGUAGE (MANDATORY): Reply in the student's language, written in English letters (Roman)."
     if _TENGLISH_CUES_RE.search(msg):
-        return (
-            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Telugu using English letters (Tenglish, e.g. Telugu grammar/words). "
-            "Write your ENTIRE response (intro, bullet points/labels, and closing question) naturally in conversational Telugu / Tenglish matching their style — "
-            "do NOT reply in plain English even though prior chat messages or retrieved passages are in English."
-        )
+        return ("RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Telugu using English letters "
+                "(Tenglish). Reply naturally in Tenglish, not plain English.")
     if _HINGLISH_CUES_RE.search(msg):
-        return (
-            "RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Hinglish. "
-            "Write your ENTIRE response naturally in conversational Hinglish (NOT plain English)."
-        )
-    return (
-        "RESPONSE LANGUAGE: Always match the exact language and script of the student's latest message "
-        "(reply in English only when the latest message itself is in English)."
-    )
+        return ("RESPONSE LANGUAGE (MANDATORY): The student wrote in conversational Hinglish. Reply naturally in "
+                "Hinglish (NOT plain English).")
+    return ("RESPONSE LANGUAGE: Always match the exact language and script of the student's latest message "
+            "(reply in English only when the latest message itself is in English).")
 
 
 def _comparison_brief(message: str) -> str | None:
@@ -355,8 +343,9 @@ def _reply_brief(
     """Build prompt notes for language matching, unasked-fee protection, target capture, comparison, compound queries, hints, and reply context."""
     from . import tools
 
+    from .lingo.normalize import understood
     comp_brief = None if target_capture_brief else _comparison_brief(message)
-    ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(message or ""))
+    ask_fee = bool(tools._EXPLICIT_FEE_ASK.search(understood(message or "")))   # "హాస్టల్ ఫీజు ఎంత" asks a fee
     no_fee_rule = (
         None
         if (ask_fee or target_capture_brief or comp_brief)
@@ -368,7 +357,7 @@ def _reply_brief(
     )
     notes = [
         n for n in [
-            detect_language_hint(message),
+            # the reply language is the REPLY LANGUAGE line (lingo.instruct), given once per prompt (docs/75)
             no_fee_rule,
             target_capture_brief,
             comp_brief,
