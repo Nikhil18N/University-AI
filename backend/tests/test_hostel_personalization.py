@@ -137,7 +137,22 @@ def test_decide():
 
 
 # ------------------------------------------------------------------------------------------------ the chat ----
+class _FakeGemini:
+    """A scripted model (no network): the hostel tests are about what happens around the answer, not the answer.
+    Same shape as the fake in test_admission_hint_conversion.py."""
+
+    def __init__(self):
+        self.aio = self
+        self.models = self
+
+    async def generate_content(self, model, contents, config):
+        from google.genai import types
+        return types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(
+            role="model", parts=[types.Part.from_text(text="SR University has separate hostels for boys and girls.")]))])
+
+
 async def _turn(message, session, conv="conv-hostel", **kw):
+    kw.setdefault("client", _FakeGemini())
     events = [ev async for ev in agent.run_agent(message, session, conv, **kw)]
     done = events[-1]
     assert done["type"] == "done", events[-1]
