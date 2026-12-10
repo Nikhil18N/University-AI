@@ -189,6 +189,15 @@ async def _save_lead(args: dict, ctx: dict, request_type: str, extra: dict) -> d
     if profile.get("hostel_interested") is True:
         lead["hostel_interested"] = True
         lead["hostel_interest_at"] = profile.get("hostel_interest_at")
+    # docs/75: the explicit language choice (and, apart, the detected language) go on the lead for staff
+    from .lingo import registry as _lang_registry
+    if _lang_registry.get(profile.get("preferred_language")):
+        lead["preferred_language"] = profile["preferred_language"]
+        lead["preferred_script"] = profile.get("preferred_script") if _lang_registry.is_known_script(
+            profile.get("preferred_script")) else None
+        lead["language_preference_updated_at"] = profile.get("language_preference_updated_at")
+    if _lang_registry.get(profile.get("last_detected_language")):
+        lead["last_detected_language"] = profile["last_detected_language"]
     # The counsellor's case summary (v4.12.0): what the student did in this chat, for the admin panel.
     try:
         from . import case_summary

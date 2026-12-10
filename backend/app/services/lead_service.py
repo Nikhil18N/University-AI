@@ -155,6 +155,14 @@ def _apply_hostel_fields(lead: ProspectiveLead, data: LeadCreate) -> None:
         lead.hostel_interest_at = lead.hostel_interest_at or data.hostel_interest_at or datetime.now(timezone.utc)
     elif data.hostel_interested is False and lead.hostel_interested is None:
         lead.hostel_interested = False
+    # docs/75: the student's explicit language choice, and the language last detected (kept apart)
+    if data.preferred_language:
+        lead.preferred_language = data.preferred_language
+        lead.preferred_script = data.preferred_script or lead.preferred_script
+        lead.language_preference_updated_at = (data.language_preference_updated_at
+                                               or lead.language_preference_updated_at or datetime.now(timezone.utc))
+    if data.last_detected_language:
+        lead.last_detected_language = data.last_detected_language
 
 
 async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
@@ -225,12 +233,18 @@ async def list_leads(
     hostel_interested: bool | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
+    preferred_language: str | None = None,
 ) -> tuple[int, list[ProspectiveLead]]:
     """Retrieve paginated prospective leads with optional filtering and search.
 
     home_state: an approved name, "not_provided" (no state given) or "all". date_from / date_to: on created_at."""
     stmt = select(ProspectiveLead)
 
+    if preferred_language and preferred_language != "all":
+        if preferred_language == "not_selected":
+            stmt = stmt.where(ProspectiveLead.preferred_language.is_(None))
+        else:
+            stmt = stmt.where(ProspectiveLead.preferred_language == preferred_language)
     if home_state and home_state != "all":
         if home_state == "not_provided":
             stmt = stmt.where(ProspectiveLead.home_state.is_(None))

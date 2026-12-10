@@ -43,6 +43,7 @@ from app.schemas.document import DocumentListResponse, DocumentResponse
 from app.schemas.finance import FinanceCatalog
 from app.schemas.lead import (
     HostelInsightsResponse,
+    LanguageInsightsResponse,
     LeadListResponse,
     LeadResponse,
     LeadStatsResponse,
@@ -641,6 +642,7 @@ async def list_leads(
     hostel_interested: bool | None = Query(None),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
+    preferred_language: str | None = Query(None, max_length=16, description="A language code, 'not_selected' or 'all'"),
     db: AsyncSession = Depends(get_db),
     _admin: str = Depends(verify_admin_key),
 ) -> LeadListResponse:
@@ -657,6 +659,7 @@ async def list_leads(
         hostel_interested=hostel_interested,
         date_from=date_from,
         date_to=date_to,
+        preferred_language=preferred_language,
     )
     return LeadListResponse(
         total=total,
@@ -699,6 +702,50 @@ async def hostel_insights(
     return HostelInsightsResponse(**await lead_service.hostel_insights(db, date_from=date_from, date_to=date_to))
 
 
+@router.get("/language-insights", response_model=LanguageInsightsResponse)
+async def language_insights(
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
+    language: str | None = Query(None, max_length=16, pattern=r"^[a-z]{2,3}$|^all$"),
+    home_state: str | None = Query(None, max_length=100),
+    db: AsyncSession = Depends(get_db),
+    _admin: str = Depends(verify_admin_key),
+) -> LanguageInsightsResponse:
+    """Language & Regional Insights (docs/75): explicit choices and automatically detected languages, separately.
+    Real rows only; nothing is estimated."""
+    from app.services import language_service
+    return LanguageInsightsResponse(**await language_service.insights(
+        db, date_from=date_from, date_to=date_to, language=language, home_state=home_state))
+
+
+@router.get("/language-insights/export")
+async def export_language_insights(
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
+    language: str | None = Query(None, max_length=16, pattern=r"^[a-z]{2,3}$|^all$"),
+    home_state: str | None = Query(None, max_length=100),
+    db: AsyncSession = Depends(get_db),
+    _admin: str = Depends(verify_admin_key),
+):
+    """CSV: one row per student with an explicit language preference (chat session ids masked)."""
+    import csv
+    import io
+
+    from app.services import language_service
+    rows = await language_service.export_rows(db, date_from=date_from, date_to=date_to, language=language,
+                                              home_state=home_state)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    cols = ["student", "preferred_language", "preferred_script", "mode", "last_detected_language", "home_state",
+            "preference_updated_at"]
+    writer.writerow(["Student (masked)", "Preferred Language (chosen)", "Preferred Script (chosen)", "Mode",
+                     "Last Detected Language (automatic)", "Home State", "Preference Updated At"])
+    for r in rows:
+        writer.writerow([_csv_cell(r[c]) for c in cols])
+    return Response(content=output.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=sru_language_insights.csv"})
+
+
 def _csv_cell(value) -> str:
     """A CSV cell that a spreadsheet will not run as a formula (a name typed as '=HYPERLINK(...)')."""
     text = "" if value is None else str(value)
@@ -717,6 +764,7 @@ async def export_leads(
     hostel_interested: bool | None = Query(None),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
+    preferred_language: str | None = Query(None, max_length=16),
     db: AsyncSession = Depends(get_db),
     _admin: str = Depends(verify_admin_key),
 ):
@@ -726,7 +774,8 @@ async def export_leads(
 
     _, leads = await lead_service.list_leads(
         db=db, page=1, page_size=10000, search=search, program=program, source=source, status=status,
-        home_state=home_state, hostel_interested=hostel_interested, date_from=date_from, date_to=date_to)
+        home_state=home_state, hostel_interested=hostel_interested, date_from=date_from, date_to=date_to,
+        preferred_language=preferred_language)
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
@@ -744,6 +793,10 @@ async def export_leads(
         "Hostel Interested",
         "Hostel Interest At",
         "State Captured At",
+        "Preferred Language (chosen)",
+        "Preferred Script (chosen)",
+        "Last Detected Language (automatic)",
+        "Language Preference Updated At",
     ])
     for l in leads:
         writer.writerow([_csv_cell(v) for v in (
@@ -761,6 +814,10 @@ async def export_leads(
             "Yes" if l.hostel_interested else "No",
             l.hostel_interest_at.isoformat() if l.hostel_interest_at else "",
             l.state_captured_at.isoformat() if l.state_captured_at else "",
+            l.preferred_language or "",
+            l.preferred_script or "",
+            l.last_detected_language or "",
+            l.language_preference_updated_at.isoformat() if l.language_preference_updated_at else "",
         )])
 
     return Response(

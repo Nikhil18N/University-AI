@@ -435,7 +435,9 @@ async def test_multilingual_tenglish_hinglish_telugu_and_unasked_fee_guard():
     client = _FakeGemini([sample])
     done = [e async for e in agent.run_agent("naku cse aiml gurunchi chepu", sid, conv, client=client, source="typed")][-1]
     used_prompt = client.prompts[0]
-    assert "RESPONSE LANGUAGE (MANDATORY)" in used_prompt and "Tenglish" in used_prompt
+    # one language line (docs/75): Telugu in English letters, never a second, conflicting hint
+    assert "REPLY LANGUAGE FOR THIS MESSAGE" in used_prompt and "Telugu written in English letters" in used_prompt
+    assert "RESPONSE LANGUAGE (MANDATORY)" not in used_prompt
     assert "NO UNASKED FEE DISCLOSURE (MANDATORY)" in used_prompt
     assert "language=english" not in used_prompt
     assert "₹3,40,000" not in done["answer"] and "₹1,70,000" not in done["answer"]

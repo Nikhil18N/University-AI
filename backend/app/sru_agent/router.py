@@ -433,9 +433,64 @@ async def update_profile(body: ProfileUpdate):
 @router.delete("/profile")
 async def forget_profile(session_id: str = Query(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)):
     """Settings > Forget my details: the agent forgets this student. Saved callback / visit
-    requests stay with the Admissions Office; say 'cancel my callback' in the chat to withdraw one."""
+    requests stay with the Admissions Office; say 'cancel my callback' in the chat to withdraw one.
+    The language preferences are part of the profile, and their change history is deleted too (docs/75)."""
     await memory.clear_profile(session_id)
+    try:
+        from app.db.session import async_session_factory
+        from app.services import language_service
+        async with async_session_factory() as db:
+            await language_service.forget_session(db, session_id)
+    except Exception:
+        log.warning("language preference history not deleted for a forgotten profile")
     return {"status": "ok", "profile": {}}
+
+
+# ---- Adaptive Language Intelligence (docs/75) ---------------------------------------------------------------------
+class LanguagePreferencesUpdate(BaseModel):
+    """The first-visit language form or the in-chat language settings. Omitted fields stay as they are.
+    preferred_language: a BCP 47 code from GET /languages, or "auto" (auto-detect)."""
+    session_id: str = Field(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    preferred_language: Optional[str] = Field(default=None, max_length=16, pattern=r"^[a-zA-Z]{2,3}$|^auto$")
+    preferred_script: Optional[str] = Field(default=None, max_length=8, pattern=r"^[A-Z][a-z]{3}$|^default$")
+    auto_language_switch: Optional[bool] = None
+    custom_language: Optional[str] = Field(default=None, max_length=60)
+    onboarding: Optional[Literal["completed", "skipped"]] = None
+    source: Literal["onboarding", "settings"] = "settings"
+
+
+@router.get("/languages")
+async def languages():
+    """The supported languages and scripts, with the support status measured by the multilingual evaluation."""
+    from .lingo import registry
+    return registry.public_registry()
+
+
+@router.get("/language-preferences")
+async def get_language_preferences(
+        session_id: str = Query(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)):
+    from . import language_turn
+    return {"status": "ok", "preferences": language_turn.public(await memory.get_profile(session_id))}
+
+
+@router.put("/language-preferences")
+async def update_language_preferences(body: LanguagePreferencesUpdate):
+    """Save the language settings. Takes effect on the next message, without a reload or a new chat; the chat
+    history, fee / scholarship / admission details and workflows are not touched."""
+    from . import language_turn
+    fields = body.model_fields_set
+    try:
+        prefs = await language_turn.update_preferences(
+            body.session_id, conversation_id=body.conversation_id,
+            preferred_language=body.preferred_language if "preferred_language" in fields else ...,
+            preferred_script=body.preferred_script if "preferred_script" in fields else ...,
+            auto_language_switch=body.auto_language_switch if "auto_language_switch" in fields else ...,
+            custom_language=body.custom_language if "custom_language" in fields else None,
+            onboarding=body.onboarding, source=body.source)
+    except language_turn.PreferenceError as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    return {"status": "ok", "preferences": prefs}
 
 
 @router.get("/welcome-actions")

@@ -37,6 +37,11 @@ class TurnTelemetry(Base):
     fallback_decision: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     fallback_reason: Mapped[str | None] = mapped_column(String(128), nullable=True)
     response_meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # docs/75 (migration n4o5p6q7r890): the language the student wrote in (detected) and the one the reply used
+    detected_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    response_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    response_script: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    language_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

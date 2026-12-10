@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class LeadCreate(BaseModel):
@@ -24,11 +24,47 @@ class LeadCreate(BaseModel):
     hostel_interested: bool | None = Field(None, description="The student confirmed they plan to stay in the hostel")
     hostel_interest_at: datetime | None = None
     state_captured_at: datetime | None = None
+    # Adaptive Language Intelligence (docs/75): the student's explicit language choice and, apart, the detected one
+    preferred_language: str | None = Field(None, max_length=16, description="BCP 47 tag the student chose")
+    preferred_script: str | None = Field(None, max_length=8, description="ISO 15924 script code the student chose")
+    last_detected_language: str | None = Field(None, max_length=16, description="Detected, not chosen")
+    language_preference_updated_at: datetime | None = None
+
+    @field_validator("preferred_language", "last_detected_language")
+    @classmethod
+    def known_language(cls, v: str | None) -> str | None:
+        if v in (None, ""):
+            return None
+        from app.sru_agent.lingo import registry
+        lang = registry.get(v)
+        if lang is None:
+            raise ValueError("unknown language code")
+        return lang.code
+
+    @field_validator("preferred_script")
+    @classmethod
+    def known_script(cls, v: str | None) -> str | None:
+        if v in (None, ""):
+            return None
+        from app.sru_agent.lingo import registry
+        if not registry.is_known_script(v):
+            raise ValueError("unknown script code")
+        return v
 
     @field_validator("home_state")
     @classmethod
     def validate_home_state(cls, v: str | None) -> str | None:
         return canonical_home_state(v)
+
+    @model_validator(mode="after")
+    def script_fits_language(self):
+        """A script the chosen language is not written in (Telugu letters for Hindi) is refused (docs/75)."""
+        if self.preferred_language and self.preferred_script:
+            from app.sru_agent.lingo import registry
+            lang = registry.get(self.preferred_language)
+            if lang is not None and not lang.script_ok(self.preferred_script):
+                raise ValueError("preferred_script is not used for preferred_language")
+        return self
 
     @field_validator("name")
     @classmethod
@@ -85,6 +121,11 @@ class LeadResponse(BaseModel):
     hostel_interested: bool = False
     hostel_interest_at: datetime | None = None
     state_captured_at: datetime | None = None
+    # docs/75: explicit choice (preferred_*) and the automatically detected language, shown apart to staff
+    preferred_language: str | None = None
+    preferred_script: str | None = None
+    last_detected_language: str | None = None
+    language_preference_updated_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -132,3 +173,60 @@ class HostelInsightsResponse(BaseModel):
     by_state: list[HostelStateCount]
     date_from: datetime | None = None
     date_to: datetime | None = None
+
+
+# ---- Language & Regional Insights (docs/75) -----------------------------------------------------------------------
+class LanguageCount(BaseModel):
+    code: str
+    name: str
+    count: int
+
+
+class LanguageTurns(BaseModel):
+    code: str
+    name: str
+    turns: int
+
+
+class StateLanguages(BaseModel):
+    state: str
+    total: int
+    languages: list[LanguageCount]
+
+
+class LanguageTrendPoint(BaseModel):
+    date: str
+    languages: dict[str, int]
+
+
+class LanguageChange(BaseModel):
+    from_: str = Field(..., alias="from")
+    from_name: str
+    to: str
+    to_name: str
+    count: int
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class LanguageInsightsResponse(BaseModel):
+    """Admin: Language & Regional Insights. `by_language`, `scripts`, `modes`, `by_state` count students with an
+    EXPLICIT choice; `detected_languages` counts students whose messages were automatically detected in a language;
+    `reply_languages` counts chat turns answered in each language."""
+    explicit_users: int
+    users_without_explicit: int
+    active_users: int
+    by_language: list[LanguageCount]
+    detected_languages: list[LanguageCount]
+    reply_languages: list[LanguageTurns]
+    scripts: dict[str, int]
+    modes: dict[str, int]
+    by_state: list[StateLanguages]
+    trend: list[LanguageTrendPoint]
+    changes: list[LanguageChange]
+    change_sources: dict[str, int]
+    total_changes: int
+    date_from: datetime | None = None
+    date_to: datetime | None = None
+
+    model_config = ConfigDict(populate_by_name=True)

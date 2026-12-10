@@ -1,0 +1,437 @@
+/* Language form and in-chat language settings (docs/75). Colours come from index.css, so light and dark mode follow
+   the app; the look matches the home state form (HostelCards.css). One gentle entrance, off for reduced motion. */
+
+.lf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 460px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-elevated, var(--surface-1));
+  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.07);
+  flex-shrink: 0;            /* inside the scrolling chat body: never squeezed by the messages */
+  color: var(--text-1, var(--text));
+}
+
+.lf-onboarding {
+  margin: 6px 0 4px 44px;
+  animation: lf-in 260ms ease-out both;
+}
+
+@keyframes lf-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lf-onboarding,
+  .lf-popover {
+    animation: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .lf-onboarding {
+    margin-left: 0;
+  }
+}
+
+.lf-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.lf-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--primary, var(--sru-blue));
+  background: var(--primary-light, var(--sru-blue-light));
+}
+
+.lf-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.lf-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.lf-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text-2, var(--text));
+}
+
+.lf-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-2, var(--text));
+  padding: 0;
+}
+
+.lf-combo {
+  position: relative;
+}
+
+.lf-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 36px 0 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text-1, var(--text));
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  transition: border-color 120ms, box-shadow 120ms;
+}
+
+.lf-input:focus {
+  border-color: var(--border-focus, var(--sru-blue));
+  box-shadow: 0 0 0 3px var(--primary-light, var(--sru-blue-light));
+}
+
+.lf-other {
+  padding-right: 12px;
+}
+
+.lf-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 36px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.lf-combo.is-open .lf-toggle svg {
+  transform: rotate(180deg);
+}
+
+.lf-list {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: 248px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface-elevated, var(--surface-1));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.lf-group {
+  padding: 8px 10px 4px;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.lf-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.lf-option.is-active {
+  background: var(--surface-2);
+}
+
+.lf-option.is-selected .lf-option-name {
+  font-weight: 650;
+  color: var(--primary, var(--sru-blue));
+}
+
+.lf-option-native {
+  color: var(--text-muted);
+}
+
+.lf-option-hint {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.lf-badge {
+  margin-left: auto;
+  padding: 1px 6px;
+  font-size: 0.66rem;
+  font-weight: 650;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: var(--surface-2);
+}
+
+.lf-empty {
+  padding: 10px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.lf-scripts,
+.lf-modes {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lf-script-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.lf-script,
+.lf-mode {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-1);
+  cursor: pointer;
+  transition: border-color 120ms, background 120ms;
+}
+
+.lf-script input,
+.lf-mode input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lf-script:focus-within,
+.lf-mode:focus-within {
+  box-shadow: 0 0 0 3px var(--primary-light, var(--sru-blue-light));
+}
+
+.lf-script.is-selected,
+.lf-mode.is-selected {
+  border-color: var(--primary, var(--sru-blue));
+  background: var(--primary-light, var(--sru-blue-light));
+}
+
+.lf-script-name,
+.lf-mode-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.lf-default {
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: var(--surface-2);
+}
+
+.lf-script-example,
+.lf-mode-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.lf-note {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  border-radius: 8px;
+  color: var(--text-2, var(--text));
+  background: var(--sru-gold-light, #fef3c7);
+}
+
+.lf-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.lf-primary {
+  height: 38px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: #fff;
+  background: var(--primary, var(--sru-blue));
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: filter 120ms, transform 120ms;
+}
+
+.lf-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.lf-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.lf-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lf-link {
+  font: inherit;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  padding: 4px 2px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lf-foot {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.lf-status {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.lf-status.is-saved {
+  color: var(--sru-green, #10b981);
+}
+
+.lf-status.is-error {
+  color: #dc2626;
+}
+
+/* in-chat settings: a popover under the header */
+.lf-popover {
+  position: absolute;
+  z-index: 60;
+  top: 64px;
+  right: 10px;
+  left: 10px;
+  display: flex;
+  justify-content: flex-end;
+  animation: lf-in 180ms ease-out both;
+  pointer-events: none;
+}
+
+.lf-popover > .lf-card {
+  pointer-events: auto;
+  max-height: calc(100% - 20px);
+  overflow: visible;
+}
+
+.lf-close {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.lf-close:hover {
+  background: var(--surface-2);
+}
+
+/* the header button: globe + current language */
+.lf-hdr-btn,
+html[data-surface="widget"] .sru-widget-header .sru-widget-hdr-btn.lf-hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto !important;
+  padding: 0 8px !important;
+}
+
+.lf-hdr-code {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Phones: the header has no room for the language code next to the other buttons; the globe alone opens it */
+@media (max-width: 480px) {
+  .lf-hdr-btn,
+  html[data-surface="widget"] .sru-widget-header .sru-widget-hdr-btn.lf-hdr-btn {
+    padding: 0 !important;
+    width: 32px !important;
+    justify-content: center;
+  }
+
+  .lf-hdr-code {
+    display: none;
+  }
+}
+
+/* Small phones: one more header button (language) must not push the BETA tag off the title row */
+@media (max-width: 420px) {
+  html[data-surface="widget"] .sru-widget-header .sru-widget-hdr-btn {
+    width: 30px !important;
+  }
+
+  html[data-surface="widget"] .sru-widget-header .sru-widget-hdr-btn.lf-hdr-btn {
+    width: 28px !important;
+  }
+}

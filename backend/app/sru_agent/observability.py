@@ -53,6 +53,13 @@ class PolicyTurnTelemetry:
     recovered: bool = False
     verification_failures: int = 0
     dropped_args: List[str] = field(default_factory=list)  # P0-2: tool values the student never gave
+    # docs/75: the language of the turn (BCP 47 / ISO 15924); the detected one is kept apart from the reply's
+    detected_language: Optional[str] = None
+    response_language: Optional[str] = None
+    response_script: Optional[str] = None
+    language_confidence: Optional[float] = None
+    language_source: Optional[str] = None
+    language_quality: Dict[str, Any] = field(default_factory=dict)
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> Dict[str, Any]:
@@ -70,6 +77,14 @@ def attach_response_metadata(
 ) -> None:
     """Populate whole-response observability fields (cards, videos, tables, chips, sources, tools)."""
     telemetry.answer_chars = len(answer or "")
+    try:   # docs/75: is the reply in the language and script it should be?
+        from . import language_turn
+        from .lingo import quality
+        res = language_turn.current()
+        if res is not None and answer:
+            telemetry.language_quality = quality.report(answer, res.language, res.script)
+    except Exception:
+        pass
     telemetry.has_table = bool(_HAS_MD_TABLE_RE.search(answer or ""))
     card_list = [c for c in (cards or []) if isinstance(c, dict)]
     telemetry.card_types = [str(c.get("type")) for c in card_list if c.get("type")]
@@ -138,7 +153,13 @@ def build_turn_telemetry_row(telemetry: PolicyTurnTelemetry | Dict[str, Any]):
             "recovered": bool(d.get("recovered") or False),
             "verification_failures": int(d.get("verification_failures") or 0),
             "dropped_args": [str(a)[:64] for a in (d.get("dropped_args") or [])][:12],
+            "language_source": d.get("language_source"),
+            "language_quality": dict(d.get("language_quality") or {}),
         },
+        detected_language=(str(d["detected_language"])[:16] if d.get("detected_language") else None),
+        response_language=(str(d["response_language"])[:16] if d.get("response_language") else None),
+        response_script=(str(d["response_script"])[:8] if d.get("response_script") else None),
+        language_confidence=(float(d["language_confidence"]) if d.get("language_confidence") is not None else None),
     )
 
 
@@ -163,6 +184,7 @@ def record_policy_telemetry(
 ) -> None:
     """Record a policy routing and execution telemetry event."""
     global _recent_telemetry
+    _attach_language(telemetry)
     _recent_telemetry.append(telemetry)
     if len(_recent_telemetry) > _MAX_TELEMETRY_LOG:
         _recent_telemetry = _recent_telemetry[-_MAX_TELEMETRY_LOG:]
@@ -201,6 +223,22 @@ def record_policy_telemetry(
                     coro.close()
         except Exception:
             pass
+
+
+def _attach_language(telemetry: PolicyTurnTelemetry) -> None:
+    """The turn's language (language_turn), unless the caller already set it."""
+    try:
+        from . import language_turn
+        res = language_turn.current()
+    except Exception:
+        res = None
+    if res is None or telemetry.response_language:
+        return
+    telemetry.detected_language = res.detection.language
+    telemetry.response_language = res.language
+    telemetry.response_script = res.script
+    telemetry.language_confidence = round(float(res.detection.confidence), 3)
+    telemetry.language_source = res.source
 
 
 def get_recent_telemetry(limit: int = 50) -> List[Dict[str, Any]]:

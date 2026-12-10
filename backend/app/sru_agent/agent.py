@@ -34,7 +34,8 @@ except ImportError:
 
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, hostel, intents, knowledge, memory, responses, tools
 from app.services import card_service, video_service
-from . import campus_life, citations, language, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
+from .lingo import localize as lingo_localize, normalize as lingo_normalize
+from . import campus_life, citations, language, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -552,6 +553,13 @@ async def _say(text, message, session_id, conversation_id, used=(), cards=(), su
     if not plain and await _offer_fee_chart(session_id, conversation_id, cards):
         text = text.rstrip() + "\n\n" + _FEE_CHART_OFFER
         suggestions, exact_chips = ["Yes, prepare my fee chart", "No, thanks"], True
+    turn_lang = language_turn.current()
+    if turn_lang is not None and not turn_lang.is_english and text and _TURN_TRANSLATOR.get() is not None:
+        try:   # docs/75: a reply the code wrote, in the student's language (numbers checked; English on any doubt)
+            text = (await lingo_localize.localize([text], turn_lang.language, turn_lang.script,
+                                                  _TURN_TRANSLATOR.get()))[0]
+        except Exception:
+            log.exception("fixed reply not localised")
     for c in cards:
         yield {"type": "card", "card": c}
     t_started = _TURN_STARTED.get()
@@ -837,7 +845,7 @@ async def _model_words(brief: str, message: str, session_id: str, *, history=Non
                 _prompt_profile(pr), variant_id=(len(openings) % 6) + 1, used_openings=openings,
                 name_used_recently=bool(first_name and re.search(rf"\b{re.escape(first_name)}\b", last_reply, re.I)),
                 conversation_note=_conversation_note(conv_state, pr, history), reply_brief=brief,
-                reply_language=language.reply_language(message, (conv_state or {}).get("reply_language"))),
+                reply_language=language_turn.for_message(message, pr, conv_state)),
             temperature=0.3,
             max_output_tokens=700,
         )
@@ -2044,6 +2052,17 @@ async def run_agent(message: str, session_id: str, conversation_id=None, **kwarg
     "state_code": ...}. After every answer, hostel.after_turn may add the home state form or the Home Away card."""
     home_state = kwargs.pop("home_state", None)
     writer = _hostel_writer(kwargs.get("client"))
+    # docs/75: the reply language and script of this turn, resolved once and used by everything it writes
+    lang_source = kwargs.get("source") or "typed"
+    if home_state or kwargs.get("form"):
+        lang_source = "button"
+    try:
+        turn_lang = await language_turn.begin(message, session_id, conversation_id, lang_source)
+    except Exception:
+        log.exception("language resolution skipped")
+        turn_lang = None
+    translate = _translator(kwargs.get("client"))
+    _TURN_TRANSLATOR.set(translate)
     if not home_state and (kwargs.get("source") or "typed") == "typed" and not kwargs.get("form") \
             and not kwargs.get("reply_context"):
         try:
@@ -2051,24 +2070,90 @@ async def run_agent(message: str, session_id: str, conversation_id=None, **kwarg
                 (message or "").strip(), await memory.get_conversation_state(session_id, conversation_id))
         except Exception:
             log.exception("home state form check skipped")
-    if home_state:
-        async for ev in _home_state_turn(home_state, message, session_id, conversation_id, writer):
+    try:
+        if home_state:
+            async for ev in _home_state_turn(home_state, message, session_id, conversation_id, writer):
+                if isinstance(ev, dict) and ev.get("type") == "done":
+                    ev = await _localized_done(ev, turn_lang, translate)
+                yield ev
+            return
+        async for ev in _run_turn(message, session_id, conversation_id, **kwargs):
+            if isinstance(ev, dict) and ev.get("type") == "done":
+                conv = ev.get("conversation_id") or conversation_id
+                ev = await _checked_chips(ev, message, session_id, conv)
+                try:
+                    extra = await hostel.after_turn(ev, message, session_id, conv, writer=writer)
+                except Exception:
+                    log.exception("hostel personalization skipped")
+                    extra = []
+                if extra:
+                    extra = await _localized_cards(extra, turn_lang, translate)
+                for card in extra:
+                    yield {"type": "card", "card": card}
+                if extra:
+                    ev["cards"] = list(ev.get("cards") or []) + extra
+                ev = await _localized_done(ev, turn_lang, translate)
             yield ev
-        return
-    async for ev in _run_turn(message, session_id, conversation_id, **kwargs):
-        if isinstance(ev, dict) and ev.get("type") == "done":
-            conv = ev.get("conversation_id") or conversation_id
-            ev = await _checked_chips(ev, message, session_id, conv)
-            try:
-                extra = await hostel.after_turn(ev, message, session_id, conv, writer=writer)
-            except Exception:
-                log.exception("hostel personalization skipped")
-                extra = []
-            for card in extra:
-                yield {"type": "card", "card": card}
-            if extra:
-                ev["cards"] = list(ev.get("cards") or []) + extra
-        yield ev
+    finally:
+        language_turn.set_current(None)
+        _TURN_TRANSLATOR.set(None)
+
+
+_TURN_TRANSLATOR: contextvars.ContextVar = contextvars.ContextVar("sru_turn_translator", default=None)
+
+
+def _translator(client=None):
+    """One lite-model call that localises code-written text (lingo.localize), or None without a usable model.
+    Only the real model is used: a scripted test client is never asked to translate (its replies are the chat's)."""
+    if client is not None or get_client is not _DEFAULT_GET_CLIENT or not _use_model(None):
+        return None
+
+    async def call(prompt: str) -> str | None:
+        link = {"fixed": None, "key": _ring.next_key(), "models": [config.AGENT_LITE_MODEL],
+                "model_idx": 0, "error_kind": None, "thinking": True, "thinking_level": "MINIMAL",
+                "deadline": time.monotonic() + lingo_localize.TIMEOUT_SECONDS}
+        if not link["key"]:
+            return None
+        cfg = types.GenerateContentConfig(temperature=0.0, max_output_tokens=1200,
+                                          response_mime_type="application/json")
+        contents = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
+        resp = await _generate(contents, cfg, link)
+        return getattr(resp, "text", None)
+    return call
+
+
+def _language_meta(res) -> dict | None:
+    return res.as_dict() if res is not None else None
+
+
+async def _localized_cards(cards: list, res, translate) -> list:
+    """The Home Away From Home card's words in the student's language (the labels are localised by the app)."""
+    if res is None or res.is_english or translate is None:
+        return cards
+    for card in cards:
+        if isinstance(card, dict) and card.get("type") == "home_away_card":
+            from .lingo.detect import detect as _detect_lang
+            # the model already wrote the welcome in the student's language; only an English fallback is localised
+            keys = [k for k in ("greeting",) if card.get(k) and _detect_lang(card[k]).language in ("en", None)]
+            texts = await lingo_localize.localize([card[k] for k in keys], res.language, res.script, translate)
+            for k, t in zip(keys, texts):
+                card[k] = t
+            card["language"] = res.language
+            card["script"] = res.script
+    return cards
+
+
+async def _localized_done(ev: dict, res, translate) -> dict:
+    """Chips keep their English text as the value sent back when tapped (the fixed flows read it); the label shown
+    is in the student's language. The done event says which language and script the turn used."""
+    if res is None:
+        return ev
+    ev["language"] = _language_meta(res)
+    chips = [c for c in (ev.get("suggestions") or []) if isinstance(c, str)]
+    if chips and not res.is_english and translate is not None:
+        labels = await lingo_localize.localize(chips, res.language, res.script, translate)
+        ev["suggestion_labels"] = {c: lbl for c, lbl in zip(chips, labels) if lbl and lbl != c}
+    return ev
 
 
 def _hostel_writer(client=None):
@@ -4184,7 +4269,7 @@ async def _run_turn(
         and faculty.is_faculty_question(message)
     )
     search_q = _contextual_query(
-        message,
+        lingo_normalize.understood(message),
         history,
         active_topic=active_topic,
         active_program=active_program,
@@ -4260,7 +4345,7 @@ async def _run_turn(
                 yield ev
             return
 
-    selected_tools = tools.select_tools_for_message(message, conv_state, ctx.get("profile"), history=history)
+    selected_tools = tools.select_tools_for_message(lingo_normalize.understood(message), conv_state, ctx.get("profile"), history=history)
     if target_suppress_guided:
         selected_tools = [t for t in selected_tools if t != "start_guided_check"]
     tool_decl = _tool_declarations(selected_tools)
@@ -4286,19 +4371,15 @@ async def _run_turn(
     streamed = ""
     # Dec 2026: the reply language is decided by THIS message (language.py), never carried over from the history;
     # a message with no language of its own ("ok", "92%", "MPC") keeps the previous one.
-    reply_lang = language.reply_language(message, conv_state.get("reply_language"))
-    if conv_state.get("reply_language") != reply_lang:
-        conv_state["reply_language"] = reply_lang
-        try:
-            await memory.update_conversation_state(session_id, conversation_id, reply_language=reply_lang)
-        except Exception:
-            log.exception("reply language not saved")
+    # docs/75: resolved once per turn by run_agent (saved language and script, explicit requests, detection with
+    # confidence, the conversation's language); internal callers get a fresh resolution.
+    reply_lang = language_turn.for_message(message, ctx.get("profile"), conv_state, source)
     shown, hold_from = 0, None        # live text shown so far / where the first sensitive detail starts
     turn_evidence: list = list(target_capture_evidence) + (
         [{"tool": "replied_message", "result": reply_context}] if reply_context else []
     )
     allow_fee_text = bool(
-        tools._EXPLICIT_FEE_ASK.search(message or "")
+        tools._EXPLICIT_FEE_ASK.search(lingo_normalize.understood(message or ""))
         or fee_args
         or prefetched_fee
         or conv_state.get(fee_journey.KEY)

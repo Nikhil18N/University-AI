@@ -542,7 +542,7 @@ async def test_admin_routes_need_the_key_and_filter_and_export():
             csv = await client.get("/api/v1/admin/leads/export", params={"search": phone}, headers=h)
             assert csv.status_code == 200
             header, row = csv.text.strip().splitlines()[:2]
-            assert header.endswith("Home State,Hostel Interested,Hostel Interest At,State Captured At")
+            assert header.startswith("ID,Name") and "Home State,Hostel Interested,Hostel Interest At,State Captured At" in header
             assert ",Mizoram,Yes," in row
 
 

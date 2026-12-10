@@ -18,7 +18,7 @@ from app.sru_agent import agent, citations, language, memory, postprocess, respo
     ("naku cse lo seat kavali", language.TELUGU),
     ("ఫీజు ఎంత", language.TELUGU),                       # Telugu script -> Telugu in English letters
     ("yoo bro i just came here by seeing a reel", language.ENGLISH),
-    ("hlo", language.ENGLISH),
+    ("hlo", None),                                      # no language of its own (docs/75)
     ("I'm came through an ad about sru and want to know more about sru", language.ENGLISH),
     ("Why is the fee is higher compared to other universities?", language.ENGLISH),
     ("mujhe b.tech ki fees batao", language.HINGLISH),
@@ -30,7 +30,8 @@ def test_language_of_a_message(message, lang):
 
 def test_a_message_without_its_own_language_keeps_the_previous_one():
     assert language.reply_language("ok", previous=language.TELUGU) == language.TELUGU
-    assert language.reply_language("hlo", previous=language.TELUGU) == language.ENGLISH
+    # docs/75 (spec section 7): a short greeting has no language of its own, so the conversation's one is kept
+    assert language.reply_language("hlo", previous=language.TELUGU) == language.TELUGU
     assert "Never Telugu script" in language.instruction(language.TELUGU)
     assert "English only" in language.instruction(language.ENGLISH)
 

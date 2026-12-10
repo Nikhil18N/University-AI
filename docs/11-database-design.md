@@ -114,3 +114,23 @@ Persists admin-approved Q&A exemplars in PostgreSQL so `auto_seed.sync_persisted
 Idempotent (`ADD COLUMN IF NOT EXISTS`), no data changed, RLS unchanged. The profile keeps the same values under
 `agent.home_state`, `agent.hostel_interested`, `agent.hostel_interest_at`, `agent.state_captured_at` and
 `agent.state_form_declined`; they are copied to the student's leads by mobile number.
+
+### Adaptive language (migration `n4o5p6q7r890`, docs/75)
+
+The student's language settings live in their profile (`user_memories`, `agent.` keys, `agent_profile_store.DURABLE_KEYS`):
+`preferred_language` (BCP 47, e.g. `te`; absent = auto-detect), `preferred_script` (ISO 15924: `Latn` = English
+letters, `Telu`, `Deva`, ...), `auto_language_switch` (false = locked), `language_preference_updated_at`,
+`last_detected_language` (automatic, never a choice), `language_onboarding` (`completed` / `skipped`) and
+`preferred_language_other` (a language typed under "Other"). Per conversation (`cstate.`): `active_conversation_language`,
+`active_response_script`, `language_detection_confidence`, `language_override` (a temporary "Explain in English").
+The profile is the source of truth; the browser keeps a copy only for the first paint.
+
+* `prospective_leads`: `preferred_language VARCHAR(16)`, `preferred_script VARCHAR(8)`, `last_detected_language
+  VARCHAR(16)`, `language_preference_updated_at TIMESTAMPTZ` (all nullable), index `idx_leads_preferred_language`.
+* `turn_telemetry`: `detected_language`, `response_language`, `response_script`, `language_confidence`, index
+  `idx_turn_telemetry_language (created_at, response_language)`. No message text is stored.
+* `language_preference_events` (new): `id`, `session_id`, `previous_language`, `new_language`, `previous_script`,
+  `new_script`, `auto_language_switch`, `source` (`onboarding` / `settings` / `chat`), `created_at`. RLS on, no policy,
+  no rights for `anon` / `authenticated`. Deleted with the profile (`DELETE /api/v1/agent/profile`).
+
+The same schema for the Supabase SQL Editor: `supabase/adaptive_language.sql` (idempotent, additive only).

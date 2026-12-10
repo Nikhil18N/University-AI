@@ -12,6 +12,7 @@ from app.models.calculation import CalculationScenario
 from app.models.agent_task import PendingAgentTask
 from app.models.telemetry import TurnTelemetry
 from app.models.exemplar import VerifiedExemplar
+from app.models.language import LanguagePreferenceEvent
 
 __all__ = [
     "Conversation",
@@ -28,4 +29,5 @@ __all__ = [
     "PendingAgentTask",
     "TurnTelemetry",
     "VerifiedExemplar",
+    "LanguagePreferenceEvent",
 ]
