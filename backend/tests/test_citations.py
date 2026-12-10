@@ -8,6 +8,7 @@ the sentence; with no support the answer says it could not be verified. Syntheti
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 from google.genai import types
@@ -133,3 +134,45 @@ def test_agent_cites_the_supporting_passage_in_english_and_telugu(monkeypatch):
         assert done["type"] == "done", done
         assert [s["title"] for s in done["sources"]] == [LIB_TITLE], (reply, done["sources"])
         assert citations.INSUFFICIENT_NOTE not in done["answer"] and "[P" not in done["answer"]
+
+
+# ---- streaming cut: no catastrophic backtracking (Dec 2026) ------------------------------------------------------
+# A cited handbook file name such as "[12_strengths_faculty_and_visits_nov2026.md]" made the old pattern try every way
+# to split the name: ~3 s at 25 characters, days at 42, with the event loop (and every student) frozen meanwhile.
+LONG_REFS = ["12_strengths_faculty_and_visits_nov2026.md", "a" * 150 + ".md", "fact." + "x_" * 60 + "y"]
+
+
+def test_a_long_cited_file_name_never_freezes_the_stream():
+    """Run in a child process with a time limit, so a regression fails here instead of hanging the test run."""
+    import subprocess
+    import sys
+    code = ("from app.sru_agent import citations as c\n"
+            f"for name in {LONG_REFS!r}:\n"
+            "    text = f'Placements are strong [{name}] and more text follows here.'\n"
+            "    for k in range(len(text) + 1):\n"
+            "        c.safe_stream_cut(text, k)\n"
+            "print('ok')\n")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30,
+                          cwd=str(Path(__file__).resolve().parents[1]))
+    assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr[-2000:]
+
+
+@pytest.mark.parametrize("live,held_from", [
+    ("Placements are strong [12_strengths_faculty_and_vis", "Placements are strong "),
+    ("Open daily [Pa3f1, P", "Open daily "),
+    ("Open daily [source: Pa3", "Open daily "),
+    ("Ranked [fact.rankings.the_2027", "Ranked "),
+    ("Open daily [Pa3f1;", "Open daily "),
+])
+def test_an_unfinished_marker_is_held_back(live, held_from):
+    assert citations.safe_stream_cut(live, len(live)) == len(held_from)
+
+
+@pytest.mark.parametrize("live", [
+    "Placements are strong [08_fees.md] and more",      # long names: only in the child-process test above
+    "See the [Admissions page] for dates",          # a space without a separator: not a marker
+    "Totals [Pa3f1] are shown",
+    "No bracket at all",
+])
+def test_closed_markers_and_ordinary_brackets_are_not_held(live):
+    assert citations.safe_stream_cut(live, len(live)) == len(live)
