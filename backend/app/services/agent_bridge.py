@@ -29,6 +29,32 @@ async def agent_lead_saver(lead_data: dict) -> dict:
         return {"id": str(created.id), "status": created.status}
 
 
+def _when(value):
+    try:
+        return datetime.fromisoformat(str(value)) if value else None
+    except ValueError:
+        return None
+
+
+async def agent_hostel_syncer(profile: dict) -> int:
+    """Put the student's home state / hostel interest (from the chat) on their leads (docs/74)."""
+    from app.db.session import async_session_factory
+    from app.schemas.lead import canonical_home_state
+    from app.services import lead_service
+
+    try:
+        state = canonical_home_state(profile.get("home_state"))
+    except ValueError:
+        state = None
+    interested = profile.get("hostel_interested")
+    async with async_session_factory() as session:
+        return await lead_service.sync_hostel_fields(
+            session, phone=profile.get("phone"), lead_id=profile.get("last_lead_id"), home_state=state,
+            hostel_interested=interested if isinstance(interested, bool) else None,
+            hostel_interest_at=_when(profile.get("hostel_interest_at")),
+            state_captured_at=_when(profile.get("state_captured_at")))
+
+
 async def agent_lead_canceller(lead_id: str, reason: str = "") -> bool:
     """Mark a lead as do-not-contact when requested by the student."""
     from app.db.session import async_session_factory
@@ -212,7 +238,7 @@ def wire_agent_callbacks() -> None:
     """Register persistence, retrieval, and profile callbacks on the SRU agent."""
     from app.services import agent_profile_store
     from app.services.agent_knowledge_service import agent_knowledge_search
-    from app.sru_agent import memory as agent_memory, tools as agent_tools
+    from app.sru_agent import hostel as agent_hostel, memory as agent_memory, tools as agent_tools
     from app.sru_agent.router import set_conversation_resolver, set_turn_logger
 
     set_turn_logger(agent_turn_logger)
@@ -221,6 +247,7 @@ def wire_agent_callbacks() -> None:
     agent_tools.set_lead_saver(agent_lead_saver)
     agent_tools.set_lead_canceller(agent_lead_canceller)
     agent_tools.set_lead_updater(agent_profile_store.update_lead_contact)
+    agent_hostel.set_lead_syncer(agent_hostel_syncer)
 
     agent_memory.set_profile_store(agent_profile_store.load_profile, agent_profile_store.save_profile)
     agent_memory.set_history_loader(agent_profile_store.load_history)

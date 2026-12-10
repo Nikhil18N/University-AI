@@ -1,6 +1,7 @@
 """Lead service — business logic for prospective student leads, inquiries, and conversion tracking."""
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -143,6 +144,19 @@ def resolve_clean_program(
     return "B.Tech CSE"
 
 
+def _apply_hostel_fields(lead: ProspectiveLead, data: LeadCreate) -> None:
+    """Copy the hostel interest / home state the student gave in the chat onto the lead (docs/74). Values only
+    ever fill in or move forward: a missing value never clears one already on the lead."""
+    if data.home_state:
+        lead.home_state = data.home_state
+        lead.state_captured_at = data.state_captured_at or lead.state_captured_at or datetime.now(timezone.utc)
+    if data.hostel_interested is True:
+        lead.hostel_interested = True
+        lead.hostel_interest_at = lead.hostel_interest_at or data.hostel_interest_at or datetime.now(timezone.utc)
+    elif data.hostel_interested is False and lead.hostel_interested is None:
+        lead.hostel_interested = False
+
+
 async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
     """Register a new prospective student lead into the database."""
     clean_prog = resolve_clean_program(
@@ -172,6 +186,7 @@ async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
             same.program_interest = clean_prog or same.program_interest
             same.score = (data.score.strip() if data.score else None) or same.score
             same.conversation_id = data.conversation_id or same.conversation_id
+            _apply_hostel_fields(same, data)
             await db.commit()
             await db.refresh(same)
             logger.info("Repeat request merged into lead %s (mobile ending %s)", same.id, (same.phone or "")[-4:])
@@ -188,6 +203,7 @@ async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
         metadata_=data.metadata,
         status="new",
     )
+    _apply_hostel_fields(lead, data)
     db.add(lead)
     await db.commit()
     await db.refresh(lead)
@@ -205,9 +221,27 @@ async def list_leads(
     program: str | None = None,
     source: str | None = None,
     status: str | None = None,
+    home_state: str | None = None,
+    hostel_interested: bool | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
 ) -> tuple[int, list[ProspectiveLead]]:
-    """Retrieve paginated prospective leads with optional filtering and search."""
+    """Retrieve paginated prospective leads with optional filtering and search.
+
+    home_state: an approved name, "not_provided" (no state given) or "all". date_from / date_to: on created_at."""
     stmt = select(ProspectiveLead)
+
+    if home_state and home_state != "all":
+        if home_state == "not_provided":
+            stmt = stmt.where(ProspectiveLead.home_state.is_(None))
+        else:
+            stmt = stmt.where(ProspectiveLead.home_state == home_state)
+    if hostel_interested is not None:
+        stmt = stmt.where(ProspectiveLead.hostel_interested.is_(hostel_interested))
+    if date_from is not None:
+        stmt = stmt.where(ProspectiveLead.created_at >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(ProspectiveLead.created_at <= date_to)
 
     if search:
         search_pattern = f"%{search.strip()}%"
@@ -380,3 +414,110 @@ async def update_lead_status(
     await db.refresh(lead)
     logger.info("Updated lead %s status to %s", lead_id, new_status)
     return lead
+
+
+# ---- Hostel interest and regional insights (docs/74) -----------------------------------------------------------
+
+def phone_key(phone: str | None) -> str:
+    """The identity used to count unique students: the last 10 digits of the mobile number."""
+    digits = re.sub(r"\D", "", phone or "")
+    return digits[-10:] if len(digits) >= 10 else ""
+
+
+async def sync_hostel_fields(
+    db: AsyncSession,
+    *,
+    phone: str | None,
+    lead_id: str | None = None,
+    home_state: str | None = None,
+    hostel_interested: bool | None = None,
+    hostel_interest_at: datetime | None = None,
+    state_captured_at: datetime | None = None,
+) -> int:
+    """Put the student's home state / hostel interest on their leads: the lead saved from this chat (lead_id)
+    and every lead with the same mobile number. Nothing else on the lead changes; no lead is created (a student
+    without a lead keeps the values in their profile, and they are copied when a lead is created).
+    Returns the number of leads updated."""
+    leads: dict = {}
+    if lead_id:
+        try:
+            one = await db.get(ProspectiveLead, UUID(str(lead_id)))
+        except (TypeError, ValueError):
+            one = None
+        if one is not None:
+            leads[one.id] = one
+    key = phone_key(phone)
+    if key:
+        rows = (await db.execute(select(ProspectiveLead).where(
+            func.right(func.regexp_replace(ProspectiveLead.phone, r"\D", "", "g"), 10) == key))).scalars().all()
+        for row in rows:
+            leads[row.id] = row
+    now = datetime.now(timezone.utc)
+    changed = 0
+    for lead in leads.values():
+        before = (lead.home_state, lead.hostel_interested, lead.hostel_interest_at, lead.state_captured_at)
+        if home_state and lead.home_state != home_state:
+            lead.home_state = home_state
+            lead.state_captured_at = state_captured_at or now
+        elif home_state and lead.state_captured_at is None:
+            lead.state_captured_at = state_captured_at or now
+        if hostel_interested is True and not lead.hostel_interested:
+            lead.hostel_interested = True
+            lead.hostel_interest_at = hostel_interest_at or now
+        elif hostel_interested is False and lead.hostel_interested:
+            lead.hostel_interested = False       # the student later said they will not stay in the hostel
+        if before != (lead.home_state, lead.hostel_interested, lead.hostel_interest_at, lead.state_captured_at):
+            changed += 1
+    if changed:
+        await db.commit()
+        logger.info("Hostel interest / home state synced to %d lead(s)", changed)
+    return changed
+
+
+async def hostel_insights(db: AsyncSession, date_from: datetime | None = None,
+                          date_to: datetime | None = None) -> dict:
+    """Unique hostel-interested students (one per mobile number), by home state. Real rows only.
+
+    date_from / date_to filter on when the interest was recorded (hostel_interest_at, else created_at)."""
+    from app.sru_agent import home_states
+
+    when = func.coalesce(ProspectiveLead.hostel_interest_at, ProspectiveLead.created_at)
+    stmt = select(ProspectiveLead.phone, ProspectiveLead.home_state, ProspectiveLead.state_captured_at,
+                  ProspectiveLead.created_at).where(ProspectiveLead.hostel_interested.is_(True))
+    if date_from is not None:
+        stmt = stmt.where(when >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(when <= date_to)
+    students: dict[str, tuple] = {}
+    for phone, state, captured, created in (await db.execute(stmt)).all():
+        key = phone_key(phone) or f"lead:{phone}"
+        stamp = captured or created
+        best = students.get(key)
+        # the latest home state the student gave wins; a lead without one never hides one that has it
+        if best is None or (state and (not best[0] or (stamp and best[1] and stamp > best[1]))):
+            students[key] = (state, stamp)
+    counts: dict[str, int] = {}
+    not_provided = 0
+    for state, _stamp in students.values():
+        if state:
+            counts[state] = counts.get(state, 0) + 1
+        else:
+            not_provided += 1
+    total = len(students)
+    telangana = counts.get(home_states.UNIVERSITY_STATE, 0)
+    outside = counts.get(home_states.OUTSIDE_INDIA, 0)
+    by_state = sorted(({"state": name, "code": (home_states.by_name(name).code if home_states.by_name(name)
+                                                 else name[:3].upper()), "count": n}
+                       for name, n in counts.items()), key=lambda r: (-r["count"], r["state"]))
+    return {
+        "total_interested": total,
+        "telangana": telangana,
+        "other_states": sum(counts.values()) - telangana - outside,
+        "outside_india": outside,
+        "not_provided": not_provided,
+        "states_represented": len([n for n in counts if n != home_states.OUTSIDE_INDIA]),
+        "completion_rate": round(100.0 * (total - not_provided) / total, 1) if total else 0.0,
+        "by_state": by_state,
+        "date_from": date_from,
+        "date_to": date_to,
+    }

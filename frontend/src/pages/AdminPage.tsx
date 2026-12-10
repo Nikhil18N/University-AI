@@ -15,6 +15,7 @@ import {
   fetchAdminLeadStats,
   updateLeadStatus,
   exportAdminLeads,
+  DEFAULT_LEAD_HOSTEL_FILTERS,
   type AdminStats,
   type DocumentItem,
   type FeedbackItem,
@@ -23,6 +24,7 @@ import {
   type AdminMessageDetail,
   type ProspectiveLeadItem,
   type LeadStats,
+  type LeadHostelFilters,
 } from "../services/api";
 import MarkdownContent from "../components/MarkdownContent";
 import { RenderCard } from "../components/Cards";
@@ -191,6 +193,8 @@ export default function AdminPage({ onBackToChat }: Props) {
   const [leadProgramFilter, setLeadProgramFilter] = useState<string>("all");
   const [leadSourceFilter, setLeadSourceFilter] = useState<string>("all");
   const [leadStatusFilter, setLeadStatusFilter] = useState<string>("all");
+  const [leadHostelFilters, setLeadHostelFilters] = useState<LeadHostelFilters>(DEFAULT_LEAD_HOSTEL_FILTERS);
+  const [leadsRefreshedAt, setLeadsRefreshedAt] = useState<number>(0);
   const [leadPage, setLeadPage] = useState<number>(1);
   const [leadPageSize] = useState<number>(50);
   const [isExportingLeads, setIsExportingLeads] = useState<boolean>(false);
@@ -284,7 +288,8 @@ export default function AdminPage({ onBackToChat }: Props) {
       search: string,
       program: string,
       source: string,
-      status: string
+      status: string,
+      hostel: LeadHostelFilters = DEFAULT_LEAD_HOSTEL_FILTERS
     ) => {
       try {
         const [leadsRes, statsRes] = await Promise.all([
@@ -295,12 +300,14 @@ export default function AdminPage({ onBackToChat }: Props) {
             program: program === "all" ? undefined : program,
             source: source === "all" ? undefined : source,
             status: status === "all" ? undefined : status,
+            hostel,
           }),
           fetchAdminLeadStats(key).catch(() => null),
         ]);
         setLeads(leadsRes.items || (leadsRes as any).leads || []);
         setLeadsTotal(leadsRes.total);
         if (statsRes) setLeadStats(statsRes);
+        setLeadsRefreshedAt(Date.now());
       } catch (err: unknown) {
         console.error("Failed to reload leads:", err);
       }
@@ -375,7 +382,8 @@ export default function AdminPage({ onBackToChat }: Props) {
           leadSearch,
           leadProgramFilter,
           leadSourceFilter,
-          leadStatusFilter
+          leadStatusFilter,
+          leadHostelFilters
         );
       }, 250);
       return () => clearTimeout(timer);
@@ -389,6 +397,7 @@ export default function AdminPage({ onBackToChat }: Props) {
     leadProgramFilter,
     leadSourceFilter,
     leadStatusFilter,
+    leadHostelFilters,
     loadLeadsOnly,
   ]);
 
@@ -417,7 +426,13 @@ export default function AdminPage({ onBackToChat }: Props) {
     if (!adminKey || isExportingLeads) return;
     setIsExportingLeads(true);
     try {
-      await exportAdminLeads(adminKey);
+      await exportAdminLeads(adminKey, {
+        search: leadSearch.trim() || undefined,
+        program: leadProgramFilter,
+        source: leadSourceFilter,
+        status: leadStatusFilter,
+        hostel: leadHostelFilters,
+      });
       setActionNotice({ text: "Prospective leads CSV exported successfully", type: "success" });
     } catch (err: any) {
       setActionNotice({ text: err.message || "Failed to export leads", type: "error" });
@@ -789,6 +804,9 @@ export default function AdminPage({ onBackToChat }: Props) {
                 setLeadSourceFilter={setLeadSourceFilter}
                 leadStatusFilter={leadStatusFilter}
                 setLeadStatusFilter={setLeadStatusFilter}
+                leadHostelFilters={leadHostelFilters}
+                setLeadHostelFilters={setLeadHostelFilters}
+                leadsRefreshedAt={leadsRefreshedAt}
                 leadPage={leadPage}
                 setLeadPage={setLeadPage}
                 leadPageSize={leadPageSize}
@@ -803,7 +821,8 @@ export default function AdminPage({ onBackToChat }: Props) {
                     leadSearch,
                     leadProgramFilter,
                     leadSourceFilter,
-                    leadStatusFilter
+                    leadStatusFilter,
+                    leadHostelFilters
                   )
                 }
                 onExportLeads={handleExportLeads}

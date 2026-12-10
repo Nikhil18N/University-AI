@@ -23,6 +23,7 @@ import {
 } from "./Icons";
 import { ConcessionFeeCard, ConcessionsCard, FeePlanCard, FeeSummaryCard } from "./FeePlanCards";
 import { AgentPlanCard, CounsellorConnectCard } from "./AgentCards";
+import { HomeAwayCard, HomeStateFormCard, type HomeStatePayload } from "./HostelCards";
 import "./Cards.css";
 import { SemesterFeeTable } from "./SemesterFeeTable";
 import "./ChatCards.css";
@@ -1412,7 +1413,10 @@ export function deduplicateCards(cards: any[] | undefined | null): any[] {
   return result;
 }
 
-export type AcademicFormPayload = {
+/** What a card can send with its message: the academic details form, or the home state form (docs/74). */
+export type AcademicFormPayload = AcademicDetailsPayload | HomeStatePayload;
+
+export type AcademicDetailsPayload = {
   mode: "eligibility" | "scholarship";
   program?: string | null;
   board_key?: string | null;
@@ -2193,6 +2197,10 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
       return <WelcomeActionsCard card={card} onSelect={onSelect} />;
     case "academic_details_form":
       return <AcademicDetailsFormCard card={card} onSelect={onSelect} />;
+    case "home_state_form": // hostel personalization (docs/74)
+      return <HomeStateFormCard card={card} onSelect={onSelect} />;
+    case "home_away_card":
+      return <HomeAwayCard card={card} onSelect={onSelect} />;
     case "counsellor_board_selection":
       return <CounsellorBoardCard card={card} onSelect={onSelect} />;
     case "counsellor_choice": // one small question with options (e.g. the 10+2 group step)

@@ -1,0 +1,45 @@
+{
+ "type": "home_away_card",
+ "title": "Your Home Away From Home",
+ "subtitle": "A new place. New friendships. A new beginning.",
+ "from": {
+  "name": "Karnataka",
+  "code": "KA",
+  "label": "Your home"
+ },
+ "to": {
+  "name": "SR University",
+  "place": "Warangal, Telangana"
+ },
+ "category": "out_of_state",
+ "message": "Moving to a new state is a big step, and we're here to help you settle in at SR University.",
+ "greeting": "Namaskara! Moving from Karnataka is a big step, and you'll soon feel at home on campus.",
+ "actions": [
+  {
+   "key": "new_home",
+   "title": "Your New Home",
+   "description": "Rooms, accommodation types, facilities and fees",
+   "prompt": "Tell me about the hostel rooms, accommodation types, facilities and fees"
+  },
+  {
+   "key": "comfort_food",
+   "title": "Comfort & Food",
+   "description": "Mess, dining, food and amenities",
+   "prompt": "Tell me about the hostel mess, dining and amenities"
+  },
+  {
+   "key": "community",
+   "title": "Find Your Community",
+   "description": "Clubs, campus life, events and support",
+   "prompt": "What clubs, events and student support are there on campus?"
+  },
+  {
+   "key": "journey",
+   "title": "Plan Your Journey",
+   "description": "Location, travel, arrival and hostel joining",
+   "prompt": "How do I reach SR University and get ready to join the hostel?"
+  }
+ ],
+ "change_label": "Change state",
+ "change_prompt": "Change my home state"
+}

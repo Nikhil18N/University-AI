@@ -102,3 +102,15 @@ triggers; otherwise a new table's migration must enable it). The migration runs 
 - `updated_at` (TIMESTAMPTZ)
 
 Persists admin-approved Q&A exemplars in PostgreSQL so `auto_seed.sync_persisted_exemplars()` restores them into ChromaDB on ephemeral container restarts.
+
+### prospective_leads: home state and hostel interest (migration `m3n4o5p6q789`, docs/74)
+- `home_state` (VARCHAR(100), nullable): an approved name from `app/sru_agent/home_states.py` (28 states, 8 UTs,
+  "Outside India")
+- `hostel_interested` (BOOLEAN NOT NULL DEFAULT FALSE)
+- `hostel_interest_at` (TIMESTAMPTZ): when the interest was first confirmed
+- `state_captured_at` (TIMESTAMPTZ): when the student last gave their home state
+- indexes `idx_leads_home_state (home_state)` and `idx_leads_hostel_interest (home_state) WHERE hostel_interested = TRUE`
+
+Idempotent (`ADD COLUMN IF NOT EXISTS`), no data changed, RLS unchanged. The profile keeps the same values under
+`agent.home_state`, `agent.hostel_interested`, `agent.hostel_interest_at`, `agent.state_captured_at` and
+`agent.state_form_declined`; they are copied to the student's leads by mobile number.

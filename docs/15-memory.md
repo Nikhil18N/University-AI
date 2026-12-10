@@ -40,3 +40,11 @@ unbounded conversation to the LLM.
   name and mobile number are kept; "Not <name>?" forgets them on a shared computer.
 - **Cards already shown** are remembered per conversation, so a new chat can show them again.
 
+
+## Home state and hostel interest (Dec 2026, docs/74)
+
+Profile keys `home_state`, `hostel_interested`, `hostel_interest_at`, `state_captured_at` and `state_form_declined`
+are durable (kept across conversations of the session; "Start fresh" starts a new session, so it is asked again).
+The conversation state keeps `hostel` (interest level, the model's reading, form shown / open, card shown for which
+state). A state is saved only from the form or from the student's own explicit statement, never inferred from a
+city, an exam or a board, and nothing (language, food, religion, finances) is inferred from it.

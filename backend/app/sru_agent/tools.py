@@ -182,6 +182,13 @@ async def _save_lead(args: dict, ctx: dict, request_type: str, extra: dict) -> d
         "metadata": {"request_type": request_type, "consent": True,
                      "is_parent": profile.get("is_parent"), **extra},
     }
+    # docs/74: the home state and hostel plan the student gave in the chat go on the lead with it
+    if profile.get("home_state"):
+        lead["home_state"] = profile["home_state"]
+        lead["state_captured_at"] = profile.get("state_captured_at")
+    if profile.get("hostel_interested") is True:
+        lead["hostel_interested"] = True
+        lead["hostel_interest_at"] = profile.get("hostel_interest_at")
     # The counsellor's case summary (v4.12.0): what the student did in this chat, for the admin panel.
     try:
         from . import case_summary
@@ -747,6 +754,22 @@ async def tool_remember_student_details(args, ctx):
     return {"status": "remembered", "profile": shown}
 
 
+async def tool_note_hostel_interest(args, ctx):
+    """The model's reading of how decided the student is about living in the hostel (docs/74). Code decides what
+    follows (the home state form or the Home Away card), after the answer; nothing is saved to a lead here."""
+    from . import hostel
+
+    level = str((args or {}).get("level") or "").strip()
+    if level not in ("exploration", "consideration", "confirmed", "not_interested"):
+        return {"status": "invalid", "problem": "level must be exploration, consideration, confirmed or "
+                                                "not_interested"}
+    await hostel.note_model_level(ctx["session_id"], ctx.get("conversation_id"), level,
+                                  bool((args or {}).get("on_behalf_of_child")))
+    return {"status": "noted", "note": "Answer the student's question as usual. Do not ask for their home state, "
+                                       "city or address in your reply: the chat shows its own short form when it "
+                                       "is needed. Never say a hostel room was booked or reserved."}
+
+
 async def tool_request_counsellor_callback(args, ctx):
     return await _save_lead(args, ctx, "callback",
                             {"preferred_time": args.get("preferred_time") or "any time"})
@@ -1147,6 +1170,15 @@ TOOLS = {
             "ib_score": {"type": "integer"}, "city": {"type": "string"},
             "is_parent": {"type": "boolean"},
             "language": {"type": "string", "description": "english, telugu, hindi or tenglish"}})}),
+    "note_hostel_interest": (tool_note_hostel_interest, "Noting your hostel plans", {
+        "description": "Notes how decided the student (or a parent for their child) is about LIVING IN the SRU "
+                       "hostel, read from the whole conversation: exploration (asking about the hostel, fees, "
+                       "rooms, food), consideration (weighing it), confirmed (has decided or plans to stay, wants "
+                       "to book, admission with hostel) or not_interested (says they will not stay / day "
+                       "scholar). A fee question alone is never confirmed. Call it whenever the hostel comes up.",
+        "parameters_json_schema": _obj({
+            "level": {"type": "string", "enum": ["exploration", "consideration", "confirmed", "not_interested"]},
+            "on_behalf_of_child": {"type": "boolean"}}, ["level"])}),
     "request_counsellor_callback": (tool_request_counsellor_callback, "Arranging a callback", {
         "description": "Saves a request for the admissions team to phone the student. Needs name and a "
                        "10-digit mobile number. A student who ASKED for a call has agreed to be contacted "
@@ -1249,6 +1281,7 @@ _RE_CANCEL = re.compile(r"\b(?:cancel|withdraw|don'?t\s+call|stop\s+calling)\b",
 _RE_UPDATE_CONTACT = re.compile(r"\b(?:update|change\s+my|new\s+(?:number|phone|name)|spelt|spelling)\b", re.I)
 _RE_VISIT = re.compile(r"\b(?:visit|campus\s+tour)\b", re.I)
 _RE_CALLBACK = re.compile(r"\b(?:call\s*back|call\s+me|counsell?or|speak\s+to|talk\s+to|apply|contact\s+number|phone|helpline)\b", re.I)
+_RE_HOSTEL_PLAN = re.compile(r"\b(?:hostels?|hostel\w*|dorm\w*|accomm?odation|day\s*scholar)\b", re.I)
 _RE_VIDEO = re.compile(r"\b(?:videos?|watch|youtube|virtual\s+tour)\b", re.I)
 _RE_REMEMBER = re.compile(
     r"\b(?:my\s+name\s+is|i\s+am\b|i'?m\s+(?:from|a\s+parent)|i\s+got|i\s+scored|telugu|hindi|tenglish|hinglish)\b",
@@ -1336,6 +1369,8 @@ def select_tools_for_message(
         add("list_programs")
     if _RE_REMEMBER.search(text):
         add("remember_student_details")
+    if _RE_HOSTEL_PLAN.search(text):
+        add("note_hostel_interest")
     # v4.17.1: the read-only tools of the previous answer, so a follow-up or a challenge can re-check its evidence
     for name in (st.get("last_tools") or [])[:3]:
         if name not in ACTION_TOOLS:

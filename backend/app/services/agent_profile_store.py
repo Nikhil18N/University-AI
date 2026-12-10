@@ -34,7 +34,10 @@ DURABLE_KEYS = ("name", "phone", "program_interest", "percent", "board", "board_
                 "address_by_name",
                 # admission journey (see sru_agent/journey.py)
                 "stream", "marks_confirmed", "degree_percent", "no_entrance", "academic_conv", "saved_academic",
-                "saved_academic_conv")
+                "saved_academic_conv",
+                # hostel interest and regional personalization (docs/74)
+                "home_state", "hostel_interested", "hostel_interest_at", "state_captured_at",
+                "state_form_declined")
 _last_saved: dict[str, dict] = {}
 
 

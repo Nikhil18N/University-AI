@@ -1461,3 +1461,70 @@ def build_counsellor_program_card(selected_program: str | None = None, step_labe
                      for k, name, short in rows],
     }
 
+
+
+# ---- Hostel interest and regional personalization (docs/74) ---------------------------------------------------
+
+HOME_STATE_QUESTION = ("May I know which state you're from? I'd love to help make your transition to "
+                       "SR University more comfortable.")
+
+HOME_AWAY_ACTIONS = (
+    {"key": "new_home", "title": "Your New Home", "description": "Rooms, accommodation types, facilities and fees",
+     "prompt": "Tell me about the hostel rooms, accommodation types, facilities and fees"},
+    {"key": "comfort_food", "title": "Comfort & Food", "description": "Mess, dining, food and amenities",
+     "prompt": "Tell me about the hostel mess, dining and amenities"},
+    {"key": "community", "title": "Find Your Community", "description": "Clubs, campus life, events and support",
+     "prompt": "What clubs, events and student support are there on campus?"},
+    {"key": "journey", "title": "Plan Your Journey", "description": "Location, travel, arrival and hostel joining",
+     "prompt": "How do I reach SR University and get ready to join the hostel?"},
+)
+
+_HOME_AWAY_MESSAGES = {
+    "out_of_state": "Moving to a new state is a big step, and we're here to help you settle in at SR University.",
+    "home": "Stay close to home and enjoy the comfort and convenience of living right on campus.",
+    "international": "You're warmly welcome at SR University, and we're here to help you settle in.",
+}
+
+
+def build_home_state_form(selected: str | None = None, problem: str | None = None) -> dict:
+    """The boxed 'Let's get to know you better' form: one searchable list of the 28 states, 8 union territories
+    and Outside India. Submitted as structured data (``home_state`` on /api/v1/agent/stream)."""
+    from app.sru_agent import home_states
+
+    return {
+        "type": "home_state_form",
+        "title": "Let's get to know you better",
+        "subtitle": "Personalized hostel assistance",
+        "description": HOME_STATE_QUESTION,
+        "label": "Home state",
+        "placeholder": "Select your state",
+        "options": home_states.options(),
+        "selected": selected if home_states.by_name(selected) else None,
+        "continue_label": "Continue",
+        "later_label": "Maybe later",
+        "privacy_note": "Used to personalize your university guidance.",
+        "problem": problem,
+    }
+
+
+def build_home_away_card(state_name: str, greeting: str | None = None) -> dict:
+    """'Your Home Away From Home': a symbolic journey from the student's home state to SR University, a short
+    welcome, and four sections that each start a hostel / campus answer from the agent."""
+    from app.sru_agent import home_states
+
+    state = home_states.by_name(state_name)
+    category = home_states.category(state) or "out_of_state"
+    return {
+        "type": "home_away_card",
+        "title": "Your Home Away From Home",
+        "subtitle": "A new place. New friendships. A new beginning.",
+        "from": {"name": state.name if state else state_name, "code": state.code if state else "",
+                 "label": "Your home" if category != "international" else "Your home country"},
+        "to": {"name": "SR University", "place": "Warangal, Telangana"},
+        "category": category,
+        "message": _HOME_AWAY_MESSAGES[category],
+        "greeting": greeting or "",
+        "actions": [dict(a) for a in HOME_AWAY_ACTIONS],
+        "change_label": "Change state",
+        "change_prompt": "Change my home state",
+    }
