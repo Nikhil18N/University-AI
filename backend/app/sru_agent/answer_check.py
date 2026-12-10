@@ -112,6 +112,33 @@ def _drop_uncalculated_fee_lines(text: str, allowed: set[int]) -> tuple[str, lis
     return "\n".join(kept), sorted(set(dropped))
 
 
+# Dec 2026 (real chats): "verify cheyyachu **start_guided_check** dwara", "...eligibility kanna takkuva undi
+# [check_eligibility]". Internal tool names are never shown; a bracketed one is dropped, a named one gets plain words.
+_TOOL_WORDS = {
+    "start_guided_check": "a quick eligibility check", "check_eligibility": "an eligibility check",
+    "calculate_fee": "the fee calculator", "get_program_info": "the programme details",
+    "compare_programs": "a programme comparison", "get_special_concessions": "the special concessions",
+    "list_programs": "the programme list", "search_university_info": "SRU's official information",
+    "remember_student_details": "your saved details", "note_hostel_interest": "your hostel preference",
+    "request_counsellor_callback": "a counsellor callback", "request_campus_visit_callback": "a campus visit callback",
+    "update_contact_details": "your contact details", "cancel_contact_request": "cancelling the request",
+    "share_fee_estimate": "sharing the fee estimate", "get_contact_and_apply_links": "the apply and contact links",
+    "find_faculty": "the faculty directory", "get_university_videos": "SRU videos",
+}
+_TOOL_NAME_RE = "|".join(sorted(map(re.escape, _TOOL_WORDS), key=len, reverse=True))
+_BRACKETED_TOOL = re.compile(rf"[ \t]*\[\s*`?(?:{_TOOL_NAME_RE})`?\s*\]")
+_NAMED_TOOL = re.compile(rf"(\*\*|`)?\b({_TOOL_NAME_RE})\b(\*\*|`)?")
+
+
+def scrub_tool_names(text: str) -> tuple[str, bool]:
+    """(text without internal tool names, whether any was found)."""
+    if not text or "_" not in text:
+        return text, False
+    out = _BRACKETED_TOOL.sub("", text)
+    out = _NAMED_TOOL.sub(lambda m: _TOOL_WORDS[m.group(2)], out)
+    return out, out != text
+
+
 def check(text: str, *, fee_result: dict | None = None, sources: list | None = None,
           said: str = "") -> tuple[str, list[str]]:
     """(text to send, problems found). `sources`: strings or JSON-able objects verified for this turn.
@@ -119,7 +146,9 @@ def check(text: str, *, fee_result: dict | None = None, sources: list | None = N
     if not text:
         return text, []
     problems = []
-    out = text
+    out, leaked = scrub_tool_names(text)
+    if leaked:
+        problems.append("internal tool name removed")
     if fee_result and fee_result.get("status") == "ok":
         right = int(fee_result.get("scholarship_percent") or 0)
 

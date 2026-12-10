@@ -754,6 +754,10 @@ _SMALL_TALK_BRIEFS = {
               "they can continue it any time; otherwise nothing more. Never push applying, scholarships or a counsellor "
               "here. One or two short sentences.",
     "bye": "The student says goodbye. One short warm sentence; if a step is unfinished, say they can come back to it.",
+    "reaction": "The student only reacted (a laugh, an emoji, 'nice', 'wow', 'hmm'); it is not a question. Reply in "
+                "ONE short friendly sentence in their language and tone. If a step or topic is open (CONVERSATION "
+                "STATE), offer to carry it on in a few words; otherwise ask what they'd like to know. No facts, "
+                "figures, lists, rankings or admissions pitch, and never repeat an earlier answer.",
     "who_are_you": "The student asks who or what you are. Say in one or two sentences that you are SRU Buddy, SR "
                    "University's AI companion for admissions, campus life and student questions, and invite their "
                    "question.",
@@ -771,6 +775,7 @@ _SMALL_TALK_FALLBACK = {
     "greeting_ask_name": "Hello, and welcome to SR University! May I know your name?",
     "how_are_you": "I'm doing well, thanks for asking. What would you like to know about SR University?",
     "thanks": "You're welcome.",
+    "reaction": "😊 What would you like to know next about SR University?",
     "bye": "Goodbye, and all the best with your admission.",
     "who_are_you": "I'm SRU Buddy, SR University's AI admissions assistant: fees, scholarships, eligibility, campus "
                    "life and callbacks.",
@@ -898,6 +903,9 @@ async def _small_talk_reply(kind: str, message, session_id, conversation_id, *, 
         greeted = any(h.get("role") in ("model", "assistant") for h in (history or []))
         key = "greeting_again" if (kind == "greeting" and greeted) else kind
         text = _SMALL_TALK_FALLBACK.get(key, _SMALL_TALK_FALLBACK["greeting"]).format(name=name or "")
+        if key == "reaction":
+            text = _vary([text, "😄 Anything else you'd like to know?", "🙂 Shall we look at something else about SRU?"],
+                         session_id, message, len(history or []))
         first = _first_name((profile or {}).get("name")) if (profile or {}).get("address_by_name") is not False else ""
         if key in ("greeting", "greeting_again") and first and not tools.is_placeholder_name(first):
             seed = (session_id, message, len(history or []))
@@ -1764,6 +1772,67 @@ _PROGRAMME_QUESTION_RE = re.compile(
     r"info|about|give|show|any|list)\b", re.I)
 
 
+# Dec 2026 (real chats): "naku cse lo join kavali kani na inter marks 450", "can my daughter join btech with 58%",
+# "what is the eligibility to join cse" were answered from memory: "50% for B.Tech CSE" (it is 55%), and once
+# "alternative pathways and exceptions" below the minimum. The eligibility engine is now run before the model.
+_ELIGIBILITY_ASK_RE = re.compile(
+    r"\beligi\w*|\beligable\b|\bcan\s+(?:i|she|he|my\s+\w+|we)\s+(?:join|get|apply|take)\b|\bcut\s*-?\s*off\b|"
+    r"\bminimum\s+(?:marks|percentage|percent|%|aggregate)|\bqualif(?:y|ies|ied)\b|\benough\s+(?:marks|for)\b|"
+    r"\bjoin\s+(?:avv?a?\w*|kavali|cheyy?\w*)|\bseat\s+(?:confirm|vast\w*|dorak\w*)|\bam\s+i\s+able\s+to\s+join\b",
+    re.I)
+
+
+async def _eligibility_note(message: str, named_prog: str | None, conv_state: dict, ctx: dict) -> str | None:
+    """The eligibility engine's answer for an eligibility question, for the prompt (never the model's memory)."""
+    if not _ELIGIBILITY_ASK_RE.search(message or ""):
+        return None
+    prog = named_prog or conv_state.get("active_program")
+    if not prog and fees._is_generic_btech(message or ""):
+        return ("ELIGIBILITY RULES (2027-28 fee circular; answer from these, never another minimum):\n"
+                + eligibility.overview_text()
+                + "\nB.Tech minimums differ by branch: ask which branch (one question) before judging their marks.")
+    if not prog:
+        return None
+    try:
+        res = await tools.run_tool("check_eligibility", {"program": fees.clean_program_name(prog)}, ctx)
+    except Exception:
+        log.exception("eligibility pre-check skipped")
+        return None
+    if not isinstance(res, dict) or res.get("status") not in ("ok", "need_marks"):
+        return None
+    if res.get("status") == "need_marks":
+        # "na inter marks 450" ... next message "1000 ki nenu eligible kada?": the total came in a later message.
+        p = ctx.get("profile") or {}
+        raw = p.get("raw_marks") or p.get("pending_raw_marks")
+        totals = [int(n) for n in re.findall(r"(?<![\d.])(\d{3,4})(?![\d.%])", message or "")]
+        try:
+            total = next((n for n in totals if raw and float(raw) < n <= 1200), None) if not p.get("max_marks") else None
+            if total:
+                pct = round(float(raw) * 100.0 / total, 2)
+                again = fees.check_eligibility(fees.clean_program_name(prog), pct, stream=p.get("stream"))
+                if isinstance(again, dict) and again.get("status") == "ok":
+                    res = {**again, "marks_used": f"{float(raw):g} out of {total}"}
+        except (TypeError, ValueError):
+            pass
+    keep = {k: v for k, v in res.items() if not str(k).startswith("_")}
+    return ("ELIGIBILITY ALREADY CHECKED FOR THIS MESSAGE (check_eligibility result from the 2027-28 fee circular). "
+            "Answer from it: give this minimum, never another figure, and never promise exceptions or a management "
+            "quota below it (other SRU programmes whose minimum they meet may be suggested). If status is need_marks, "
+            "give the minimum and ask for their marks with the total (e.g. 450 out of 1000):\n" + json.dumps(keep, ensure_ascii=False, default=str)[:1500])
+
+
+def _programme_fit_note(message: str, named_prog: str | None) -> str | None:
+    """When the student pairs a branch with a specialisation it does not offer ("EEE robotics")."""
+    miss = fees.specialisation_not_offered(named_prog, message)
+    if not miss:
+        return None
+    spec, others = miss
+    offered = ", ".join(fees.specialisations(named_prog)) or "none listed"
+    return (f"- PROGRAMME CHECK (2027-28 fee circular): {fees.short_name(named_prog)} does NOT list {spec} as a "
+            f"specialisation (its specialisations: {offered}). {spec} is listed under: {', '.join(others) or 'none'}. "
+            f"Say this plainly and offer those options; never confirm {fees.short_name(named_prog)} with {spec}.")
+
+
 def _has_admission_intent(message: str) -> bool:
     return bool(_ADMISSION_INTENT_RE.search(message or ""))
 
@@ -2281,7 +2350,11 @@ async def _run_turn(
     if require_contact_details:
         existing_phone = tools.clean_phone(profile.get("phone") or "")
         extracted_phone = tools.find_phone(message)
-        extracted_name = intents.extract_name(message, bare_ok=not profile.get("name"))
+        # Dec 2026 (real chats): "<name> <11 digits>" got the same "please share your name and number"
+        # line three times. A number that is not a valid mobile is named, and the name beside it is still kept.
+        bad_phone = None if (extracted_phone or existing_phone) else tools.find_bad_phone(message, min_digits=7)
+        name_text = message.replace(bad_phone, " ") if bad_phone else message
+        extracted_name = intents.extract_name(name_text, bare_ok=not profile.get("name") or bool(bad_phone))
         if extracted_name and not profile.get("name"):
             profile = await memory.update_profile(session_id, name=extracted_name)
         elif extracted_name and profile.get("address_by_name") is False:
@@ -2294,11 +2367,11 @@ async def _run_turn(
         existing_name = str(profile.get("name") or "").strip()
         existing_phone = tools.clean_phone(profile.get("phone") or "")
         gate_pending = conv_state.get("gate_pending")
-        only_details = bool(extracted_name or extracted_phone) and not re.search(r"\?|\b(?:fee|fees|call|counsell?or|"
+        only_details = bool(extracted_name or extracted_phone or bad_phone) and not re.search(r"\?|\b(?:fee|fees|call|counsell?or|"
                                                                                  r"scholarship|hostel|admission)\b",
                                                                                  message, re.I)
 
-        if existing_name and existing_phone and gate_pending and only_details:
+        if existing_name and existing_phone and gate_pending and (only_details or intents.small_talk(message) == "greeting"):
             # v4.15.0: the student was asked for their name (or number) before a request, and gave it: carry out
             # the request they made ("call me back"), instead of leaving it behind.
             conv_state["gate_pending"] = None
@@ -2310,7 +2383,13 @@ async def _run_turn(
             if not only_details:
                 conv_state["gate_pending"] = message
                 await memory.update_conversation_state(session_id, conversation_id, gate_pending=message)
-            if not existing_name and not existing_phone:
+            bad_digits = len(re.sub(r"\D", "", bad_phone or ""))
+            if bad_phone and not existing_phone:
+                reply = (f"That number has {bad_digits} digits, so it doesn't look like a mobile number. "
+                         f"Please send your 10-digit mobile number"
+                         + (" and your full name." if not existing_name else ".")
+                         + (" I'll answer your question right after." if conv_state.get("gate_pending") else ""))
+            elif not existing_name and not existing_phone:
                 reply = ("Before I can help, please share your full name and 10-digit mobile number, and I'll take it "
                          "from there.")
             elif not existing_name:
@@ -2559,6 +2638,12 @@ async def _run_turn(
         lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
         if lib_note:
             facts_note = lib_note + ("\n" + facts_note if facts_note else "")
+        fit_note = _programme_fit_note(message, named_prog)
+        if fit_note:
+            facts_note = fit_note + ("\n" + facts_note if facts_note else "")
+        elig_note = await _eligibility_note(message, named_prog, conv_state, ctx)
+        if elig_note:
+            facts_note = elig_note + ("\n" + facts_note if facts_note else "")
         specs = fees.unnamed_specialisations(named_prog, message)
         if specs:
             # "M.Tech" alone: the official specialisations, so the model asks which one instead of assuming one
@@ -2579,7 +2664,7 @@ async def _run_turn(
         was_admission_intent = bool(conv_state.get("admission_intent"))
         if admission_intent_now and not was_admission_intent:
             await set_state(admission_intent=True)
-        if _is_target_capture_turn(message, named_prog, conv_state, specs=specs):
+        if _is_target_capture_turn(message, named_prog, conv_state, specs=specs) and not fit_note:
             short = fees.short_name(named_prog)
             picked_sp = fees.named_specialisation(named_prog, message)
             target_label = f"{short} ({picked_sp})" if picked_sp else fees.clean_program_name(named_prog)
@@ -2610,6 +2695,7 @@ async def _run_turn(
             target_capture_brief = build_target_capture_brief(
                 target_label, contact_info, prog_info, elig_info,
                 is_pg=fees.is_pg_program(named_prog), include_fees=ask_fee,
+                links_already_given=bool(conv_state.get("target_channels_for")),
             )
             target_chips = [
                 f"Check {short} eligibility",
@@ -3336,17 +3422,19 @@ async def _run_turn(
             kind = chat if chat in _SMALL_TALK_BRIEFS else "greeting"
             if chat == "greeting" and not profile.get("name"):
                 kind = "greeting_ask_name"
-            step = _open_step(profile, conv_state) if chat in ("greeting", "how_are_you") and profile.get("name") else None
+            step = (_open_step(profile, conv_state)
+                    if chat in ("greeting", "how_are_you", "reaction") and profile.get("name") else None)
             if step:
                 # A greeting in the middle of the fee steps: say hello, then the same question again (nothing reset).
                 first = _first_name(profile.get("name")) if profile.get("address_by_name") is not False else ""
                 name_bit = f", {first}" if first else ""
-                hello = (_vary(["I'm doing well, thanks for asking!", "All good here, thank you!",
+                hello = ("😊" if chat == "reaction" else
+                         _vary(["I'm doing well, thanks for asking!", "All good here, thank you!",
                                 "Doing great, thanks!"], session_id, message, len(history or []))
                          if chat == "how_are_you" else
                          _vary([f"Hi{name_bit}!", f"Hello{name_bit}!", f"Hey{name_bit}!"],
                                session_id, message, len(history or [])))
-                if _use_model(client):   # the hello is written for this conversation; the step itself stays exact
+                if chat != "reaction" and _use_model(client):   # the hello is written for this conversation; the step stays exact
                     words = await _model_words(
                         "REPLY BRIEF: The student said hello (or asked how you are) in the middle of their fee estimate. "
                         "Reply warmly in ONE short sentence (use their first name if known) and say you'll carry on with "

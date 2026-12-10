@@ -67,6 +67,11 @@ def _normalise(text: str) -> str:
     return " " + re.sub(r"\s+", " ", t).strip() + " "
 
 
+# Aliases that name a specialisation, not a branch: several B.Tech branches offer them (ECE has AIML too).
+_SPECIALISATION_ONLY_ALIASES = frozenset({"ai & ml", "ai and ml", "aiml", "ai ml", "data science", "cyber security",
+                                          "cybersecurity", "quantum ai", "vlsi"})
+
+
 def find_program(text: str):
     """Match free text like 'cse', 'mech', 'B.Tech AI & ML' to a program key."""
     if not text:
@@ -81,11 +86,20 @@ def find_program(text: str):
     degree = next((d for d in _DEGREE_PREFIXES if f" {d} " in t), None)
     allowed = [k for k in programs if not degree or k.startswith(_DEGREE_PREFIXES[degree])]
 
-    best = None
+    best = None          # (length, key, alias): the longest alias in the text
+    branch_best = None   # the longest alias that names a branch, not only a specialisation
     for key in allowed:
         for alias in programs[key]["aliases"]:
-            if f" {alias} " in t and (best is None or len(alias) > best[0]):
-                best = (len(alias), key)
+            if f" {alias} " not in t:
+                continue
+            if best is None or len(alias) > best[0]:
+                best = (len(alias), key, alias)
+            if alias not in _SPECIALISATION_ONLY_ALIASES and (branch_best is None or len(alias) > branch_best[0]):
+                branch_best = (len(alias), key, alias)
+    # Dec 2026 (real chats): "join in ece aiml" matched CSE because "aiml" is longer than "ece". A specialisation
+    # word (AIML, VLSI, data science...) can belong to several branches, so the branch the student named wins.
+    if best and branch_best and best[2] in _SPECIALISATION_ONLY_ALIASES:
+        return branch_best[1]
     if best:
         return best[1]
     # "mca", "mtech", "bcom" on their own name exactly one program
@@ -151,6 +165,44 @@ def unnamed_specialisations(key: str | None, text: str | None) -> list[str]:
     if key not in _MULTI_SPEC_GENERIC or named_specialisation(key, text):
         return []
     return specialisations(key)
+
+
+# Specialisation words a student uses for a B.Tech branch ("eee robotics", "mech ai"), mapped to the fee circular's
+# specialisation names.
+_BTECH_SPEC_WORDS = {
+    "Robotics and Automation": r"robotics?|automation",
+    "AIML": r"aiml|ai\s*(?:&|and|/)?\s*ml|machine\s+learning",
+    "Data Science": r"data\s*science",
+    "Cyber Security": r"cyber\s*security",
+    "Quantum AI": r"quantum",
+    "VLSI": r"vlsi",
+    "Electrical Vehicles": r"electric(?:al)?\s+vehicles?|\bev\b",
+    "Renewable Energy": r"renewable",
+    "Smart Manufacturing": r"smart\s+manufacturing",
+}
+
+
+def specialisation_not_offered(key: str | None, text: str | None) -> tuple[str, list[str]] | None:
+    """(specialisation, programmes that list it) when `text` pairs B.Tech branch `key` with a specialisation that the
+    fee circular does not list for that branch ("EEE robotics"), else None. Dec 2026 (real chats): the model
+    confirmed "B.Tech EEE with Robotics and Automation", which SRU does not list."""
+    if not key or not str(key).startswith("btech_") or key == "btech_ai_robotics":
+        return None
+    low = (text or "").lower()
+    offered = {s.lower() for s in specialisations(key)}
+    if not offered:
+        return None
+    for spec, pat in _BTECH_SPEC_WORDS.items():
+        if not re.search(rf"(?<![a-z])(?:{pat})", low) or spec.lower() in offered:
+            continue
+        if spec == "AIML" and re.search(r"ai\s*(?:&|and)\s*robotics", low):
+            continue
+        others = [short_name(k) for k in load_data()["programs"]
+                  if k.startswith("btech_") and spec.lower() in {s.lower() for s in specialisations(k)}]
+        if spec == "Robotics and Automation" and "btech_ai_robotics" in load_data()["programs"]:
+            others.append(short_name("btech_ai_robotics"))
+        return spec, others
+    return None
 
 
 def _is_generic_btech(text: str) -> bool:

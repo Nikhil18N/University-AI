@@ -147,8 +147,11 @@ def build_target_capture_brief(
     *,
     is_pg: bool = False,
     include_fees: bool = False,
+    links_already_given: bool = False,
 ) -> str:
-    """Turn-only conversion instruction when a student picks or targets a programme for admission."""
+    """Turn-only conversion instruction when a student picks or targets a programme for admission.
+    links_already_given: the Apply / WhatsApp / phone channels are already in this chat (Dec 2026, real chats: a
+    student who named three branches in a row got the same block of links three times)."""
     apply_url = contact_info.get("apply_online") or config.APPLY_URL
     wa_url = contact_info.get("whatsapp") or ""
     wa_num = contact_info.get("whatsapp_number") or _display_whatsapp_number()
@@ -167,6 +170,12 @@ def build_target_capture_brief(
          if wa_url else f"   - WhatsApp / Admissions Helpline: **{wa_num}**"),
         f"   - Admissions Phone & Email: **{phone}** | {email}" + (f" | Campus Visits: **{visit_phone}**" if visit_phone else ""),
     ]
+    if links_already_given:
+        lines[1:] = [
+            "Follow this order (stay strictly focused on this target programme):",
+            f"1. **Confirm the target in one line**: **{target_label}** for {config.ADMISSION_YEAR}. The Apply, WhatsApp "
+            "and phone channels are already in this chat and the buttons are shown: do NOT list the links or numbers again.",
+        ]
     if not include_fees:
         lines.append(
             "   - **DO NOT QUOTE ANY FEE OR TUITION RUPEE AMOUNTS**: The student did NOT ask for fees. "
@@ -332,6 +341,29 @@ def _comparison_brief(message: str) -> str | None:
     return "\n".join(lines)
 
 
+# Dec 2026 (real chats): "which one should I choose? am asking you" got "As an AI, I cannot choose for you", and a
+# bare "No" after an answer got another block of placement figures. Turn-only notes, so the static prompt stays small.
+_RECOMMEND_ASK = re.compile(
+    r"\b(?:which|what)\s+(?:branch|course|programme|program|stream|one)\s+(?:should|shall|can|do|to|is\s+(?:best|good))|"
+    r"\bwhich\s+is\s+(?:the\s+)?(?:best|better|good)\s+for\s+me\b|\b(?:suggest|recommend|guide)\s+me\b|"
+    r"\bam\s+asking\s+(?:u|you)\b|\bhelp\s+me\s+(?:choose|decide|pick)\b|\b(?:i\s+am|i'm|am)\s+confused\b|"
+    r"\bwhich\s+(?:one|branch|course)\s+(?:i|should\s+i)\b|\bwhat\s+should\s+i\s+(?:take|choose|join|study)\b",
+    re.I)
+_DECLINE = re.compile(r"^\s*(?:no+|nope|nah|not\s+now|no\s+thanks?|ledu|vaddu|nahi+|nahin)\s*[.!]*\s*$", re.I)
+
+
+def situation_note(message: str) -> str | None:
+    """A short instruction for a turn whose kind the model handled badly in real chats."""
+    if _RECOMMEND_ASK.search(message or ""):
+        return ("THE STUDENT WANTS YOUR RECOMMENDATION: never refuse ('As an AI I cannot choose'). If this chat does not "
+                "show their interests or strengths, ask ONE question about them; if it does, recommend one or two SRU "
+                "options with a one-line reason tied to what they said.")
+    if _DECLINE.match(message or ""):
+        return ("THE STUDENT SAID NO to your last offer: acknowledge it in a few words and ask what they'd like instead. "
+                "No new facts, figures or lists.")
+    return None
+
+
 def _reply_brief(
     message: str,
     reply_context: dict | None,
@@ -362,6 +394,7 @@ def _reply_brief(
             target_capture_brief,
             comp_brief,
             compound.model_note(message),
+            situation_note(message),
             None if (target_capture_brief or comp_brief) else _admission_hint_note(message, conv_state, profile),
         ] if n
     ]

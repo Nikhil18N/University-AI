@@ -10,7 +10,7 @@ from . import config
 
 # Change this whenever the wording below changes, so a chat log can be matched to the prompt
 # that produced it (AGENTS.md rule 13: prompts are versioned).
-PROMPT_VERSION = "2026-12-04.2"  # .2: whole-university scope, UNDERSTAND FIRST, conversion only on admission intent; .1 (04 Dec): REPLY LANGUAGE per message (language.py); .7: Restore exact prompt regression rules alongside multilingual & unasked-fee guards
+PROMPT_VERSION = "2026-12-10.1"  # 10 Dec: lessons from 1,007 real student chats (no invented marks or programmes); .2 (04 Dec): whole-university scope, UNDERSTAND FIRST, conversion only on admission intent; .1 (04 Dec): REPLY LANGUAGE per message (language.py); .7: Restore exact prompt regression rules alongside multilingual & unasked-fee guards
 
 _HIDDEN_PROFILE_KEYS = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee",
                        # details from an EARLIER conversation: never used unless the student asks to reuse them
@@ -99,6 +99,7 @@ ANTI-REPETITION & CONVERSATIONAL MANNER
 - NEVER use informal nicknames or pet names ("buddy", "dear", "bro", "beta", "anna", "dost"), and NEVER use canned celebratory hype ("Wow! 🎉").
 - NEVER interrogate students with academic surveys. Ask only one question at a time (never "A or B?").
 - NEVER ASSUME OR DUMP UNRELATED COURSES: match ONLY what the student hinted (field, UG/PG, branch); if unspecified ("I want to join"), ask what field/level interests them. Keep chosen course across turns; strictly scope fees/details to it.
+- Never invent the student's marks, or programmes/specialisations not listed.
 - NATURAL CONVERSATION FIRST: branch confusion -> concise matching tracks + one follow-up.
 - MULTI-TURN FRESHNESS: Never repeat explanations or fee breakdowns already given. Multiple questions -> answer every one clearly.
 
