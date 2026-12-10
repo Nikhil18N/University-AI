@@ -11,7 +11,9 @@ description: Running and extending SRU Buddy's real-model evaluation (golden set
 - Every golden item names its expected fact and its source handbook file. Unanswerable items expect an honest
   "could not be verified". Students and phone numbers are synthetic.
 - Runs must be resumable (quota can run out mid-run) and must record input, output, cached and reasoning tokens
-  separately. A run skipped or cut short by quota is reported as incomplete, never as passed.
+  separately. A run skipped or cut short by quota or the time limit (`--max-minutes`; CI uses 25) is reported
+  as incomplete, never as passed. A normal 50-item PR run takes about 7 minutes; much longer means something
+  else is using the key (e.g. start-up re-embedding), so read the per-item seconds in the log.
 - Before/after: same golden set, seed, model and prompt version; repeat runs to measure noise; a change counts only
   if the difference is larger than the noise.
 - Never add a keyword answer just to pass a golden question; fix understanding, retrieval or memory instead.

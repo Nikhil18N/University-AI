@@ -11,7 +11,9 @@ import asyncio
 import contextlib
 import importlib.util
 import json
+import re
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -53,8 +55,11 @@ def test_gate_verdicts(summary, verdict):
 
 def test_incomplete_and_skipped_are_never_passes():
     assert ev.gate(_summary(100.0), "incomplete_quota", "pr")["exit_code"] == 2
+    assert ev.gate(_summary(100.0), "incomplete_time", "pr")["exit_code"] == 2
+    assert ev.gate(_summary(100.0), "incomplete_time", "pr")["verdict"] == "incomplete_time"
     assert ev.gate(None, "not_run", "pr", key_present=False)["exit_code"] == 3
-    assert {ev.EXIT_CODES[k] for k in ("failed", "incomplete_quota", "skipped_missing_key")}.isdisjoint({0})
+    assert {ev.EXIT_CODES[k] for k in ("failed", "incomplete_quota", "incomplete_time",
+                                       "skipped_missing_key")}.isdisjoint({0})
 
 
 def test_min_pass_only_tightens_and_a_missing_baseline_is_flagged():
@@ -89,14 +94,16 @@ ITEMS = [
 ]
 
 
-def _provider(answers: dict, quota_on: str | None = None):
-    """A stand-in for the model behind run_agent: scripted answers, or a 429 like Gemini's daily limit."""
+def _provider(answers: dict, quota_on: str | None = None, stall_on: str | None = None):
+    """A stand-in for the model behind run_agent: scripted answers, a 429 like Gemini's daily limit, or a stall."""
     calls = []
 
     async def run_agent(text, session_id, conversation_id, source="typed"):
         calls.append(text)
         if quota_on and quota_on in text:
             raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded for the day")
+        if stall_on and stall_on in text:
+            await asyncio.sleep(30)                 # a reply that never comes in time (rate-limit backoff, outage)
         ans, cards = answers[text]
         yield {"type": "token", "delta": ans}
         yield {"type": "done", "answer": ans, "cards": cards, "sources": [], "conversation_id": "conv-syn",
@@ -104,14 +111,14 @@ def _provider(answers: dict, quota_on: str | None = None):
     return run_agent, calls
 
 
-def _main(monkeypatch, tmp_path, answers, quota_on=None, key=True):
+def _main(monkeypatch, tmp_path, answers, quota_on=None, key=True, stall_on=None, extra_args=()):
     import app.main as app_main
     from app.services import agent_knowledge_service as aks
     from app.sru_agent import agent, tools
 
     monkeypatch.setattr(ev, "RESULTS", tmp_path)
     monkeypatch.setattr(ev, "load_golden", lambda subset, ids, category: [dict(i) for i in ITEMS])
-    run_agent, calls = _provider(answers, quota_on)
+    run_agent, calls = _provider(answers, quota_on, stall_on)
     monkeypatch.setattr(agent, "run_agent", run_agent)
     monkeypatch.setattr(tools, "run_tool", tools.run_tool)                 # restored after the test
     monkeypatch.setattr(aks, "_cached_embed_query", aks._cached_embed_query)
@@ -125,7 +132,7 @@ def _main(monkeypatch, tmp_path, answers, quota_on=None, key=True):
     else:
         for k in ("GEMINI_API_KEY", "GEMINI_API_KEYS", "GOOGLE_API_KEY"):
             monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(sys, "argv", ["run_eval.py", "--subset", "pr", "--pause", "0"])
+    monkeypatch.setattr(sys, "argv", ["run_eval.py", "--subset", "pr", "--pause", "0", *extra_args])
     monkeypatch.chdir(Path.cwd())
     code = asyncio.run(ev.main())
     summaries = sorted(tmp_path.glob("*.summary.json"))
@@ -169,3 +176,65 @@ def test_main_reports_a_quota_stop_as_incomplete(monkeypatch, tmp_path):
 def test_main_without_a_key_is_skipped_and_runs_nothing(monkeypatch, tmp_path):
     code, summary, calls = _main(monkeypatch, tmp_path, GOOD, key=False)
     assert code == 3 and calls == [] and summary is None
+
+
+# ---- the time limit (Dec 2026: CI runs were cancelled at the job timeout with no result) -------------------------
+def test_main_stops_at_the_time_limit_and_reports_incomplete(monkeypatch, tmp_path, capsys):
+    code, summary, calls = _main(monkeypatch, tmp_path, GOOD, stall_on="campus", extra_args=("--max-minutes", "0.03"))
+    assert code == 2 and summary["gate"]["verdict"] == "incomplete_time"
+    assert summary["items_scored"] == 1 and summary["items_planned"] == 3   # what finished in time is kept
+    assert "What is the VC's salary?" not in calls                          # stopped instead of going on
+    results = [json.loads(line) for f in tmp_path.glob("*.jsonl") for line in f.read_text().splitlines()]
+    assert [r["id"] for r in results if r.get("kind") == "result"] == ["syn-fee"]   # --resume reruns the rest
+    assert any(r.get("status") == "incomplete_time" for r in results if r.get("kind") == "meta")
+    out = capsys.readouterr().out
+    assert "time limit 0.03 min" in out and "TIME LIMIT" in out and "--resume" in out
+
+
+def test_progress_lines_show_each_items_seconds(monkeypatch, tmp_path, capsys):
+    code, _, _ = _main(monkeypatch, tmp_path, GOOD, extra_args=("--max-minutes", "5"))
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[")]
+    assert code == 0 and len(lines) == 3 and all(re.search(r": PASS \(\d+\.\ds\)", line) for line in lines)
+
+
+def test_within_time_limit():
+    async def answer(delay=0.0, raise_timeout=False):
+        await asyncio.sleep(delay)
+        if raise_timeout:
+            raise asyncio.TimeoutError("the item's own timeout")
+        return "done"
+
+    now = ev.time.monotonic()
+    assert asyncio.run(ev.within_time_limit(answer(), None)) == "done"
+    assert asyncio.run(ev.within_time_limit(answer(), now + 60)) == "done"
+    assert asyncio.run(ev.within_time_limit(answer(5), ev.time.monotonic() + 0.05)) is None
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                                       # no "coroutine was never awaited"
+        assert asyncio.run(ev.within_time_limit(answer(), now - 1)) is None
+    with pytest.raises(asyncio.TimeoutError):                                # not mistaken for the run's limit
+        asyncio.run(ev.within_time_limit(answer(raise_timeout=True), ev.time.monotonic() + 60))
+
+
+@pytest.mark.skipif(not hasattr(__import__("signal"), "SIGTERM") or sys.platform == "win32", reason="POSIX signals")
+def test_a_stuck_run_prints_where_it_is_stuck_when_stopped():
+    """A blocked event loop cannot honour --max-minutes; CI's `timeout` stops it and the stack must show the culprit."""
+    import signal
+    import subprocess
+    script = ("import importlib.util, sys, time\n"
+              f"spec = importlib.util.spec_from_file_location('ev', {str(ROOT / 'evals' / 'run_eval.py')!r})\n"
+              "ev = importlib.util.module_from_spec(spec); spec.loader.exec_module(ev)\n"
+              "ev.dump_stacks_on_terminate()\n"
+              "def stuck_in_sync_code():\n"
+              "    print('ready', flush=True)\n"
+              "    while True:\n"
+              "        pass\n"
+              "stuck_in_sync_code()\n")
+    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        proc.send_signal(signal.SIGTERM)
+        _, err = proc.communicate(timeout=20)
+    finally:
+        proc.kill()
+    assert proc.returncode == -signal.SIGTERM                      # still stops, as `timeout` expects
+    assert "stuck_in_sync_code" in err and "most recent call first" in err.lower()

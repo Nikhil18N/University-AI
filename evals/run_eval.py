@@ -6,6 +6,9 @@ Runs golden questions through the real agent (`run_agent`, the same code as /api
   already there, so a run cut short by the free daily quota continues the next day.
 * Quota-aware: when Gemini reports a rate or daily limit, the run stops, is marked INCOMPLETE and exits with code 2.
   An incomplete run is never reported as passed.
+* Time-limited (Dec 2026): `--max-minutes N` stops the run when N minutes have passed, even in the middle of an item
+  (that item is not recorded, so `--resume` runs it again), marks it INCOMPLETE and exits with code 2, so CI always
+  ends with a summary instead of being cancelled by the job timeout. Each progress line shows the item's seconds.
 * Token accounting per turn: input (not cached), cached input, output and reasoning ("thinking") tokens, model calls
   and embedding calls, kept separately. Cost comes from evals/pricing.json; unverified prices are flagged.
 * Tool calls are recorded with their arguments (eval-only wrapper around tool_runner.execute_tool_calls), so invented
@@ -14,10 +17,11 @@ Runs golden questions through the real agent (`run_agent`, the same code as /api
 * Gate (Dec 2026 audit, finding 12): a finished run passes only at or above the accepted baseline's minimum pass
   rate (evals/baseline.json; a subset without a baseline is flagged and uses a non-zero floor), with no wrong fee
   amount and no unconsented action (each fails the run on its own, whatever the average). Exit codes: 0 passed,
-  1 failed, 2 incomplete (stopped on quota), 3 skipped (no model key). Only 0 is a pass.
+  1 failed, 2 incomplete (stopped on quota or the time limit), 3 skipped (no model key). Only 0 is a pass.
 
 Usage (from the repository root, PostgreSQL and Redis running, a Gemini key in the environment):
     python evals/run_eval.py --subset pr            # the 50-question PR subset
+    python evals/run_eval.py --subset pr --max-minutes 25   # as CI runs it: stops (incomplete) after 25 minutes
     python evals/run_eval.py --subset all --judge   # everything, with the LLM judge
     python evals/run_eval.py --resume 20261130-1012-all
     python evals/run_eval.py --report 20261130-1012-all
@@ -45,7 +49,7 @@ HANDBOOK = BACKEND / "data" / "handbook"
 JUDGE_PROMPT = BACKEND / "prompts" / "eval_judge.md"
 BASELINE = EVALS / "baseline.json"
 NO_BASELINE_FLOOR = 50.0   # a subset with no accepted baseline still needs half its items (and is flagged)
-EXIT_CODES = {"passed": 0, "failed": 1, "incomplete_quota": 2, "skipped_missing_key": 3}
+EXIT_CODES = {"passed": 0, "failed": 1, "incomplete_quota": 2, "incomplete_time": 2, "skipped_missing_key": 3}
 FEE_TOOLS = {"calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate", "get_program_info",
              "check_eligibility"}
 FEE_CARDS = {"calculate_fee", "fee_summary", "fee_plan", "concession_fee", "fee_breakdown", "fee_structure_detailed",
@@ -323,6 +327,45 @@ async def run_item(item: dict, run_id: str, rec: ToolRecorder) -> dict:
             "turns": per_turn, "error": error, "quota_stop": quota}
 
 
+def dump_stacks_on_terminate():
+    """When the process is told to stop (SIGTERM, as CI's `timeout` sends), print every thread's stack first.
+
+    The time limit cancels an item only when the event loop is free to do it. Code that never yields, such as the
+    stream-cut regex that froze runs #54-#57 (Dec 2026), blocks the loop, so only an outside `timeout` can stop it; this
+    stack (printed by faulthandler from C, without needing the stuck thread) then shows where it was stuck.
+    Returns a function that removes the handler again."""
+    import faulthandler
+    import signal
+    if not hasattr(faulthandler, "register") or not hasattr(signal, "SIGTERM"):    # Windows
+        return lambda: None
+    for stream in (sys.stderr, sys.__stderr__):     # a captured stderr (tests) has no file descriptor
+        try:
+            faulthandler.register(signal.SIGTERM, file=stream, all_threads=True, chain=True)
+            return lambda: faulthandler.unregister(signal.SIGTERM)
+        except (AttributeError, ValueError, OSError, RuntimeError):
+            continue
+    return lambda: None                             # never let the diagnostics stop a run
+
+
+async def within_time_limit(coro, deadline: float | None):
+    """Await one item before the run's deadline (time.monotonic() seconds; None: no limit).
+
+    Returns the item's result, or None when the time limit was reached first; the item is then cancelled and not
+    recorded, so `--resume` runs it again."""
+    if deadline is None:
+        return await coro
+    left = deadline - time.monotonic()
+    if left <= 0:
+        coro.close()
+        return None
+    try:
+        return await asyncio.wait_for(coro, timeout=left)
+    except asyncio.TimeoutError:
+        if deadline - time.monotonic() > 0:
+            raise                                   # a timeout of the item's own, not the run's time limit
+        return None
+
+
 def _pricing() -> dict:
     return json.loads(PRICING.read_text(encoding="utf-8")) if PRICING.is_file() else {}
 
@@ -502,7 +545,8 @@ def gate(summary: dict | None, status: str, subset: str, min_pass: float | None 
         return {**out, "verdict": "skipped_missing_key", "exit_code": EXIT_CODES["skipped_missing_key"],
                 "reasons": ["no model key: nothing was run, so nothing passed"]}
     if status != "complete":
-        return {**out, "verdict": "incomplete_quota", "exit_code": EXIT_CODES["incomplete_quota"],
+        verdict = "incomplete_time" if status == "incomplete_time" else "incomplete_quota"
+        return {**out, "verdict": verdict, "exit_code": EXIT_CODES[verdict],
                 "reasons": [f"run {status}: stopped before every item was scored"]}
     summary = summary or {}
     reasons = []
@@ -545,6 +589,9 @@ async def main() -> int:
                     help="seconds between items, to stay under per-minute limits")
     ap.add_argument("--min-pass", type=float, default=None,
                     help="raise the minimum pass rate above the accepted baseline's (it can never lower it)")
+    ap.add_argument("--max-minutes", type=float, default=float(os.environ.get("EVAL_MAX_MINUTES") or 0) or None,
+                    help="stop after this many minutes (counted from the start of the app), report the run as "
+                         "incomplete (exit 2) and keep what was scored; resume with --resume")
     args = ap.parse_args()
     RESULTS.mkdir(parents=True, exist_ok=True)
     if args.rescore:
@@ -605,9 +652,21 @@ async def main() -> int:
                               "prompt_version": getattr(agent_prompt, "PROMPT_VERSION", None),
                               "git_commit": _git_commit(), "started": datetime.now(timezone.utc).isoformat()}) + "\n")
         busy_streak = 0
+        started = time.monotonic()
+        deadline = started + args.max_minutes * 60 if args.max_minutes else None
+        limit_note = f", time limit {args.max_minutes:g} min" if args.max_minutes else ""
+        print(f"Run {run_id}: {len(todo)} of {len(items)} items to run{limit_note}", flush=True)
+        stop_dumping = dump_stacks_on_terminate()
         async with app_main.lifespan(app_main.app):
             for n, item in enumerate(todo, 1):
-                result = await run_item(item, run_id, rec)
+                item_started = time.monotonic()
+                result = await within_time_limit(run_item(item, run_id, rec), deadline)
+                if result is None:
+                    status = "incomplete_time"
+                    print(f"[{n}/{len(todo)}] {item['id']}: TIME LIMIT ({args.max_minutes:g} min) reached after "
+                          f"{(time.monotonic() - started) / 60:.1f} min; {len(todo) - n + 1} item(s) not run. "
+                          f"Resume later with --resume {run_id}", flush=True)
+                    break
                 busy_streak = busy_streak + 1 if (result.get("error") or "").startswith("busy_reply") else 0
                 if busy_streak >= 3:
                     # three busy replies in a row: the free quota is used up for now; stop instead of burning items
@@ -632,8 +691,10 @@ async def main() -> int:
                 out.write(json.dumps({"kind": "result", **result}, ensure_ascii=False, default=str) + "\n")
                 out.flush()
                 mark = "PASS" if result["score"]["passed"] else "FAIL"
-                print(f"[{n}/{len(todo)}] {item['id']}: {mark} {result['score']['checks']}", flush=True)
+                print(f"[{n}/{len(todo)}] {item['id']}: {mark} ({time.monotonic() - item_started:.1f}s) "
+                      f"{result['score']['checks']}", flush=True)
                 await asyncio.sleep(args.pause)
+        stop_dumping()
         out.write(json.dumps({"kind": "meta", "status": status, "embedding_calls": emb.count,
                               "finished": datetime.now(timezone.utc).isoformat()}) + "\n")
     summary = write_report(run_id)

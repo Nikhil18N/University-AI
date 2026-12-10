@@ -92,8 +92,30 @@ def _engine_amounts() -> set[int]:
     return {a for a in found if a >= 1000}
 
 
-def check(text: str, *, fee_result: dict | None = None, sources: list | None = None) -> tuple[str, list[str]]:
-    """(text to send, problems found). `sources`: strings or JSON-able objects verified for this turn."""
+# A list line ("- **Other fees:** ₹20,000", "* ...", "1. ...").
+_LIST_LINE = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+
+
+def _drop_uncalculated_fee_lines(text: str, allowed: set[int]) -> tuple[str, list[int]]:
+    """Remove list lines quoting a rupee amount that this turn's fee calculation did not produce.
+
+    The model must never compute money: a line like "Other fees & exam fee: ₹20,000" is the model adding two
+    items itself. The fee card beside the answer lists every item with the engine's own amounts, so the line is
+    dropped rather than shown. Only list lines are dropped; an amount in running text gets the note instead."""
+    kept, dropped = [], []
+    for line in text.split("\n"):
+        bad = [a for a in _amounts(line) if a not in allowed]
+        if bad and _LIST_LINE.match(line):
+            dropped.extend(bad)
+            continue
+        kept.append(line)
+    return "\n".join(kept), sorted(set(dropped))
+
+
+def check(text: str, *, fee_result: dict | None = None, sources: list | None = None,
+          said: str = "") -> tuple[str, list[str]]:
+    """(text to send, problems found). `sources`: strings or JSON-able objects verified for this turn.
+    `said`: the student's message (amounts they typed may be repeated)."""
     if not text:
         return text, []
     problems = []
@@ -116,9 +138,18 @@ def check(text: str, *, fee_result: dict | None = None, sources: list | None = N
             return m.group(0)
 
         out = _PCT_SCHOLARSHIP.sub(fix, out)
-    verified = set(_fee_data_amounts())
+    # what the student typed, with or without a rupee sign ("my budget is 3,00,000")
+    turn_verified = {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", said or "") if n.replace(",", "").isdigit()}
     for src in list(sources or []) + ([fee_result] if fee_result else []):
-        verified |= _amounts(src if isinstance(src, str) else json.dumps(src, ensure_ascii=False, default=str))
+        turn_verified |= _amounts(src if isinstance(src, str) else json.dumps(src, ensure_ascii=False, default=str))
+    if fee_result and fee_result.get("status") == "ok":
+        # A fee was calculated this turn: the answer's amounts must be this turn's, not any figure that happens
+        # to be somewhere in the fee data (Dec 2026: "₹15,000 + ₹5,000" written as "₹20,000" passed that way).
+        out, dropped = _drop_uncalculated_fee_lines(out, turn_verified)
+        if dropped:
+            problems.append("amounts not from this fee calculation removed: "
+                            + ", ".join(fees.inr(a) for a in dropped[:5]))
+    verified = set(_fee_data_amounts()) | turn_verified
     unknown = sorted(a for a in _amounts(out) if a not in verified)
     if unknown:
         problems.append("unverified amounts: " + ", ".join(fees.inr(a) for a in unknown[:5]))
