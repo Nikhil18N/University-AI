@@ -140,6 +140,13 @@ class AcademicForm(BaseModel):
     entrance_value: Optional[float] = Field(default=None, ge=0, le=1000000)
 
 
+class HomeStateSubmit(BaseModel):
+    """The home state form (card type 'home_state_form', docs/74), submitted as structured data. The state code is
+    validated again by the agent against the approved list (app/sru_agent/home_states.py)."""
+    choice: Literal["select", "later", "change"]
+    state_code: Optional[str] = Field(default=None, max_length=16, pattern=r"^[A-Z_]{2,16}$")
+
+
 class AgentRequest(BaseModel):
     session_id: str = Field(min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)
     message: str = Field(min_length=1, max_length=config.AGENT_MAX_MESSAGE_CHARS)
@@ -148,6 +155,8 @@ class AgentRequest(BaseModel):
     channel: Optional[str] = Field(default=None, max_length=12, pattern=r"^[a-z]+$")
     # Present only when the student submits the academic details form.
     form: Optional[AcademicForm] = None
+    # Present only when the student uses the home state form (Continue / Maybe later / Change state).
+    home_state: Optional[HomeStateSubmit] = None
     # "typed": the student typed the message (the model understands it). "button": the text of a chip, card
     # option or tile the bot offered (its fixed flow runs). Default "typed".
     source: Literal["typed", "button"] = "typed"
@@ -293,6 +302,7 @@ async def agent_stream(req: AgentRequest, request: Request = None):
                     conv_id,
                     require_contact_details=True,
                     form=req.form.model_dump() if req.form else None,
+                    home_state=req.home_state.model_dump() if req.home_state else None,
                     source=req.source,
                     reply_context=reply_ctx,
                     turn_id=user_message_id,

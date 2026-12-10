@@ -393,3 +393,16 @@ existing `messages.metadata` JSON column.
 - **Response**:
   - `summary`: `{ total_turns, avg_total_latency_ms, p50_total_latency_ms, p95_total_latency_ms, avg_generation_latency_ms, avg_first_token_ms, total_prompt_tokens, total_candidates_tokens, total_thoughts_tokens, total_cached_tokens, cache_hit_rate, fallback_rate, stream_interruption_rate, by_intent, by_model, by_mode }`
   - `recent`: List of recent `PolicyTurnTelemetry` records from Redis (multi-worker safe) or in-process fallback.
+
+## Hostel interest and regional personalization (docs/74)
+
+- `POST /api/v1/agent/stream` accepts `home_state: {"choice": "select" | "later" | "change", "state_code": "KA"}`
+  (the home state form). New cards in the `done` event: `home_state_form` and `home_away_card`.
+- `POST /api/v1/leads` and lead responses gain `home_state`, `hostel_interested`, `hostel_interest_at`,
+  `state_captured_at` (optional on create; an unknown state is a 422).
+- `GET /api/v1/admin/leads` and `GET /api/v1/admin/leads/export`: new filters `home_state` (name, `not_provided`,
+  `all`), `hostel_interested`, `date_from`, `date_to`; the export also takes `search`, `program`, `source`, `status`
+  and has four new columns.
+- `GET /api/v1/admin/leads/hostel-insights?date_from=&date_to=` (admin key) returns `total_interested`, `telangana`,
+  `other_states`, `outside_india`, `not_provided`, `states_represented`, `completion_rate`, `by_state[{state, code,
+  count}]`. Counts are unique students (one per mobile number).

@@ -1,4 +1,6 @@
-import type { LeadStats, ProspectiveLeadItem } from "../../services/api";
+import { DEFAULT_LEAD_HOSTEL_FILTERS, type LeadHostelFilters, type LeadStats, type ProspectiveLeadItem } from "../../services/api";
+import { HOME_STATE_NAMES } from "../../data/homeStates";
+import { HostelInsightsPanel } from "./HostelInsightsPanel";
 
 interface LeadsTabProps {
   adminKey: string;
@@ -13,6 +15,9 @@ interface LeadsTabProps {
   setLeadSourceFilter: (v: string) => void;
   leadStatusFilter: string;
   setLeadStatusFilter: (v: string) => void;
+  leadHostelFilters?: LeadHostelFilters;
+  setLeadHostelFilters?: (v: LeadHostelFilters) => void;
+  leadsRefreshedAt?: number;
   leadPage: number;
   setLeadPage: (fn: number | ((p: number) => number)) => void;
   leadPageSize: number;
@@ -26,7 +31,16 @@ interface LeadsTabProps {
   onOpenLiveStudentChat: (convId: string) => void;
 }
 
+function shortDate(value: string | null | undefined): string {
+  if (!value) return "";
+  return new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
 export function LeadsTab({
+  adminKey,
+  leadHostelFilters = DEFAULT_LEAD_HOSTEL_FILTERS,
+  setLeadHostelFilters,
+  leadsRefreshedAt = 0,
   leads,
   leadsTotal,
   leadStats,
@@ -50,8 +64,20 @@ export function LeadsTab({
   onViewLeadChat,
   onOpenLiveStudentChat,
 }: LeadsTabProps) {
+  const setHostel = (patch: Partial<LeadHostelFilters>) => {
+    setLeadHostelFilters?.({ ...leadHostelFilters, ...patch });
+    setLeadPage(1);
+  };
+  const hostelFiltered =
+    leadHostelFilters.homeState !== "all" || leadHostelFilters.hostel !== "all" ||
+    Boolean(leadHostelFilters.dateFrom || leadHostelFilters.dateTo);
   return (
     <div className="tab-pane-container">
+      <HostelInsightsPanel
+        adminKey={adminKey}
+        refreshToken={leadsRefreshedAt}
+        onFilterState={(state) => setHostel({ homeState: state, hostel: "yes" })}
+      />
       <div className="admin-metrics-grid">
         <div className="metric-box">
           <span className="metric-title">Total Verified Leads</span>
@@ -150,6 +176,58 @@ export function LeadsTab({
             <option value="lost">Lost</option>
             <option value="do_not_contact">Do not contact</option>
           </select>
+
+          <select
+            className="admin-select"
+            aria-label="Home state"
+            value={leadHostelFilters.homeState}
+            onChange={(e) => setHostel({ homeState: e.target.value })}
+          >
+            <option value="all">All Home States</option>
+            <option value="not_provided">Not provided</option>
+            {HOME_STATE_NAMES.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="admin-select"
+            aria-label="Hostel interest"
+            value={leadHostelFilters.hostel}
+            onChange={(e) => setHostel({ hostel: e.target.value as LeadHostelFilters["hostel"] })}
+          >
+            <option value="all">Any Hostel Interest</option>
+            <option value="yes">Hostel interested</option>
+            <option value="no">Not hostel interested</option>
+          </select>
+
+          <label className="admin-date-filter">
+            <span>From</span>
+            <input
+              type="date"
+              className="admin-select"
+              value={leadHostelFilters.dateFrom}
+              max={leadHostelFilters.dateTo || undefined}
+              onChange={(e) => setHostel({ dateFrom: e.target.value })}
+            />
+          </label>
+          <label className="admin-date-filter">
+            <span>To</span>
+            <input
+              type="date"
+              className="admin-select"
+              value={leadHostelFilters.dateTo}
+              min={leadHostelFilters.dateFrom || undefined}
+              onChange={(e) => setHostel({ dateTo: e.target.value })}
+            />
+          </label>
+          {hostelFiltered && (
+            <button type="button" className="admin-btn-secondary" onClick={() => setHostel(DEFAULT_LEAD_HOSTEL_FILTERS)}>
+              Clear
+            </button>
+          )}
         </div>
 
         <div className="toolbar-actions">
@@ -176,7 +254,7 @@ export function LeadsTab({
             <div className="empty-icon"></div>
             <h3>No Prospective Leads Found</h3>
             <p>
-              {leadSearch || leadProgramFilter !== "all" || leadStatusFilter !== "all" || leadSourceFilter !== "all"
+              {leadSearch || leadProgramFilter !== "all" || leadStatusFilter !== "all" || leadSourceFilter !== "all" || hostelFiltered
                 ? "No leads matched your current filters. Try resetting the search or filter criteria."
                 : "Leads captured via Chat Fee Inquiries or Scholarship Calculator will appear here automatically."}
             </p>
@@ -191,6 +269,7 @@ export function LeadsTab({
                   <th className="col-program">Program Interest</th>
                   <th className="col-score">Score / Qualifying Exam</th>
                   <th className="col-source">Lead Source</th>
+                  <th className="col-state">Home State / Hostel</th>
                   <th className="col-date">Captured On</th>
                   <th className="col-status">Admission Status</th>
                   <th className="col-actions">Actions</th>
@@ -236,6 +315,20 @@ export function LeadsTab({
                         <span className={`source-pill source-${lead.source}`}>
                           {lead.source === "calculator" ? "Calculator" : "Chat Inquiry"}
                         </span>
+                      </td>
+                      <td className="col-state" data-label="Home state / hostel">
+                        <div className="lead-state-cell">
+                          <span>{lead.home_state || <span className="cell-muted">Not provided</span>}</span>
+                          {lead.state_captured_at && (
+                            <span className="lead-sub-date">State given {shortDate(lead.state_captured_at)}</span>
+                          )}
+                          <span className={`hostel-pill ${lead.hostel_interested ? "" : "is-no"}`}>
+                            {lead.hostel_interested ? "Hostel interested" : "No hostel interest"}
+                          </span>
+                          {lead.hostel_interested && lead.hostel_interest_at && (
+                            <span className="lead-sub-date">Since {shortDate(lead.hostel_interest_at)}</span>
+                          )}
+                        </div>
                       </td>
                       <td className="col-date" data-label="Captured">{formattedDate}</td>
                       <td className="col-status" data-label="Status">

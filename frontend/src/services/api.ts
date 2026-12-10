@@ -280,7 +280,8 @@ export function sendMessageStream(
             conversation_id: conversationId || null,
             channel: CHANNEL,
             ...(url.includes("/agent/") ? { source } : {}),
-            ...(form && url.includes("/agent/") ? { form } : {}),
+            // the home state form (docs/74) travels as `home_state`; every other card form as `form`
+            ...(form && url.includes("/agent/") ? ("home_state" in form ? { home_state: form.home_state } : { form }) : {}),
             ...(action.replyTo && url.includes("/agent/") ? { reply_to: action.replyTo } : {}),
             ...(action.editOf && url.includes("/agent/") ? { edit_of: action.editOf } : {}),
           }),
@@ -959,6 +960,61 @@ export interface ProspectiveLeadItem {
   status: string;
   created_at: string;
   metadata?: any;
+  // hostel interest and regional personalization (docs/74)
+  home_state?: string | null;
+  hostel_interested?: boolean;
+  hostel_interest_at?: string | null;
+  state_captured_at?: string | null;
+}
+
+/** Lead filters added with the hostel insights (docs/74). Dates are YYYY-MM-DD (whole days, local time). */
+export interface LeadHostelFilters {
+  homeState: string; // "all", "not_provided" or a state name
+  hostel: "all" | "yes" | "no";
+  dateFrom: string;
+  dateTo: string;
+}
+
+export const DEFAULT_LEAD_HOSTEL_FILTERS: LeadHostelFilters = { homeState: "all", hostel: "all", dateFrom: "", dateTo: "" };
+
+function dayBound(day: string, end: boolean): string | undefined {
+  if (!day) return undefined;
+  const d = new Date(`${day}T${end ? "23:59:59.999" : "00:00:00"}`);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+function hostelFilterParams(f: LeadHostelFilters | undefined, out: URLSearchParams): URLSearchParams {
+  if (!f) return out;
+  if (f.homeState && f.homeState !== "all") out.set("home_state", f.homeState);
+  if (f.hostel !== "all") out.set("hostel_interested", f.hostel === "yes" ? "true" : "false");
+  const from = dayBound(f.dateFrom, false);
+  const to = dayBound(f.dateTo, true);
+  if (from) out.set("date_from", from);
+  if (to) out.set("date_to", to);
+  return out;
+}
+
+export interface HostelInsights {
+  total_interested: number;
+  telangana: number;
+  other_states: number;
+  outside_india: number;
+  not_provided: number;
+  states_represented: number;
+  completion_rate: number;
+  by_state: { state: string; code: string; count: number }[];
+}
+
+export async function fetchHostelInsights(
+  adminKey: string,
+  range: { dateFrom: string; dateTo: string }
+): Promise<HostelInsights> {
+  const q = new URLSearchParams();
+  const from = dayBound(range.dateFrom, false);
+  const to = dayBound(range.dateTo, true);
+  if (from) q.set("date_from", from);
+  if (to) q.set("date_to", to);
+  return adminJson<HostelInsights>(adminKey, `/leads/hostel-insights${q.toString() ? `?${q}` : ""}`);
 }
 
 export interface LeadListResponse {
@@ -1009,9 +1065,10 @@ export async function fetchAdminLeads(
     program?: string;
     source?: string;
     status?: string;
+    hostel?: LeadHostelFilters;
   } = {}
 ): Promise<LeadListResponse> {
-  const searchParams = new URLSearchParams();
+  const searchParams = hostelFilterParams(params.hostel, new URLSearchParams());
   if (params.page) searchParams.set("page", String(params.page));
   if (params.pageSize) searchParams.set("page_size", String(params.pageSize));
   if (params.search) searchParams.set("search", params.search);
@@ -1051,8 +1108,16 @@ export async function updateLeadStatus(
   return res.json();
 }
 
-export async function exportAdminLeads(adminKey: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/leads/export`, {
+export async function exportAdminLeads(
+  adminKey: string,
+  params: { search?: string; program?: string; source?: string; status?: string; hostel?: LeadHostelFilters } = {}
+): Promise<void> {
+  const q = hostelFilterParams(params.hostel, new URLSearchParams());
+  for (const k of ["search", "program", "source", "status"] as const) {
+    const v = params[k];
+    if (v && v !== "all") q.set(k, v);
+  }
+  const res = await fetch(`${API_BASE}/api/v1/admin/leads/export${q.toString() ? `?${q}` : ""}`, {
     headers: { "X-Admin-Key": adminKey },
   });
   if (!res.ok) throw new Error("Failed to export leads");

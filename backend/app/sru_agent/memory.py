@@ -254,7 +254,8 @@ def set_state_store(loader, saver):
 
 # What the student may see and edit about themselves (Settings > My details).
 PUBLIC_PROFILE_KEYS = ("name", "phone", "program_interest", "percent", "board", "eapcet_rank",
-                       "jee_percentile", "ib_score", "city", "is_parent", "language", "open_request")
+                       "jee_percentile", "ib_score", "city", "is_parent", "language", "open_request",
+                       "home_state")
 
 
 def set_profile_store(loader, saver):

@@ -24,3 +24,11 @@
 
 Access to user conversations requires authorization via `X-Admin-Key`.
 
+
+## Hostel Interest & Regional Insights (Dec 2026, docs/74)
+
+At the top of Admin > Leads: unique hostel-interested students, from Telangana, other states / UTs, Outside India,
+states represented, not provided and the state completion rate; a schematic tile map of India (select a tile to
+filter the leads), the top states and Telangana vs out-of-state, for the last 7 or 30 days, all time or custom dates.
+The leads table shows each lead's home state and hostel interest (with their times); filters for home state, hostel
+interest and dates apply to the table and to Export CSV, which has the four new columns.

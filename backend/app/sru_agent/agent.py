@@ -32,7 +32,7 @@ except ImportError:
     genai = None
     types = None
 
-from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, intents, knowledge, memory, responses, tools
+from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, hostel, intents, knowledge, memory, responses, tools
 from app.services import card_service, video_service
 from . import campus_life, citations, language, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
 from .llm_loop import (
@@ -2038,10 +2038,61 @@ async def _lookup_exemplar_block(message: str) -> str:
 async def run_agent(message: str, session_id: str, conversation_id=None, **kwargs):
     """Async generator of events for one student message (see _run_turn). Every route's final event passes the
     chip check here (suggestion_policy): only chips about this turn, none shown before in the chat, and no
-    admissions push under an informational question."""
+    admissions push under an informational question.
+
+    home_state: a submission of the home state form (docs/74): {"choice": "select"|"later"|"change",
+    "state_code": ...}. After every answer, hostel.after_turn may add the home state form or the Home Away card."""
+    home_state = kwargs.pop("home_state", None)
+    writer = _hostel_writer(kwargs.get("client"))
+    if not home_state and (kwargs.get("source") or "typed") == "typed" and not kwargs.get("form") \
+            and not kwargs.get("reply_context"):
+        try:
+            home_state = hostel.typed_submission(
+                (message or "").strip(), await memory.get_conversation_state(session_id, conversation_id))
+        except Exception:
+            log.exception("home state form check skipped")
+    if home_state:
+        async for ev in _home_state_turn(home_state, message, session_id, conversation_id, writer):
+            yield ev
+        return
     async for ev in _run_turn(message, session_id, conversation_id, **kwargs):
         if isinstance(ev, dict) and ev.get("type") == "done":
-            ev = await _checked_chips(ev, message, session_id, ev.get("conversation_id") or conversation_id)
+            conv = ev.get("conversation_id") or conversation_id
+            ev = await _checked_chips(ev, message, session_id, conv)
+            try:
+                extra = await hostel.after_turn(ev, message, session_id, conv, writer=writer)
+            except Exception:
+                log.exception("hostel personalization skipped")
+                extra = []
+            for card in extra:
+                yield {"type": "card", "card": card}
+            if extra:
+                ev["cards"] = list(ev.get("cards") or []) + extra
+        yield ev
+
+
+def _hostel_writer(client=None):
+    """The model call that writes the home state welcome, or None when replies are not written by the model."""
+    if not _use_model(client):
+        return None
+
+    async def write(brief, message, session_id, **kw):
+        return await _model_words(brief, message, session_id, client=client, **kw)
+    return write
+
+
+async def _home_state_turn(submission: dict, message: str, session_id: str, conversation_id, writer):
+    """A home state form choice (Continue / Maybe later / Change state): handled in code, no model turn."""
+    yield {"type": "start", "conversation_id": conversation_id}
+    try:
+        text, cards = await hostel.handle_submission(dict(submission), message, session_id, conversation_id,
+                                                     writer=writer)
+    except Exception:
+        log.exception("home state form submission failed")
+        from app.services import card_service
+        text, cards = ("Sorry, I couldn't save that just now. Please try again in a moment.",
+                       [card_service.build_home_state_form()])
+    async for ev in _say(text, message, session_id, conversation_id, cards=cards, plain=True):
         yield ev
 
 

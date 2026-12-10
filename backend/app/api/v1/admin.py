@@ -1,6 +1,8 @@
 """Admin API routes — protected by ADMIN_API_KEY."""
 
 import logging
+import re
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
@@ -39,7 +41,13 @@ from app.schemas.chat_settings import ChatSettingsResponse, ChatSettingsUpdate
 from app.schemas.common import ErrorResponse
 from app.schemas.document import DocumentListResponse, DocumentResponse
 from app.schemas.finance import FinanceCatalog
-from app.schemas.lead import LeadListResponse, LeadResponse, LeadStatsResponse, LeadStatusUpdate
+from app.schemas.lead import (
+    HostelInsightsResponse,
+    LeadListResponse,
+    LeadResponse,
+    LeadStatsResponse,
+    LeadStatusUpdate,
+)
 from app.services import (
     admin_service,
     agent_admin_service,
@@ -629,6 +637,10 @@ async def list_leads(
     program: str | None = Query(None),
     source: str | None = Query(None),
     status: str | None = Query(None),
+    home_state: str | None = Query(None, max_length=100, description="A state name, 'not_provided' or 'all'"),
+    hostel_interested: bool | None = Query(None),
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _admin: str = Depends(verify_admin_key),
 ) -> LeadListResponse:
@@ -641,6 +653,10 @@ async def list_leads(
         program=program,
         source=source,
         status=status,
+        home_state=home_state,
+        hostel_interested=hostel_interested,
+        date_from=date_from,
+        date_to=date_to,
     )
     return LeadListResponse(
         total=total,
@@ -672,16 +688,45 @@ async def update_lead_status(
     return LeadResponse.model_validate(updated)
 
 
+@router.get("/leads/hostel-insights", response_model=HostelInsightsResponse)
+async def hostel_insights(
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    _admin: str = Depends(verify_admin_key),
+) -> HostelInsightsResponse:
+    """Hostel Interest & Regional Insights: unique hostel-interested students by home state (docs/74)."""
+    return HostelInsightsResponse(**await lead_service.hostel_insights(db, date_from=date_from, date_to=date_to))
+
+
+def _csv_cell(value) -> str:
+    """A CSV cell that a spreadsheet will not run as a formula (a name typed as '=HYPERLINK(...)')."""
+    text = "" if value is None else str(value)
+    if text[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.fullmatch(r"\+?\d[\d\s]*", text):
+        return "'" + text            # a mobile number like +91... stays as it is
+    return text
+
+
 @router.get("/leads/export")
 async def export_leads(
+    search: str | None = Query(None),
+    program: str | None = Query(None),
+    source: str | None = Query(None),
+    status: str | None = Query(None),
+    home_state: str | None = Query(None, max_length=100),
+    hostel_interested: bool | None = Query(None),
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
     db: AsyncSession = Depends(get_db),
     _admin: str = Depends(verify_admin_key),
 ):
-    """Export all prospective leads as CSV for university admissions CRM matching."""
+    """Export prospective leads as CSV for university admissions CRM matching (the leads list's filters apply)."""
     import csv
     import io
 
-    _, leads = await lead_service.list_leads(db=db, page=1, page_size=10000)
+    _, leads = await lead_service.list_leads(
+        db=db, page=1, page_size=10000, search=search, program=program, source=source, status=status,
+        home_state=home_state, hostel_interested=hostel_interested, date_from=date_from, date_to=date_to)
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
@@ -695,9 +740,13 @@ async def export_leads(
         "Source",
         "Status",
         "Created At",
+        "Home State",
+        "Hostel Interested",
+        "Hostel Interest At",
+        "State Captured At",
     ])
     for l in leads:
-        writer.writerow([
+        writer.writerow([_csv_cell(v) for v in (
             str(l.id),
             l.name,
             l.phone,
@@ -708,7 +757,11 @@ async def export_leads(
             l.source,
             l.status,
             l.created_at.isoformat() if l.created_at else "",
-        ])
+            l.home_state or "",
+            "Yes" if l.hostel_interested else "No",
+            l.hostel_interest_at.isoformat() if l.hostel_interest_at else "",
+            l.state_captured_at.isoformat() if l.state_captured_at else "",
+        )])
 
     return Response(
         content=output.getvalue(),
