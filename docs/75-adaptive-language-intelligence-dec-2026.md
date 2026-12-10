@@ -3,7 +3,8 @@
 SRU Buddy answers in the student's language and script: English, all 22 languages of the Eighth Schedule, and a
 growing list of regional languages. The student can choose a language once (or never), switch at any time in the
 chat or in the settings, and the whole chat follows: replies, fixed messages, chips, cards, the Home Away From Home
-card, forms and errors. Facts never change with the language. Builds on docs/65, docs/67 and docs/74.
+card, forms and errors. Facts never change with the language. Builds on docs/65, docs/67 and
+docs/74-hostel-interest-regional-personalization (not the fee-answer docs/74).
 
 ## 1. Audit (before this change)
 
@@ -203,7 +204,8 @@ related is installed or called today.
 
 ## 7. Deployment
 
-1. Merge PR 103 (hostel interest) first; this branch builds on it (migration `n4o5p6q7r890` follows `m3n4o5p6q789`).
+1. PR 103 (hostel interest) is merged; this builds on it (migration `n4o5p6q7r890` follows `m3n4o5p6q789`). In
+   Supabase, run PR 103's SQL before `supabase/adaptive_language.sql`.
 2. Database: either let the app run Alembic on deploy, or run `supabase/adaptive_language.sql` in the Supabase SQL
    Editor first (both is fine). Additive only; no data changes.
 3. Deploy backend and frontend together (the frontend reads the new `language` and `suggestion_labels` fields but

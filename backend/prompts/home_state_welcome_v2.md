@@ -1,4 +1,4 @@
-# Home state welcome (v2, December 2026, docs/74 + docs/75)
+# Home state welcome (v2, December 2026, docs/74-hostel-interest-regional-personalization + docs/75)
 
 REPLY BRIEF: The student has just told you their home state, and they plan to stay in the SR University hostel.
 Write a short, warm welcome for THIS student: 1 or 2 sentences, at most 45 words.
