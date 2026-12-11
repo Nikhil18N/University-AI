@@ -106,9 +106,9 @@ found to over-count says so.
 | P0-5 | P0 | Promotion in reply to abuse, reactions, greetings and unrelated questions | retrieval part in this change; prompt rule 4, `normalize_positive_brand_advocacy`, AGENTS.md rule 22: docs/79 |
 | P0-6 | P0 | Unsupported placement claims ("audited", Microsoft / Amazon "on-campus") | docs/79 |
 | P0-7 | P0 | Vulgar meanings explained, abuse not handled | docs/79 |
-| P0-8 | P0 | Invalid names stored and used (server-side validation) | abusive first message: docs/79; the rest: next change (on top of #107) |
-| P0-9 | P0 | Phone given at the contact gate turned into a callback | next change |
-| P0-10 | P0 | Roman Telugu "eee" locks the chat to B.Tech EEE | next change |
+| P0-8 | P0 | Invalid names stored and used (server-side validation) | docs/80 (abusive first message: docs/79) |
+| P0-9 | P0 | Phone given at the contact gate turned into a callback | docs/80 |
+| P0-10 | P0 | Roman Telugu "eee" locks the chat to B.Tech EEE | docs/80 |
 | P0-11 | P0 | Identity line | docs/79 |
 | P1-1 | P1 | Roman Hindi / script detection | later change |
 | P1-2 | P1 | "Couldn't verify" note after correct answers | later change |

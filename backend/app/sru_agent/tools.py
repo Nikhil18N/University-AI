@@ -18,7 +18,7 @@ try:
 except ImportError:
     httpx = None
 
-from . import config, fees, memory
+from . import config, fees, memory, names
 
 log = logging.getLogger("sru_agent")
 
@@ -123,8 +123,9 @@ _PLACEHOLDER_NAMES = re.compile(
 
 
 def is_placeholder_name(name: str | None) -> bool:
-    """'Unknown', 'Student', 'User', 'N/A'...: a model's or a form's filler, never a student's name."""
-    return not (name or "").strip() or bool(_PLACEHOLDER_NAMES.match(name or ""))
+    """'Unknown', 'Student', 'User', 'N/A'...: a model's or a form's filler, never a student's name. Since docs/80
+    also anything names.check refuses (a number, an abusive word, "ChatGPT", an instruction)."""
+    return not (name or "").strip() or bool(_PLACEHOLDER_NAMES.match(name or "")) or names.storable(name) is None
 
 
 async def _save_lead(args: dict, ctx: dict, request_type: str, extra: dict) -> dict:
@@ -231,6 +232,15 @@ async def tool_update_contact_details(args, ctx):
     chat uses, Settings > My details, and any callback / visit request already saved."""
     profile = ctx.get("profile") or await memory.get_profile(ctx["session_id"])
     name = (args.get("name") or "").strip()[:80] or None
+    if name:
+        checked = names.check(name)
+        if checked.status == "invalid":
+            # docs/80: never stored or repeated. The reason stays in the log, not in the reply.
+            log.info("update_contact_details: name refused (%s)", checked.reason)
+            return {"status": "invalid_name",
+                    "problem": "That is not a name the admissions team can use. Politely ask the student for their "
+                               "own full name. Do not repeat what they typed."}
+        name = checked.name
     phone = None
     if args.get("phone"):
         phone = clean_phone(args["phone"])

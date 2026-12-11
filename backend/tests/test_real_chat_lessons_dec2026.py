@@ -89,7 +89,7 @@ def _turns(messages, *, profile=True):
     async def go():
         sid, conv = f"lesson-{uuid.uuid4().hex}", f"conv-{uuid.uuid4().hex[:8]}"
         if profile:
-            await memory.update_profile(sid, name="Test Student", phone="9000012345", welcome_actions_shown=True)
+            await memory.update_profile(sid, name="Asha Verma", phone="9000012345", welcome_actions_shown=True)
         out = []
         for m in messages:
             events = [ev async for ev in agent.run_agent(m, sid, conv, source="typed", require_contact_details=True)]

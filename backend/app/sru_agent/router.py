@@ -390,6 +390,9 @@ async def programs():
     return fees.list_programs()
 
 
+INVALID_NAME_MESSAGE = "Please enter your own name (letters only), as the admissions team should address you."
+
+
 class ProfileUpdate(BaseModel):
     session_id: str = Field(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)
     name: Optional[str] = Field(default=None, max_length=80)
@@ -417,6 +420,8 @@ async def update_profile(body: ProfileUpdate):
     if body.name or body.phone:
         result = await tools.run_tool("update_contact_details",
                                       {"name": body.name, "phone": body.phone}, ctx)
+        if result.get("status") == "invalid_name":
+            raise HTTPException(status_code=422, detail=INVALID_NAME_MESSAGE)
         if result.get("status") == "invalid":
             raise HTTPException(status_code=422, detail="Please enter a valid 10-digit mobile number.")
         if result.get("status") == "failed":

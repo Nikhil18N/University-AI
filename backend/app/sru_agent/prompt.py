@@ -6,7 +6,7 @@ which reads fee_policy_2027_28.json.
 """
 from datetime import date
 
-from . import config
+from . import config, names
 
 # Change this whenever the wording below changes, so a chat log can be matched to the prompt
 # that produced it (AGENTS.md rule 13: prompts are versioned).
@@ -158,9 +158,15 @@ def build_dynamic_suffix(
     reply_language: str | None = None,
 ) -> str:
     profile = profile or {}
+    raw_name = profile.get("name")
+    student_name = names.usable(raw_name)
+    if raw_name and not student_name:
+        # A name that may not be one ("RCB"): kept for a callback, never used to address the student (docs/80).
+        profile = {k: v for k, v in profile.items() if k != "name"}
+        if not profile.get("name_on_file") and names.storable(raw_name):
+            profile["name_on_file"] = names.storable(raw_name)
     known = ", ".join(f"{k}={_prompt_value(k, v)}" for k, v in profile.items()
-                      if k not in _HIDDEN_PROFILE_KEYS) or "nothing yet"
-    student_name = profile.get("name")
+                      if k not in _HIDDEN_PROFILE_KEYS and v not in (None, "")) or "nothing yet"
     if student_name:
         if name_used_recently:
             name_instruction = (

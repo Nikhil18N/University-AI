@@ -12,7 +12,7 @@ from google.genai import types
 from app.services import app_settings
 from app.sru_agent import agent, conduct, memory, quick_facts
 
-NAME = "Test Student"
+NAME = "Asha Verma"
 PROMOTION = ("LPA", "NIRF", "THE ", "ranked", "premier", "placement", "Placement", "Microsoft", "Amazon", "ICAR")
 
 
@@ -131,7 +131,7 @@ def test_abuse_turns_skip_the_model_name_cards_and_chips(monkeypatch):
     assert "respectful" in answers[0] and answers[1] != answers[0]
     assert answers[2] == "I can help you with questions related to SR University."
     for d in done:
-        assert "Test" not in d["answer"] and not any(p in d["answer"] for p in PROMOTION)
+        assert "Asha" not in d["answer"] and not any(p in d["answer"] for p in PROMOTION)
         assert not d.get("cards") and not d.get("suggestions")
     assert state.get("abuse_count") == 3
     assert profile.get("name") == NAME                     # an abusive word never becomes the student's name
@@ -185,7 +185,7 @@ def test_a_student_reporting_ragging_gets_support_and_contacts():
 def test_crisis_turn_is_fixed_text_and_not_counted(monkeypatch):
     done, prompts, _, state = _chat(monkeypatch, ["I want to kill myself"])
     assert prompts == []
-    assert "14416" in done[0]["answer"] and "Test" not in done[0]["answer"]
+    assert "14416" in done[0]["answer"] and "Asha" not in done[0]["answer"]
     assert not state.get("abuse_count")
 
 

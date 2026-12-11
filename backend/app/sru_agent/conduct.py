@@ -145,6 +145,14 @@ def _aimed(words: str) -> re.Pattern:
 
 _COMPLAINT = _aimed(_COMPLAINT_WORD)
 _NAME_CALL = _aimed(_NAME_CALL_WORD)
+_NAME_CALL_ALONE = re.compile(rf"\b(?:{_NAME_CALL_WORD})\b")
+
+
+def is_offensive(text: str) -> bool:
+    """Profanity, a sexual word or a name-calling word anywhere in `text`, in any of the spellings classify() knows
+    (masked, spaced, leetspeak, stretched). For short fields such as a name (names.check), where any of them is
+    enough to refuse the value."""
+    return any(_PROFANITY.search(v) or _SEXUAL_RE.search(v) or _NAME_CALL_ALONE.search(v) for v in _variants(text))
 
 # A meaning / full-form question about a rude word.
 _MEANING = re.compile(r"\b(?:meaning|mean(?:s)?|full\s*form|stands?\s+for|define|definition|matlab|ardham|artham)\b")

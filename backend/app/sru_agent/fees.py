@@ -71,6 +71,30 @@ def _normalise(text: str) -> str:
 _SPECIALISATION_ONLY_ALIASES = frozenset({"ai & ml", "ai and ml", "aiml", "ai ml", "data science", "cyber security",
                                           "cybersecurity", "quantum ai", "vlsi"})
 
+# docs/80 (P0-10, real chats): lower-case "eee" is also the Telugu word "ee" ("this") said long, so
+# "niku telugu eee ragam vachu ..." locked the chat to B.Tech EEE. Such an alias names the programme when it is
+# typed in capitals ("EEE"), when the message is short ("eee fees", "what about eee"), or when a programme word is
+# in the message ("eee robotics", "eee lo seat", "compare ece and eee").
+_CONTEXT_ONLY_ALIASES = frozenset({"eee"})
+_PROGRAMME_CONTEXT = re.compile(
+    r"\b(?:b\s*\.?\s*tech|btech|branch(?:es)?|course|courses|programm?e?s?|degree|engineering|electrical|electronics|"
+    r"speciali[sz]ation|stream|diploma|background|fees?|seats?|cut\s*-?off|rank|admission|join|joining|apply|"
+    r"eligib\w*|placements?|package|salary|jobs?|career|scope|future|syllabus|curriculum|subjects?|labs?|faculty|"
+    r"robotics|power|automation|ev|electric\s+vehicles?|compare|comparison|vs|versus|better|best|"
+    r"cse|ece|mech|mechanical|civil|it|aiml|studied|studying|completed|semester|year)\b", re.IGNORECASE)
+
+
+def _alias_counts(alias: str, raw: str) -> bool:
+    """False when a context-only alias ("eee") is more likely a word of the student's language than the programme."""
+    if alias not in _CONTEXT_ONLY_ALIASES:
+        return True
+    if re.search(rf"\b{alias.upper()}\b", raw or ""):
+        return True                                        # typed as the programme: "EEE"
+    words = re.findall(r"[a-z0-9]+", (raw or "").lower())
+    if len(words) <= 4:
+        return True                                        # "eee", "eee fees", "what about eee"
+    return bool(_PROGRAMME_CONTEXT.search(re.sub(rf"\b{alias}\b", " ", raw or "", flags=re.IGNORECASE)))
+
 
 def find_program(text: str):
     """Match free text like 'cse', 'mech', 'B.Tech AI & ML' to a program key."""
@@ -90,7 +114,7 @@ def find_program(text: str):
     branch_best = None   # the longest alias that names a branch, not only a specialisation
     for key in allowed:
         for alias in programs[key]["aliases"]:
-            if f" {alias} " not in t:
+            if f" {alias} " not in t or not _alias_counts(alias, text):
                 continue
             if best is None or len(alias) > best[0]:
                 best = (len(alias), key, alias)
