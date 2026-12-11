@@ -128,3 +128,39 @@ def test_a_bare_programme_name_is_a_choice_only_with_admission_intent():
 def test_a_reply_that_only_changes_the_programme_keeps_the_topic(message, active, expected):
     from app.sru_agent import followups
     assert followups.topic_of(message, None, active_topic=active) == expected
+
+
+# ---- 11 Dec (student chat export): simple buttons, and plain B.Tech CSE --------------------------------------------
+
+def _buttons(level):
+    from app.services import card_service
+    card = card_service.build_programme_catalogue_card(level)
+    return [p for g in card["groups"] for p in g["programs"]]
+
+
+@pytest.mark.parametrize("level", ["ug", "pg"])
+def test_every_programme_button_is_short_and_sends_that_exact_programme(level):
+    for p in _buttons(level):
+        assert p["label"] == p["message"]
+        assert len(p["label"]) <= 48, p                     # a button, not a sentence
+        # a tap opens the programme itself, never the first specialisation listed in its official name
+        assert fees.find_program(p["message"]) == p["key"], p
+        assert fees.named_specialisation(p["key"], p["message"]) is None, p
+
+
+def test_plain_btech_cse_has_its_own_button():
+    labels = {p["key"]: p["label"] for p in _buttons("ug")}
+    assert labels["btech_cse"] == "B.Tech CSE"
+    # the official name lists the specialisations; a tap on it opened "AI & ML" instead of core CSE
+    full = fees.load_data()["programs"]["btech_cse"]["name"]
+    assert fees.named_specialisation("btech_cse", full) == "AIML"
+
+
+async def test_tapping_btech_cse_opens_core_cse_with_its_specialisations_listed(model):
+    _, _, out = await _turns(["Explore programs offered at SR University", "Undergraduate (UG)", "B.Tech CSE"],
+                             sources={0: "button", 1: "button", 2: "button"})
+    text = out[-1]["answer"]
+    assert "B.Tech Computer Science & Engineering (CSE)" in text
+    assert "Specialisations:" in text and "one of the B.Tech CSE specialisations" not in text
+    assert "What would you like to explore about B.Tech CSE next" in text
+    assert model.calls == 0

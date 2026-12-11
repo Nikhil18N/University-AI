@@ -253,4 +253,30 @@ ok(!/infinite/.test(styleText), "Nothing on the host page animates forever");
 ok(/\.has-greet \.tooltip\{display:none\}/.test(styleText), "The greeting hides the label: one call-out at a time");
 ok(/prefers-reduced-motion:reduce\)\{[^}]*animation:none/.test(styleText), "Reduced-motion visitors get no animation");
 
+// 11 Dec (phone on sru.edu.in): with the keyboard open the page showed below the panel. The panel follows the
+// visible area when the chat input gains or loses focus, and again once the keyboard animation has settled.
+const kb = mountWidget();
+const kbPanel = findByClass(kb.host, "panel")[0];
+kb.win.SRUBuddy.open();
+const kbFrame = findByClass(kb.host, "panel")[0].children.find((c) => c.tagName === "IFRAME");
+kb.win.visualViewport.height = 300;
+kb.win.visualViewport.offsetTop = 40;
+kb.emitWin("message", { origin: "https://university-ai-companion.vercel.app", source: {}, data: { type: "sru-buddy:keyboard" } });
+ok(kbPanel.style.getPropertyValue("height") !== "300px", "A keyboard message from another source is ignored");
+kb.emitWin("message", {
+  origin: "https://university-ai-companion.vercel.app",
+  source: kbFrame ? kbFrame.contentWindow : kb.frameWindow,
+  data: { type: "sru-buddy:keyboard" },
+});
+ok(kbPanel.style.getPropertyValue("height") === "300px", "Keyboard opening: the panel fits the space above it");
+ok(kbPanel.style.getPropertyValue("top") === "40px", "…from the top of the visible area");
+ok(kbPanel.style.getPropertyValue("bottom") === "auto", "…with bottom released, so nothing stretches it");
+kb.win.visualViewport.height = 280; // the phone reports the final size late, without another event
+await new Promise((r) => setTimeout(r, 450));
+ok(kbPanel.style.getPropertyValue("height") === "280px", "A late final keyboard size is picked up once it settles");
+kb.win.SRUBuddy.close();
+ok(kbPanel.style.getPropertyValue("bottom") === "", "Closing the chat clears the fitted size");
+await new Promise((r) => setTimeout(r, 800)); // let the remaining settle timers run against the closed panel
+ok(kbPanel.style.getPropertyValue("height") === "", "Settle timers after closing leave the panel alone");
+
 console.log(`widget: all ${passed} checks passed.`);
