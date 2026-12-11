@@ -808,11 +808,14 @@ _RESULTS = re.compile(
     r"scores?|percentile|scorecard|memo)\b|\b(?:results?|rank|scorecard|marks)\s+(?:came|is|are|has\s+been)\s+"
     r"(?:out|released|announced|declared)\b", re.IGNORECASE)
 
+# An optional study level before the noun: "explore UG programmes", "list of postgraduate courses". (Until Dec 2026 the
+# space after the level was inside the last alternative only, so "Explore UG programmes" never matched.)
+_LEVEL_WORD = r"(?:(?:ug|pg|undergrad(?:uate)?|postgrad(?:uate)?)\s+)?"
 _EXPLORE_PROGRAMS = re.compile(
-    r"\bexplore\s+(?:all\s+)?(?:the\s+)?(?:ug|pg|undergrad(?:uate)?|postgrad(?:uate)?\s+)?(?:programs?|programmes?|courses?)\b"
+    rf"\bexplore\s+(?:all\s+)?(?:the\s+)?{_LEVEL_WORD}(?:programs?|programmes?|courses?)\b"
     r"|\b(?:programs?|programmes?|courses?|degrees?)\s+(?:offered|available)\b(?!\s+(?:after|for|with))"
-    r"|\bwhat\s+(?:all\s+)?(?:ug|pg|undergrad(?:uate)?|postgrad(?:uate)?\s+)?(?:courses?|programs?|programmes?|degrees?)\s+(?:do|does|are|can)\b"
-    r"|\b(?:list\s+of|all)\s+(?:the\s+)?(?:ug|pg|undergrad(?:uate)?|postgrad(?:uate)?\s+)?(?:courses?|programs?|programmes?)\b"
+    rf"|\bwhat\s+(?:all\s+)?{_LEVEL_WORD}(?:courses?|programs?|programmes?|degrees?)\s+(?:do|does|are|can)\b"
+    rf"|\b(?:list\s+of|all)\s+(?:the\s+)?{_LEVEL_WORD}(?:courses?|programs?|programmes?)\b"
     r"|\bwhich\s+(?:courses?|programs?|programmes?)\s+(?:do|are|does|can)\b",
     re.IGNORECASE,
 )
@@ -828,61 +831,6 @@ _DIRECT_LEVEL_VIEW = re.compile(
     r"|(?:undergraduate\s*\(ug\)|postgraduate\s*\(pg\)|ug\s+program(?:me)?s?|pg\s+program(?:me)?s?))\s*[.!?]*\s*$",
     re.IGNORECASE,
 )
-
-# Exact UG and PG course names sourced strictly from the official fee circular PDF.
-_UG_PDF_PROGRAMS = (
-    ("Engineering (B.Tech)", (
-        "BTech CSE (AIML, Data Science, Cyber Security, Robotics and Automation, Quantum AI)",
-        "BTech in AI and Robotics",
-        "BTech in ECE (AIML, VLSI, Robotics and Automation)",
-        "BTech in Biotechnology with AI",
-        "BTech in Mechanical Engineering (Robotics and Automation, Smart Manufacturing)",
-        "BTech in Electrical and Electronics Engg (Electrical Vehicles, Renewable Energy)",
-        "BTech in Civil Engineering",
-        "BTech in Engineering Physics with AI, Robotics & Space",
-        "BTech in Applied Chemistry with AI, Robotics & Drug Discovery",
-        "BTech Food Technology",
-        "B.Tech IEP",
-    )),
-    ("Computing & Sciences", (
-        "BCA Hons",
-        "B.Sc CS Hons",
-        "BSc Physics",
-        "BSc Chemistry",
-        "BSc Hons in Mathematics and AI",
-    )),
-    ("Agriculture", (
-        "B.Sc Agriculture",
-    )),
-    ("Business, Hospitality & Commerce", (
-        "BBA",
-        "BBA (Finance, Operations, HR, Business Analytics, Marketing)",
-        "BSc in Hospitality and Event Management",
-        "B.Com",
-    )),
-    ("Design", (
-        "B.Des (Design)",
-    )),
-)
-
-_PG_PDF_PROGRAMS = (
-    ("Engineering & Technology", (
-        "MTech (CSE, Data Science, AIML, Electronic Design Technology, VLSI, Embedded Systems, "
-        "Advance Manufacturing Systems, Thermal Engineering, Construction Technology & Management, Power Electronics)",
-    )),
-    ("Computer Applications", (
-        "MCA",
-    )),
-    ("Management", (
-        "MBA (Finance, Operations, HR, Business Analytics, Marketing)",
-        "MBA in Agri Business Management",
-    )),
-    ("Sciences & Agriculture", (
-        "MSc (CS, Agronomy, Genetics & Plant Breeding, Horticulture, Agriculture Extension Education, "
-        "Agriculture Economics, Plant Pathology, Soil Science)",
-    )),
-)
-
 
 def _parse_explore_level(message: str, allow_numeric: bool = False) -> str | None:
     low = _norm(message)
@@ -902,49 +850,33 @@ def _parse_explore_level(message: str, allow_numeric: bool = False) -> str | Non
 
 def _ask_explore_level(state: dict, name: str | None = None) -> dict:
     """Ask the user to choose Undergraduate (UG) or Postgraduate (PG) before listing programmes."""
+    from app.services.card_service import build_explore_level_card
     next_state = {k: v for k, v in state.items() if k not in ("program", "topic", "goal")}
     next_state["step"] = "explore_level"
-    card = {
-        "type": "counsellor_choice",
-        "step_label": "Explore Programmes",
-        "title": "Which study level are you looking for?",
-        "subtitle": "Choose Undergraduate (UG) or Postgraduate (PG) to view the programmes offered at SR University.",
-        "options": [
-            {
-                "key": "ug",
-                "label": "Undergraduate (UG)",
-                "desc": "After 10+2 / Intermediate — Engineering, Computing, Agriculture, Business, Design & Sciences",
-            },
-            {
-                "key": "pg",
-                "label": "Postgraduate (PG)",
-                "desc": "After Graduation — Engineering, Computer Applications, Management & Sciences",
-            },
-        ],
-    }
     name_bit = f", {name}" if name else ""
     return _ask(
         f"Sure{name_bit}! Are you looking for **Undergraduate (UG)** or **Postgraduate (PG)** programmes at SR University?",
         [],
         next_state,
-        cards=[card],
+        cards=[build_explore_level_card()],
     )
 
 
 def _explore_level_reply(level: str, state: dict) -> dict:
-    """Return a structured course-name-only list for the chosen study level (UG or PG)."""
-    is_ug = level == "ug"
-    groups = _UG_PDF_PROGRAMS if is_ug else _PG_PDF_PROGRAMS
-    heading = "### Undergraduate (UG) Programmes at SR University" if is_ug else "### Postgraduate (PG) Programmes at SR University"
-    sections = [f"**{cat}**\n" + "\n".join(f"- {course}" for course in courses) for cat, courses in groups]
-    text = (
-        f"{heading}\n\n"
-        + "\n\n".join(sections)
-        + "\n\nWhich programme are you interested in? I can share eligibility, curriculum, or fee details for any of them."
-    )
-    other_chip = "View PG programmes" if is_ug else "View UG programmes"
+    """The programmes of one study level (UG or PG) as a tappable card, grouped by area of study.
+
+    The list comes from the fee circular data (one source for every programme), the text stays short so it is
+    never "the same long answer again" when the student switches UG -> PG -> UG, and the card's switch shows the
+    other level. A tap sends the programme's name: the next step asks what to explore about it."""
+    from app.services.card_service import build_programme_catalogue_card
+    card = build_programme_catalogue_card(level)
+    word = "undergraduate" if card["level"] == "ug" else "postgraduate"
+    text = (f"Here are SR University's **{word} programmes** for {card.get('academic_year') or 'the coming year'}, "
+            "grouped by area. Tap one to see its eligibility, fees, curriculum and placements.")
     clean_state = {k: v for k, v in state.items() if k not in ("step", "intent", "topic", "goal")}
-    return _ask(text, [other_chip, "Check my eligibility", "Calculate my scholarship"], clean_state)
+    clean_state["level"] = card["level"]
+    return _ask(text, [card["switch"]["message"], "Check my eligibility"], clean_state, cards=[card])
+
 
 # ------------------------------------------------------------------------------------------- decide()
 def decide(message: str, conv_state: dict, profile: dict, name: str | None = None) -> dict | None:

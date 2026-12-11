@@ -4755,6 +4755,12 @@ async def _run_turn(
                     cards[:] = [c for c in cards if c.get("type") != "find_faculty"]
                 if is_card_ready:
                     cards.append({"type": call.name, "data": result})
+                if call.name == "show_programmes" and ctx.get("programme_card"):
+                    # The programme buttons (or the UG / PG choice): the same card as Explore Programmes, once.
+                    card = ctx.pop("programme_card")
+                    cards[:] = [c for c in cards if c.get("type") not in ("programme_catalogue", "counsellor_choice",
+                                                                         "programs_offered")]
+                    cards.append(card)
                 yield {"type": "tool", "name": call.name, "status": "done",
                        "result_status": result.get("status"),
                        "result": result if is_card_ready else None}

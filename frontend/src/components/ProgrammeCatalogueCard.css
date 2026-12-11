@@ -1,0 +1,219 @@
+/* Explore Programmes: every programme of one level as buttons, grouped by area (ProgrammeCatalogueCard.tsx). */
+
+.programme-catalogue-card .counsellor-card-header {
+  margin-bottom: 12px;
+}
+
+/* UG / PG switch: a two-part segmented control; the current level is shown pressed. */
+.programme-level-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 12px;
+  background: var(--bg-secondary, var(--o-surface, #f1f5f9));
+  border: 1px solid var(--border-color, var(--o-line, #e2e8f0));
+  border-radius: 10px;
+}
+
+.programme-level-btn {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2, var(--o-muted, #475569));
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.programme-level-btn:hover:not(:disabled) {
+  background: rgba(99, 102, 241, 0.08);
+  color: var(--o-action, #4f46e5);
+}
+
+.programme-level-btn.is-active {
+  background: var(--card-bg, #ffffff);
+  color: var(--o-action, #4f46e5);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  cursor: default;
+}
+
+.programme-level-btn:focus-visible,
+.programme-area-head:focus-visible,
+.programme-btn:focus-visible {
+  outline: 2px solid var(--o-action, #6366f1);
+  outline-offset: 2px;
+}
+
+/* Areas of study: each heading opens or closes its list. */
+.programme-areas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.programme-area {
+  border: 1px solid var(--border-color, var(--o-line, #e2e8f0));
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.programme-area-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  background: var(--bg-secondary, var(--o-surface, #f8fafc));
+  color: var(--text-1, var(--o-text, #0f172a));
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.programme-area-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.programme-area-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.1);
+  color: var(--o-action, #4f46e5);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.programme-area-chevron {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 3px 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  opacity: 0.55;
+  transform: rotate(45deg);
+  transition: transform 0.18s ease;
+}
+
+.programme-area.is-open .programme-area-chevron {
+  margin-bottom: -3px;
+  transform: rotate(-135deg);
+}
+
+.programme-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.programme-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1.5px solid var(--border-color, var(--o-line, #e2e8f0));
+  border-radius: 8px;
+  background: var(--card-bg, #ffffff);
+  color: var(--text-1, var(--o-text, #1e293b));
+  font: inherit;
+  font-size: 0.83rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.programme-btn:hover {
+  border-color: var(--o-action, #6366f1);
+  background: rgba(99, 102, 241, 0.04);
+}
+
+.programme-btn.selected {
+  border-color: var(--o-action, #6366f1);
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.programme-btn-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.programme-btn-arrow {
+  flex: none;
+  color: var(--o-action, #6366f1);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Wide chat column: two programmes per row. */
+@media (min-width: 720px) {
+  .programme-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+[data-theme="dark"] .programme-level-switch,
+[data-theme="dark"] .programme-area-head {
+  background: #212631;
+  border-color: #2d3340;
+}
+
+[data-theme="dark"] .programme-area {
+  border-color: #2d3340;
+}
+
+[data-theme="dark"] .programme-level-btn {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .programme-level-btn.is-active {
+  background: #181d27;
+  color: var(--o-action-light, #a5b4fc);
+}
+
+[data-theme="dark"] .programme-area-head,
+[data-theme="dark"] .programme-btn {
+  color: var(--o-surface-2, #f1f5f9);
+}
+
+[data-theme="dark"] .programme-btn {
+  background: #181d27;
+  border-color: #2d3340;
+}
+
+[data-theme="dark"] .programme-btn.selected {
+  background: rgba(129, 140, 248, 0.16);
+  border-color: var(--o-action-light, #818cf8);
+}
+
+[data-theme="dark"] .programme-area-count,
+[data-theme="dark"] .programme-btn-arrow {
+  color: var(--o-action-light, #a5b4fc);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .programme-level-btn,
+  .programme-area-chevron,
+  .programme-btn {
+    transition: none;
+  }
+}
