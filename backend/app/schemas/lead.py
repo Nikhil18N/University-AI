@@ -108,16 +108,17 @@ class LeadStatusUpdate(BaseModel):
 
 
 class LeadCreatedResponse(BaseModel):
-    """What the public lead form gets back: only that the request was saved.
+    """What the public lead form gets back: only that the request was saved, with its reference id.
 
     The form is public and a repeat request from the same mobile number is merged into the open lead that
     already exists, so returning the full record would hand anyone who knows a student's number that student's
-    saved details (Dec 2026 security review). Staff see the full record in the admin panel (LeadResponse).
+    saved details (Dec 2026 security review). The id is all it returns: no public route takes a lead id, and
+    status / created_at are left out because an earlier created_at would tell the sender that this number
+    already asked for a callback. Staff see the full record in the admin panel (LeadResponse).
     """
 
     id: UUID
-    status: str
-    created_at: datetime
+    received: bool = True
 
     model_config = ConfigDict(from_attributes=True)
 
