@@ -875,7 +875,9 @@ def _explore_level_reply(level: str, state: dict) -> dict:
             "grouped by area. Tap one to see its eligibility, fees, curriculum and placements.")
     clean_state = {k: v for k, v in state.items() if k not in ("step", "intent", "topic", "goal")}
     clean_state["level"] = card["level"]
-    return _ask(text, [card["switch"]["message"], "Check my eligibility"], clean_state, cards=[card])
+    # No "View PG / UG programmes" chip under the card: the card's own switch does that, and a second copy of it
+    # below the card is the back-and-forth students complained about (Dec 2026).
+    return _ask(text, ["Check my eligibility"], clean_state, cards=[card])
 
 
 # ------------------------------------------------------------------------------------------- decide()

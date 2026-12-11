@@ -28,6 +28,8 @@ Source: a real beta chat (stored only outside the repository; no student data he
    "count": 21, "groups": [{"label": "Engineering (B.Tech)", "programs": [{"key": "btech_cse", "name": "B.Tech CSE (...)"}]}],
    "switch": {"level": "pg", "label": "Postgraduate (PG)", "message": "View PG programmes"}}
   ```
+- The UG / PG switch is only inside the card (it sends "View PG programmes" / "View UG programmes"). There is no
+  second "View PG / UG programmes" chip under the card (removed after the first production check, Dec 2026).
 - The model gets the same card through the `show_programmes` tool (level from the tool argument, the message or the
   conversation; with no level it shows the UG / PG choice). The prompt says: show the buttons, never type the list.
 

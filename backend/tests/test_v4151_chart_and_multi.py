@@ -192,6 +192,8 @@ async def test_programme_overview_asks_ug_or_pg_then_shows_tappable_programmes(m
     assert "B.Des (Design)" in names(ug)
     assert not any(n.startswith(("M.Tech", "MBA", "MCA", "M.Sc")) for n in names(ug))
     assert ug["switch"]["message"] == "View PG programmes"
+    # The switch is in the card only: no duplicate "View PG programmes" chip under it
+    assert not any("programmes" in (c or "") for c in out_ug[-1].get("suggestions") or [])
     # The reply text is a short lead-in: the programmes are buttons, never typed out as bullets
     ug_text = out_ug[-1]["answer"]
     assert "undergraduate programmes" in ug_text and "•" not in ug_text and "₹" not in ug_text
@@ -204,6 +206,7 @@ async def test_programme_overview_asks_ug_or_pg_then_shows_tappable_programmes(m
     assert any(n.startswith("M.Tech (") for n in names(pg)) and any(n.startswith("M.Sc (") for n in names(pg))
     assert not any(n.startswith(("B.Tech", "BBA", "BCA", "B.Sc")) for n in names(pg))
     assert pg["switch"]["message"] == "View UG programmes"
+    assert not any("programmes" in (c or "") for c in out_pg[-1].get("suggestions") or [])
 
     # Every button sends a name the bot resolves back to that exact programme
     for card in (ug, pg):
