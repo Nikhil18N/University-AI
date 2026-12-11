@@ -112,7 +112,7 @@ found to over-count says so.
 | P0-11 | P0 | Identity line | docs/79 |
 | P1-1 | P1 | Roman Hindi / script detection | later change |
 | P1-2 | P1 | "Couldn't verify" note after correct answers | later change |
-| P1-3 | P1 | Malformed citation markers | later change |
+| P1-3 | P1 | Malformed citation markers | docs/87 |
 | P1-4 | P1 | Repeated answers on a repeated question | later change |
 | P1-5 | P1 | Contact gate before the first answer (product decision, see docs/76) | needs a decision |
 | P1-6 | P1 | English answered in Roman Tamil: the Tamil marker list contains "than" (Tamil "thaan"), so "fees are higher than other colleges" is detected as Tamil (found while measuring docs/79) | later change (with P1-1) |
