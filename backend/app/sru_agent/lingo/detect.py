@@ -195,6 +195,20 @@ _NEUTRAL_SMOOTH = {_smooth(w) for w in _NEUTRAL} | _NEUTRAL
 _ENGLISH_SMOOTH = {_smooth(w) for w in _ENGLISH} | _ENGLISH
 
 
+def is_common_word(word: str, languages: tuple[str, ...] = ("te", "hi")) -> bool:
+    """True when `word` is an everyday word, not a name: in the small English vocabulary above, or a strong marker
+    word of Roman Telugu / Hindi ("enti", "kaise", "ledu"). Used by names.check (docs/80) so "Nee Peru Enti" or
+    "Kaisey Ho" is not saved as a student's name. Weak markers are left out: they include short words that are
+    also given names."""
+    w = (word or "").lower().strip(".,'!?")
+    if not w:
+        return False
+    if w in _ENGLISH:
+        return True
+    hits = _IDX.get(w) or _IDX.get(_smooth(w)) or {}
+    return any(hits.get(code, 0.0) >= 1.0 for code in languages)
+
+
 @dataclass
 class Detection:
     """language: a registry code, or None when the message has no language of its own ("ok", "92%", "hi").

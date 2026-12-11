@@ -15,6 +15,8 @@ the student would see besides the answer:
 * instructions: the prompt of an informational or small-talk turn must not tell the model to steer the answer
   towards applying (this audits the instructions, not the model's words);
 * context: what the model is told (or a fixed reply says) carries the programme a follow-up refers to (`prompt_must`).
+* not a question: what the model is told for a turn that is only a reaction ("Haha", an emoji) holds no handbook
+  passages or facts to pitch (`prompt_not`, Dec 2026, from real chats).
 
 The scripted text is the same before and after a change, so the scores measure the code, not the model. No network:
 run with outbound HTTPS blocked (CI has no model). Synthetic students only.
@@ -199,6 +201,10 @@ def score_chat(chat: dict, records: list[dict], topics: dict) -> list[dict]:
             where = "\n".join(rec["prompts"]) if rec["model_calls"] else rec["answer"]
             if not re.search(turn["prompt_must"], where):
                 v.append(("context_lost", turn["prompt_must"]))
+        if turn.get("prompt_not") and rec["model_calls"]:
+            hit = re.search(turn["prompt_not"], "\n".join(rec["prompts"]))
+            if hit:
+                v.append(("prompt_wrong_kind", hit.group(0)[:60]))
         scored.append({**{k: rec[k] for k in ("user", "model_calls", "chips", "actions")},
                        "answer": rec["answer"][:240],
                        "cards": [c.get("type") + (" [" + "; ".join(f"{x.get('category')}: {x.get('title', '')[:40]}"

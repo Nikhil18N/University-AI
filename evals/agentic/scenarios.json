@@ -201,6 +201,31 @@
        "model": "Hello! What would you like to know about SR University?", "media": []},
       {"user": "nothing, just checking. bye", "intent": "smalltalk", "topic": "general",
        "model": "No problem, bye! Come back any time.", "media": []}
+    ]},
+    {"id": "reaction_after_answer", "persona": "student, English (real chats, Dec 2026: 'Haha' and 'so funny' got a placements pitch, twice)", "turns": [
+      {"user": "Tell me about placements at SRU", "intent": "info", "topic": "placements",
+       "model": "SR University's placement cell recorded 1,300+ offers, with an average of 6 to 6.5 LPA and a highest offer of 51 LPA (Microsoft).\n\nWould you like to know about the top recruiters?",
+       "media": ["Placements"], "cards_ok": "*"},
+      {"user": "Haha 😂", "intent": "smalltalk", "topic": "general",
+       "model": "😄 Glad that made you smile! Shall we look at the top recruiters?", "media": [], "answer_not": "LPA|\\d|[Rr]anking|NIRF|QS", "prompt_not": "HANDBOOK PASSAGES ALREADY FOUND FOR THIS MESSAGE|VERIFIED FACTS FOR THIS QUESTION \\(use these"},
+      {"user": "That soo funny", "intent": "smalltalk", "topic": "general",
+       "model": "🙂 Happy to help. Anything else about placements?", "media": [], "answer_not": "LPA|\\d|[Rr]anking|NIRF|QS", "prompt_not": "HANDBOOK PASSAGES ALREADY FOUND FOR THIS MESSAGE|VERIFIED FACTS FOR THIS QUESTION \\(use these"}
+    ]},
+    {"id": "eligibility_from_marks_telugu", "persona": "student, Telugu in English letters (real chats, Dec 2026: told '50% for CSE', then offered exceptions)", "turns": [
+      {"user": "naku cse lo join kavali kani na inter marks 450", "intent": "admissions", "topic": "general", "lang": "telugu_roman",
+       "model": "B.Tech CSE ki 10+2 / Intermediate lo minimum 55% kavali. Mee 450 marks enni total ki (e.g. 1000)?",
+       "media": [], "cards_ok": "*", "prompt_must": "ELIGIBILITY ALREADY CHECKED[\\s\\S]*\"minimum_percent\": 55"},
+      {"user": "1000 ki nenu eligible kada?", "intent": "admissions", "topic": "general", "lang": "telugu_roman",
+       "model": "1000 ki 450 ante 45%. B.Tech CSE ki minimum 55% kavali, kabatti ee marks tho ippudu eligibility ledu. Vere options kosam Admissions Office (833 100 3030) tho matladandi.",
+       "media": [], "cards_ok": "*", "prompt_must": "ELIGIBILITY ALREADY CHECKED[\\s\\S]*below_minimum"}
+    ]},
+    {"id": "branch_specialisation_check", "persona": "student, English (real chats, Dec 2026: 'EEE robotics' was confirmed; 'ECE AIML' was read as CSE)", "turns": [
+      {"user": "join in eee robotics", "intent": "admissions", "topic": "general",
+       "model": "B.Tech EEE at SRU offers Electrical Vehicles and Renewable Energy. Robotics and Automation is offered with CSE, ECE and Mechanical, and as B.Tech AI & Robotics. Which of these interests you?",
+       "media": ["CS, AI & Technology"], "cards_ok": "*", "prompt_must": "does NOT list Robotics and Automation"},
+      {"user": "ok then ece aiml", "intent": "admissions", "topic": "general",
+       "model": "B.Tech ECE (AIML) combines electronics with AI and machine learning. Shall I check your eligibility for it?",
+       "media": [], "cards_ok": "*", "prompt_must": "CURRENT FOCUS: the student is asking about B\\.Tech Electronics"}
     ]}
   ]
 }

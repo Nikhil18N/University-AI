@@ -362,9 +362,13 @@ def _answer(key: str, message: str = "") -> Answer:
     if key == "sports":
         ids = [i for i in ("sports_day",) if i in evs]
         low = (message or "").lower()
-        listed = [x for x in ("basketball", "cricket", "football", "badminton", "tennis") if x in low]
-        unlisted = [x for x in ("swimming", "volleyball", "kabaddi", "hockey", "chess", "squash", "table tennis",
-                                "athletics", "skating", "archery") if x in low and not (x == "tennis" and listed)]
+        # Dec 2026 beta audit: volleyball and kabaddi (outdoor) and table tennis, chess and carroms (indoor) ARE in the
+        # handbook (01_campus_life_and_facilities.md), so they are never called "not listed".
+        listed = [x for x in ("basketball", "cricket", "football", "badminton", "table tennis", "volleyball", "kabaddi",
+                              "chess", "carrom") if x in low]
+        if "tennis" in low and "table tennis" not in low:
+            listed.append("tennis")
+        unlisted = [x for x in ("swimming", "hockey", "squash", "athletics", "skating", "archery") if x in low]
         if re.search(r"\bgym|gymnasium|fitness|workout", low):
             return Answer("Yes. SR University has an **Olympic-standard gym** and fitness centres, alongside the indoor and "
                           "outdoor sports complex (basketball, cricket, football, badminton, tennis and more).\n\n"

@@ -506,7 +506,9 @@ def parse_details(message: str) -> dict:
         raw_marks_m = re.search(
             r"\b(?:scored|got|secured|obtained|have|actually\s+(?:i\s+)?(?:scored|got))\s*(\d{3,4})\b|"
             r"\b(\d{3,4})\s*marks\b|"
-            r"\b(?:marks?\s*(?:are|is|=|:)\s*)(\d{3,4})\b",
+            # "na inter marks 450" (real chats, Dec 2026); never "total marks 1000"
+            r"(?<!total )(?<!out of )(?<!maximum )(?<!max )\b(?:marks?\s*(?:are|is|=|:)?\s*)(\d{3,4})\b"
+            r"(?!\s*(?:ki|ku|lo|ke|mein|me)\b)",
             marks_low,
         )
         if raw_marks_m:

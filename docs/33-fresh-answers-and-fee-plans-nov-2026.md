@@ -80,9 +80,12 @@ and the legacy RAG prompt.
 `fact_service.retrieve(question, exclude=…)` works in three steps:
 
 1. **Identify the question:** detect its aspects (rankings, accreditation, placements, research, innovation,
-   international, campus, academics, scholarships, about).
-2. **Pick facts:** only active facts (not unverified, not expired) of those aspects. A broad question gets the
-   strongest fact of each aspect. Keyword-similar facts of another aspect are not returned.
+   international, campus, academics, scholarships, about; since Dec 2026 also admission_routes and transport).
+2. **Pick facts:** only active facts (not unverified, not expired) of those aspects. A broad question ("why SRU?",
+   "about SRU", or `broad=True`) gets the strongest fact of each aspect. Keyword-similar facts of another aspect are
+   not returned. Since Dec 2026 (docs/78), a question naming no aspect that is not broad gets only facts whose tags
+   it matches, and none when nothing matches; for admission routes and transport only the rule asked about is
+   returned.
 3. **Skip repeats:** facts already given in this conversation are skipped.
 
 ### Answers

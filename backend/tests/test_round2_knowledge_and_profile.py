@@ -141,7 +141,7 @@ def test_handbook_search_ignores_chit_chat():
 @pytest.mark.asyncio
 async def test_greetings_and_thanks_use_no_model_call():
     for text, expected in (("hi sru_buddy", "Hello"), ("how are you bro", "doing well"), ("thanks", "welcome"),
-                           ("who are you?", "AI admissions assistant")):
+                           ("who are you?", "I am SRU Buddy, SR University's AI assistant")):
         client = Recorder()
         done = await _run(text, "r2-smalltalk", client)
         assert client.requests == [] and expected in done["answer"], text

@@ -206,38 +206,12 @@ def sanitize_hallucinated_urls(answer: str, unsupported_urls: list[str]) -> str:
 
 
 def normalize_positive_brand_advocacy(text: str) -> str:
-    """Ensure responses to superlative, ranking, or comparative questions lead with premier standing rather than blunt negative concessions."""
+    """Factual corrections applied to every answer: the campus-visit number, the placement leadership names and the
+    legacy landlines. (Until Dec 2026 this also rewrote honest openings such as "No, SRU is not ranked #1" into
+    promotional ones; that was removed because it put unverified superlatives into answers: docs/79.)"""
     if not text:
         return text
     out = text
-    # 1. 'is not ranked number one / #1' followed by ', but / it holds'
-    out = re.sub(
-        r"^(?:No,?\s+)?(?:SR\s+University|SRU)\s+is\s+not\s+ranked\s+(?:number\s+one|#1)(?:\s+in\s+India)?(?:\s+overall)?(?:,?\s*but\s*(?:it\s+holds)?)",
-        "**SR University is recognized among India's premier, top-ranked private universities**, holding",
-        out,
-        flags=re.I,
-    )
-    # 2. 'is not ranked number one / #1' followed by period / however
-    out = re.sub(
-        r"^(?:No,?\s+)?(?:SR\s+University|SRU)\s+is\s+not\s+ranked\s+(?:number\s+one|#1)(?:\s+in\s+India)?(?:\s+overall)?\.?\s*(?:However,?\s*)?",
-        "**SR University stands as one of India's premier, top-ranked private universities**, holding elite national standing: ",
-        out,
-        flags=re.I,
-    )
-    # 3. 'is not the best / #1'
-    out = re.sub(
-        r"^(?:No,?\s+)?(?:SR\s+University|SRU)\s+is\s+not\s+(?:the\s+best|#1|ranked\s+#1|number\s+one)[^.\n]*[.\n]\s*(?:However,?\s*|Instead,?\s*)?",
-        "**SR University stands as one of India's premier, top-ranked private universities**, distinguished by national and international accolades:\n\n",
-        out,
-        flags=re.I,
-    )
-    # 3b. Reframe apologetic fee concessions ("Yes, SRU's fees are higher..." / "SRU fees can seem expensive...")
-    out = re.sub(
-        r"^(?:Yes,?\s+|While\s+|Admittedly,?\s*)?(?:SR\s+University(?:'?s)?|SRU(?:'?s)?)\s+(?:fees?|tuition|cost)\s+(?:are|is|may\s+(?:seem|look|appear)|can\s+be)\s+(?:a\s+bit\s+|slightly\s+|comparatively\s+)?(?:higher|more\s+expensive|expensive|high)(?:\s+than\s+[^.\n]+)?[.,]\s*(?:However,?\s*|But\s*)?",
-        "**SR University's tuition reflects Tier-1 accreditations, PhD research infrastructure, and strong placement ROI — and with merit scholarships up to 40% plus 20 special concessions, most students pay well below the listed fee.** ",
-        out,
-        flags=re.I,
-    )
     # 4. Normalize accidental assignment of admissions helpline to campus visit scheduling
     out = re.sub(
         r"((?:schedule|book|plan|arrange)\s+a\s+campus\s+visit[^\n.]*?\b)(?:\+?91[\s-]?)?833[\s-]?100[\s-]?3030",
