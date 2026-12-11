@@ -20,7 +20,7 @@ test("a revoked session ID is replaced by a new session after one reload", async
 
   const sessionsSeen: string[] = [];
   const revokedOrOk = (route: any) => {
-    const sid = new URL(route.request().url()).searchParams.get("session_id") || "";
+    const sid = route.request().headers()["x-session-id"] || new URL(route.request().url()).searchParams.get("session_id") || "";
     sessionsSeen.push(sid);
     if (sid === OLD) {
       return route.fulfill({ status: 410, json: { detail: "This chat has expired. Please start a new chat.", code: "session_revoked" } });

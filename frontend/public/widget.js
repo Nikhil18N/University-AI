@@ -1,10 +1,10 @@
 /*!
- * SRU Buddy chat widget (v3.1.0: the official sru.edu.in look)
+ * SRU Buddy chat widget (v3.2.0: the official sru.edu.in look)
  *
  * Add SRU Buddy to any web page (for example the SR University admission page) with ONE line,
  * just before </body>:
  *
- *   <script src="https://university-ai-companion.vercel.app/widget.js" defer><\/script>
+ *   <script src="https://srubuddy.onrender.com/widget.js" defer><\/script>
  *
  * The chat opens from the same site that serves this file, so after moving the app to another host (a Render
  * static site or a custom domain, docs/81) only the address in the tag changes.
@@ -12,7 +12,7 @@
  * Optional settings on the same tag:
  *   data-position="left"            bubble on the left (default: right)
  *   data-color="#194F90"            bubble colour (default: the SRU logo blue)
- *   data-label="Ask SRU Buddy"      text next to the bubble on wide screens ("" hides it)
+ *   data-label="Ask SRU Buddy"      label above the bubble on wide screens ("" hides it)
  *   data-greeting="Hi! ..."         the small greeting shown once per visit ("" turns it off)
  *   data-open="true"                open the chat straight away
  *
@@ -27,7 +27,9 @@
   "use strict";
   if (window.SRUBuddy && window.SRUBuddy.__loaded) return;
 
-  var PROD_BASE = "https://university-ai-companion.vercel.app";
+  // Used only when this file is served from a host that is not the chat app (for example a copy on sru.edu.in).
+  // Otherwise the chat opens from the site that served this file.
+  var PROD_BASE = "https://srubuddy.onrender.com";
   var script =
     document.currentScript ||
     (function () {
@@ -60,6 +62,13 @@
   var side = opt("position", "right") === "left" ? "left" : "right";
   var rawColor = opt("color", "#194F90");
   var color = /^#(?:[0-9a-fA-F]{3}){1,2}$/.test(rawColor) ? rawColor : "#194F90";
+  function tint(alpha) {
+    var h = color.slice(1);
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + alpha + ")";
+  }
+  var other = side === "left" ? "right" : "left";
   var rawLabel = opt("label", "Ask SRU Buddy");
   var label = rawLabel ? String(rawLabel).replace(/^\s+|\s+$/g, "") : "";
   var greeting = opt("greeting", "Hi! Questions about admissions 2027-28? Ask me.");
@@ -91,41 +100,60 @@
   host.style.cssText = "position:fixed;z-index:2147483000;bottom:0;" + side + ":0;width:0;height:0;";
   var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
 
+  // Design notes (v3.2.0): one call-out at a time (the greeting hides the label), motion that stops (the bubble
+  // pulses three times, the label does not float), a Register button that reads in one line at 13px with a 44px
+  // tap target on phones, a close (x) state on the bubble while the chat is open, and nothing that moves for
+  // visitors who ask for reduced motion.
+  var edge = "max(20px,env(safe-area-inset-" + side + ",20px))";
+  var bottom = "max(20px,env(safe-area-inset-bottom,20px))";
   var css =
     ":host{all:initial}" +
     "*{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}" +
-    ".launcher-cluster{position:fixed;bottom:max(20px,env(safe-area-inset-bottom,20px));" + side + ":max(20px,env(safe-area-inset-" + side + ",20px));display:flex;align-items:center;gap:12px;" +
+    ".launcher-cluster{position:fixed;bottom:" + bottom + ";" + side + ":" + edge + ";display:flex;align-items:center;gap:12px;" +
     "flex-direction:" + (side === "left" ? "row-reverse" : "row") + ";z-index:2147483000;-webkit-tap-highlight-color:transparent;touch-action:manipulation}" +
-    ".register-btn{background:#297DE5;color:#ffffff;border:none;border-radius:4px;padding:9px 14px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;cursor:pointer;box-shadow:0 2px 8px rgba(15,15,17,0.16);transition:background-color .15s ease;display:flex;flex-direction:column;align-items:center;line-height:1.2;user-select:none}" +
-    ".register-btn:hover{background:#1F6BCB}" +
+    ".register-btn{background:#297DE5;color:#fff;border:0;border-radius:8px;min-height:40px;padding:0 16px;font-size:13px;font-weight:600;letter-spacing:.01em;" +
+    "white-space:nowrap;cursor:pointer;box-shadow:0 2px 8px rgba(15,15,17,.16);transition:background-color .15s ease,transform .15s ease;user-select:none}" +
+    ".register-btn:hover{background:#1F6BCB}.register-btn:active{transform:scale(.97)}" +
     ".register-btn:focus-visible{outline:2px solid #0F0F11;outline-offset:2px}" +
     ".launcher{position:relative;border:0;background:none;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}" +
-    ".launcher .dot{width:62px;height:62px;border-radius:50%;background:" + color + ";border:3px solid #fff;display:flex;align-items:center;" +
-    "justify-content:center;box-shadow:0 4px 14px rgba(15,15,17,.22);transition:transform .15s ease;" +
-    "animation:sruPulse 3s infinite;padding:8px}" +
-    "@keyframes sruPulse{0%{box-shadow:0 0 0 0 rgba(41,125,229,.45),0 4px 14px rgba(15,15,17,.22)}70%{box-shadow:0 0 0 12px rgba(41,125,229,0),0 4px 14px rgba(15,15,17,.22)}100%{box-shadow:0 0 0 0 rgba(41,125,229,0),0 4px 14px rgba(15,15,17,.22)}}" +
-    ".launcher:hover .dot{transform:scale(1.05)}" +
+    ".launcher .dot{position:relative;width:62px;height:62px;border-radius:50%;background:" + color + ";border:3px solid #fff;display:flex;align-items:center;" +
+    "justify-content:center;box-shadow:0 4px 14px rgba(15,15,17,.22);transition:transform .15s ease;padding:8px;" +
+    "animation:sruPulse 2.4s ease-out 1s 3}" +
+    "@keyframes sruPulse{0%{box-shadow:0 0 0 0 " + tint(0.45) + ",0 4px 14px rgba(15,15,17,.22)}70%{box-shadow:0 0 0 12px " + tint(0) + ",0 4px 14px rgba(15,15,17,.22)}100%{box-shadow:0 0 0 0 " + tint(0) + ",0 4px 14px rgba(15,15,17,.22)}}" +
+    ".launcher:hover .dot{transform:scale(1.05)}.launcher:active .dot{transform:scale(.96)}" +
     ".launcher .dot img{width:38px;height:auto;max-height:24px;object-fit:contain;display:block}" +
-    ".tooltip{position:absolute;bottom:calc(100% + 10px);right:0;background:#ffffff;color:#0F0F11;font-size:12px;font-weight:600;padding:5px 10px;border-radius:4px;box-shadow:0 2px 10px rgba(15,15,17,0.12);border:1px solid #E4E6EB;white-space:nowrap;animation:sruFloat 2.6s ease-in-out infinite alternate;pointer-events:auto;cursor:pointer;z-index:2;display:block!important}" +
-    ".tooltip::after{content:'';position:absolute;top:100%;right:24px;border-width:5px;border-style:solid;border-color:#ffffff transparent transparent transparent}" +
-    "@keyframes sruFloat{0%{transform:translateY(0)}100%{transform:translateY(-4px)}}" +
+    // The close (x) drawn with two bars, shown instead of the logo while the chat is open.
+    ".launcher .x{display:none;position:relative;width:22px;height:22px}" +
+    ".launcher .x::before,.launcher .x::after{content:'';position:absolute;left:10px;top:1px;width:2.5px;height:20px;border-radius:2px;background:#fff}" +
+    ".launcher .x::before{transform:rotate(45deg)}.launcher .x::after{transform:rotate(-45deg)}" +
+    ".launcher.is-open .dot{animation:none}.launcher.is-open .dot img{display:none}.launcher.is-open .x{display:block}" +
+    ".tooltip{position:absolute;bottom:calc(100% + 10px);" + side + ":0;background:#fff;color:#0F0F11;font-size:12px;font-weight:600;padding:6px 10px;border-radius:6px;" +
+    "box-shadow:0 2px 10px rgba(15,15,17,.12);border:1px solid #E4E6EB;white-space:nowrap;pointer-events:none;z-index:2}" +
+    ".tooltip::after{content:'';position:absolute;top:100%;" + side + ":24px;border-width:5px;border-style:solid;border-color:#fff transparent transparent transparent}" +
+    ".launcher.is-open .tooltip,.has-greet .tooltip{display:none}" +
     ".launcher:focus-visible{outline:none}.launcher:focus-visible .dot{outline:3px solid #297DE5;outline-offset:3px}" +
-    ".greet{position:fixed;bottom:calc(max(20px,env(safe-area-inset-bottom,20px)) + 74px);" + side + ":max(20px,env(safe-area-inset-" + side + ",20px));max-width:280px;background:#fff;color:#0F0F11;font-size:14px;" +
-    "line-height:1.45;padding:12px 34px 12px 14px;border-radius:8px;border:1px solid #E4E6EB;border-left:3px solid #194F90;box-shadow:0 6px 20px rgba(15,15,17,.14);cursor:pointer;z-index:2147483000}" +
-    ".greet button{position:absolute;top:6px;right:6px;border:0;background:none;font-size:16px;line-height:1;color:#5D5E6C;" +
-    "cursor:pointer;padding:4px}" +
-    ".panel{position:fixed;bottom:calc(max(20px,env(safe-area-inset-bottom,20px)) + 74px);" + side + ":max(20px,env(safe-area-inset-" + side + ",20px));width:420px;max-width:calc(100vw - 32px);height:min(720px,calc(100dvh - 110px));" +
-    "background:#ffffff;border:1px solid #E4E6EB;border-radius:10px;overflow:hidden;box-shadow:0 16px 40px rgba(15,15,17,.16);display:none;z-index:2147483001}" +
-    ".panel.open{display:block}.panel iframe{width:100%;height:100%;border:0;display:block;background:#ffffff}" +
+    ".greet{position:fixed;bottom:calc(" + bottom + " + 76px);" + side + ":" + edge + ";max-width:min(300px,calc(100vw - 40px));background:#fff;color:#0F0F11;font-size:14px;" +
+    "line-height:1.45;padding:12px 40px 12px 14px;border-radius:10px;border:1px solid #E4E6EB;border-" + other + ":3px solid " + color + ";box-shadow:0 6px 20px rgba(15,15,17,.14);cursor:pointer;z-index:2147483000;" +
+    "animation:sruIn .2s ease-out}" +
+    ".greet button{position:absolute;top:4px;right:4px;width:32px;height:32px;border:0;border-radius:6px;background:none;font-size:20px;line-height:1;color:#5D5E6C;" +
+    "cursor:pointer;display:flex;align-items:center;justify-content:center}" +
+    ".greet button:hover{background:#F1F3F6;color:#0F0F11}.greet button:focus-visible{outline:2px solid #297DE5;outline-offset:1px}" +
+    ".panel{position:fixed;bottom:calc(" + bottom + " + 74px);" + side + ":" + edge + ";width:420px;max-width:calc(100vw - 32px);height:min(720px,calc(100dvh - 110px));" +
+    "background:#fff;border:1px solid #E4E6EB;border-radius:12px;overflow:hidden;box-shadow:0 16px 40px rgba(15,15,17,.16);display:none;z-index:2147483001}" +
+    ".panel.open{display:block;animation:sruIn .18s ease-out}.panel iframe{width:100%;height:100%;border:0;display:block;background:#fff}" +
+    "@keyframes sruIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}" +
     "@media (max-width:768px){" +
     ".panel{left:0!important;right:0!important;bottom:0!important;top:0!important;width:100%!important;width:100vw!important;height:100%!important;height:100dvh!important;height:-webkit-fill-available!important;max-width:none!important;max-height:none!important;border-radius:0!important;border:none!important;box-shadow:none!important;margin:0!important}" +
-    ".launcher-cluster{bottom:max(16px,env(safe-area-inset-bottom,16px));" + side + ":max(16px,env(safe-area-inset-" + side + ",16px));gap:8px}" +
-    ".register-btn{padding:7px 10px;font-size:10px;border-radius:4px;display:flex!important}" +
+    ".panel.open{animation-name:sruFade}" +
+    "@keyframes sruFade{from{opacity:0}to{opacity:1}}" +
+    ".launcher-cluster{bottom:max(16px,env(safe-area-inset-bottom,16px));" + side + ":max(16px,env(safe-area-inset-" + side + ",16px));gap:10px}" +
+    ".register-btn{min-height:44px;padding:0 14px}" +
     ".launcher .dot{width:58px;height:58px}" +
-    ".tooltip{display:block!important;font-size:11px;padding:4px 10px;bottom:calc(100% + 8px);right:0}" +
-    ".tooltip::after{right:20px}" +
+    // Phones: the greeting introduces the bubble once; a permanent label would cover the page.
+    ".tooltip{display:none}" +
+    ".greet{bottom:calc(max(16px,env(safe-area-inset-bottom,16px)) + 70px);" + side + ":max(16px,env(safe-area-inset-" + side + ",16px))}" +
     ".open-mobile .launcher-cluster,.open-mobile .greet{display:none!important}}" +
-    "@media (prefers-reduced-motion:reduce){.launcher .dot{transition:none}}";
+    "@media (prefers-reduced-motion:reduce){.launcher .dot,.register-btn{transition:none;animation:none}.panel.open,.greet{animation:none}}";
 
   var style = document.createElement("style");
   style.textContent = css;
@@ -141,12 +169,7 @@
   regBtn.className = "register-btn";
   regBtn.type = "button";
   regBtn.setAttribute("aria-label", "Register Now for SR University Admissions");
-  var regSpan1 = document.createElement("span");
-  regSpan1.textContent = "REGISTER";
-  var regSpan2 = document.createElement("span");
-  regSpan2.textContent = "NOW";
-  regBtn.appendChild(regSpan1);
-  regBtn.appendChild(regSpan2);
+  regBtn.textContent = "Register now";
 
   var launcher = document.createElement("button");
   launcher.className = "launcher";
@@ -163,6 +186,10 @@
   logoImg.src = base + "/sru-logo-white.png";
 
   dotSpan.appendChild(logoImg);
+  var closeIcon = document.createElement("span");
+  closeIcon.className = "x";
+  closeIcon.setAttribute("aria-hidden", "true");
+  dotSpan.appendChild(closeIcon);
   if (label) {
     var tooltip = document.createElement("div");
     tooltip.className = "tooltip";
@@ -227,6 +254,7 @@
   function hideGreeting() {
     if (greet && greet.parentNode) greet.parentNode.removeChild(greet);
     greet = null;
+    wrap.classList.remove("has-greet");
     try {
       sessionStorage.setItem("sru_buddy_greeted", "1");
     } catch (_e) {
@@ -286,6 +314,7 @@
     isOpen = true;
     panel.classList.add("open");
     wrap.classList.add("open-mobile");
+    launcher.classList.add("is-open");
     launcher.setAttribute("aria-expanded", "true");
     launcher.setAttribute("aria-label", "Close SRU Buddy");
     syncPanelVV();
@@ -302,6 +331,7 @@
     isOpen = false;
     panel.classList.remove("open");
     wrap.classList.remove("open-mobile");
+    launcher.classList.remove("is-open");
     clearPanelVV();
     unlockScroll();
     launcher.setAttribute("aria-expanded", "false");
@@ -371,7 +401,7 @@
         var dismissBtn = document.createElement("button");
         dismissBtn.type = "button";
         dismissBtn.setAttribute("aria-label", "Dismiss");
-        dismissBtn.textContent = "×";
+        dismissBtn.textContent = "\u00D7";
         greet.appendChild(greetSpan);
         greet.appendChild(dismissBtn);
         dismissBtn.addEventListener("click", function (e) {
@@ -380,6 +410,7 @@
         });
         greet.addEventListener("click", open);
         wrap.appendChild(greet);
+        wrap.classList.add("has-greet");
       }, 4000);
     }
   }
