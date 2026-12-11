@@ -43,16 +43,18 @@ Source: a real beta chat (stored only outside the repository; no student data he
 - `calculate_fee` with no chosen programme and a hostel or bus question returns `status: "component_only"` with the
   room fees, the electricity deposit and the bus fee from the data, and tells the model to answer only that charge.
   No fee card is shown for it.
-- "Hostel fees" / "what is the hostel fee" / "how much is hostel" is answered from the data (`quick_facts._hostel_fees`):
-  the price range, the hostel fee card (each room, the deposit, "the Admissions Office confirms room fees"), and the
-  next step. When a programme is already being discussed the first chip is "Add hostel to my <programme> fee".
+- "Hostel fees" still goes to the model (no new keyword answer): the turn shows the one hostel fee card from the data
+  (each room, the deposit, "the Admissions Office confirms room fees"), and if the model reaches for `calculate_fee`
+  with a programme the student never chose, the tool drops it and returns the hostel / bus charges only, so no
+  programme fee card appears. The prompt says: hostel / bus alone -> only that charge.
 - The bus fee answer (`quick_facts._transport`, since v4.19) is unchanged.
 
 ## Tests
 - `backend/tests/test_v4151_chart_and_multi.py`: UG / PG cards, every button resolves, no fees, the switch, no loop
   (UG → PG → UG → PG), "Explore UG programmes", the `show_programmes` tool.
 - `backend/tests/test_v420_fee_component_grounding.py`: assumed programme dropped, named / earlier / active programme
-  used, hostel-only and bus-only answers, eligibility, the "Hostel fees" chat turn (one hostel card, no CSE card).
+  used, hostel-only and bus-only answers, eligibility, the "Hostel fees" chat turn with a model that passes B.Tech
+  CSE on its own (one hostel card, no CSE card, the tool answers `component_only`).
 - `backend/tests/test_v419_tool_arg_grounding.py`: an unnamed `program_interest` is not saved.
 
 Prompt version 2026-12-11.2. App version 4.20.1-beta.1.
