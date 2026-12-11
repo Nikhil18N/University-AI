@@ -1,0 +1,67 @@
+# Render Blueprint for the SRU Buddy web app and chat widget (a static site). See docs/81.
+#
+# Only the frontend is described here. The backend (university-ai-luwe) was created in the Render dashboard and
+# stays managed there; a Blueprint never changes a service it does not list.
+#
+# First use: Render dashboard > New > Blueprint > this repository. Render asks for each value marked "sync: false":
+# copy them from the Vercel project (Settings > Environment Variables) so both sites build the same app.
+# Then add the new site's address to the backend's CORS_ORIGINS (docs/81, step 3).
+services:
+  - type: web
+    runtime: static
+    # The site's address is https://<name>.onrender.com when the name is free; Render shows the real one.
+    name: university-ai-companion
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      # Vite 8 needs Node 20.19+ or 22.12+; CI builds with Node 22.
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        value: https://university-ai-luwe.onrender.com
+      # The same values as on Vercel (not stored in the repository).
+      - key: VITE_ADMIN_PATH
+        sync: false
+      - key: VITE_ADMISSIONS_PHONE
+        sync: false
+      - key: VITE_ADMISSIONS_WHATSAPP
+        sync: false
+    # Single-page app: any path that is not a file (/admin/..., /?mode=widget) gets index.html. Files such as
+    # /widget.js and /assets/... are served as they are.
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    # The same headers as frontend/vercel.json. Keep the two lists identical while both sites are live.
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-XSS-Protection
+        value: "0"
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains; preload
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; media-src 'self' data: https: blob:; connect-src 'self' https://university-ai-luwe.onrender.com https://university-ai-1-fby4.onrender.com; frame-ancestors 'self' https://sru.edu.in https://*.sru.edu.in; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+      - path: /*
+        name: Permissions-Policy
+        value: microphone=(self), camera=(), geolocation=(), payment=()
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /widget.js
+        name: Cache-Control
+        value: public, max-age=300
+      - path: /widget.js
+        name: Access-Control-Allow-Origin
+        value: "*"

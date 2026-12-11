@@ -1,5 +1,9 @@
 # Keeping the backend awake (Render free plan), v4.12.0
 
+> **Dec 2026: not needed any more.** The backend runs on a paid Render instance, which never sleeps. The GitHub
+> schedule was removed and the cron-job.org job can be turned off or turned into an uptime monitor of `/live`
+> (docs/81). This page stays for the case where the service goes back to the free instance type.
+
 ## What we want
 
 | India time | Server |
