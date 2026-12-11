@@ -10,8 +10,12 @@
 /** No bytes at all (no event, no keep-alive) for this long: the stream is treated as dead. */
 export const STREAM_IDLE_MS = 30_000;
 
-/** No response at all for this long after sending (a server that is not answering, even past a cold start). */
-export const RESPONSE_WAIT_MS = 100_000;
+/**
+ * No response at all for this long after sending. The server starts its answer stream at once, so this only runs out
+ * when the server is not answering. Dec 2026: 100 s while the free Render instance could take a minute to wake up;
+ * 60 s now that the backend runs on an always-on instance (docs/81).
+ */
+export const RESPONSE_WAIT_MS = 60_000;
 
 export const STREAM_STALLED = "stalled" as const;
 

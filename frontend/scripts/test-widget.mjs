@@ -79,7 +79,7 @@ function findByClass(root, cls) {
   return out;
 }
 
-function mountWidget(attrs = {}, { innerWidth = 390 } = {}) {
+function mountWidget(attrs = {}, { innerWidth = 390, src = "https://university-ai-companion.vercel.app/widget.js" } = {}) {
   const winListeners = new Map();
   const docListeners = new Map();
   const vvListeners = new Map();
@@ -87,7 +87,7 @@ function mountWidget(attrs = {}, { innerWidth = 390 } = {}) {
   const bodyEl = makeElement("body");
   bodyEl.style.overflow = "auto";
   const scriptEl = makeElement("script");
-  scriptEl.src = "https://university-ai-companion.vercel.app/widget.js";
+  scriptEl.src = src;
   for (const [k, v] of Object.entries(attrs)) scriptEl.setAttribute(k, v);
 
   const posted = [];
@@ -212,5 +212,27 @@ reg.emitWin("message", {
   data: { type: "sru-buddy:close" },
 });
 ok(!panel.classList.contains("open"), "Close message from frame closes panel");
+
+// 5. The widget opens the chat from whichever host serves widget.js (Vercel today, a Render static site or a custom
+//    domain after a move), and trusts messages from that host only.
+function findIframe(node) {
+  if (node.tagName === "IFRAME") return node;
+  for (const c of node.children || []) {
+    const hit = findIframe(c);
+    if (hit) return hit;
+  }
+  return null;
+}
+const RENDER_HOST = "https://university-ai-companion.onrender.com";
+const moved = mountWidget({}, { src: `${RENDER_HOST}/widget.js` });
+moved.win.SRUBuddy.open();
+const movedFrame = findIframe(moved.host);
+ok(movedFrame && movedFrame.src.startsWith(`${RENDER_HOST}/?mode=widget`), "Chat opens from the host that served widget.js");
+moved.win.SRUBuddy.close();
+moved.win.SRUBuddy.open();
+moved.emitWin("message", { origin: "https://evil.example.com", source: moved.frameWindow, data: { type: "sru-buddy:close" } });
+ok(movedFrame && findByClass(moved.host, "panel")[0].classList.contains("open"), "A message from another site is ignored");
+moved.emitWin("message", { origin: RENDER_HOST, source: moved.frameWindow, data: { type: "sru-buddy:close" } });
+ok(!findByClass(moved.host, "panel")[0].classList.contains("open"), "The new host's own frame can close the panel");
 
 console.log(`widget: all ${passed} checks passed.`);

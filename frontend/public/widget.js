@@ -6,6 +6,9 @@
  *
  *   <script src="https://university-ai-companion.vercel.app/widget.js" defer><\/script>
  *
+ * The chat opens from the same site that serves this file, so after moving the app to another host (a Render
+ * static site or a custom domain, docs/81) only the address in the tag changes.
+ *
  * Optional settings on the same tag:
  *   data-position="left"            bubble on the left (default: right)
  *   data-color="#194F90"            bubble colour (default: the SRU logo blue)
@@ -48,7 +51,7 @@
       } catch (_e) { void _e; }
     }
     if (typeof location !== "undefined") {
-      if (location.hostname === "localhost" || location.hostname === "127.0.0.1" || /vercel\.app$/.test(location.hostname)) {
+      if (location.hostname === "localhost" || location.hostname === "127.0.0.1" || /(vercel\.app|onrender\.com)$/.test(location.hostname)) {
         return location.origin;
       }
     }

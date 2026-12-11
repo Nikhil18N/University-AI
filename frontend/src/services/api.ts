@@ -309,9 +309,9 @@ export function sendMessageStream(
       } catch (fetchErr: unknown) {
         if (controller.signal.aborted) throw fetchErr;
         if (fetchErr instanceof ResponseWaitTimeout) {
-          throw new Error("Connection timed out (backend is waking up from sleep). Please tap Retry.");
+          throw new Error("The server did not answer in time. Please tap Retry.");
         }
-        // If the server was sleeping on cold start, retry once after a short wait
+        // A dropped connection (network change, server restart during a deploy): retry once after a short wait
         await new Promise((r) => setTimeout(r, 2000));
         res = await fetchWithin(post, RESPONSE_WAIT_MS, controller.signal);
       }
@@ -414,7 +414,7 @@ export function sendMessageStream(
       if ((err as Error)?.name === "AbortError") return;
       let errorObj = err instanceof Error ? err : new Error(String(err));
       if (errorObj.message.includes("Failed to fetch")) {
-        errorObj = new Error("Connection timed out (backend is waking up from sleep). Please tap Retry.");
+        errorObj = new Error("The server did not answer in time. Please tap Retry.");
       }
       callbacks.onError?.(errorObj);
     }
