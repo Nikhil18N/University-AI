@@ -2279,6 +2279,8 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
       return null;
     case "application_ad":
       return <ApplicationAdCard card={card} />;
+    case "contact_details_form": // docs/85: the chat opens its own contact form under the reply (ChatPage)
+      return null;
     default:
       return null;
   }

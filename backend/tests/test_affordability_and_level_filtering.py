@@ -69,7 +69,8 @@ def test_affordability_multi_step_flow_turn_by_turn():
     assert res1 is not None
     assert "Mahesh" in res1["text"]
     assert "I will be asking you some questions" not in res1["text"]   # no scripted preamble (Nov 2026)
-    assert "Step 1 of 2: Academic Programme & Marks" in res1["text"]
+    assert "Step 1 of 2:** which programme" in res1["text"]
+    assert "marks (%)" not in res1["text"] and "rank" not in res1["text"]   # one question; marks come in a form
     assert res1["new_state"]["affordability_flow"]["step"] == "awaiting_academics"
     assert len(res1["cards"]) == 1
     assert res1["cards"][0]["type"] == "counsellor_choice"   # v4.19.1: UG or PG first, then that level's programmes
@@ -117,3 +118,17 @@ def test_affordability_flow_direct_jump_when_already_known():
     assert "Could a special concession lower it further?" in res["text"]
     assert "30% Merit Scholarship" in res["text"]
     assert res["new_state"]["affordability_flow"]["step"] == "awaiting_concession"
+
+
+def test_affordability_asks_marks_only_in_the_form_and_reads_the_form_answer():
+    """Dec 2026: marks are never asked for in text; the form's "430 out of 470" is read as 91.49%."""
+    res1 = affordability.process_affordability_flow("B.Tech CSE fee is too high for my family", {}, {})
+    assert res1 is not None
+    assert [c["type"] for c in res1["cards"]] == ["counsellor_marks_input"]
+    assert "form below" in res1["text"] and "rank" not in res1["text"]
+    assert res1["suggestions"] == []
+    res2 = affordability.process_affordability_flow("hmm", {}, res1["new_state"])
+    assert [c["type"] for c in res2["cards"]] == ["counsellor_marks_input"]
+    assert res2["suggestions"] == []
+    res3 = affordability.process_affordability_flow("430 out of 470", {}, res2["new_state"])
+    assert res3["new_state"]["affordability_flow"]["percent"] == 91.49
