@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import security
 from app.db.session import get_db
-from app.schemas.lead import LeadCreate, LeadResponse
+from app.schemas.lead import LeadCreate, LeadCreatedResponse
 from app.services import lead_service
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ def _client_address(request: Request) -> str:
 
 @router.post(
     "",
-    response_model=LeadResponse,
+    response_model=LeadCreatedResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a prospective student lead",
 )
@@ -34,12 +34,14 @@ async def register_lead(
     data: LeadCreate,
     request: Request,
     db: AsyncSession = Depends(get_db),
-) -> LeadResponse:
-    """Register prospective student details (name, phone, interest) from chat or scholarship calculator."""
+) -> LeadCreatedResponse:
+    """Register prospective student details (name, phone, interest) from chat or scholarship calculator.
+
+    Answers with the lead id and status only, never the saved record: see LeadCreatedResponse."""
     from app.sru_agent import memory
 
     if not await memory.allow_request(f"lead:{_client_address(request)}", limit=LEADS_PER_MINUTE):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                             detail="Too many requests. Please try again in a minute.")
     lead = await lead_service.create_lead(db, data)
-    return LeadResponse.model_validate(lead)
+    return LeadCreatedResponse.model_validate(lead)

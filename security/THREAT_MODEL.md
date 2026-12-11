@@ -90,3 +90,5 @@ Host page (sru.edu.in) <--postMessage--> widget iframe                   [B7]
 10. A reply containing a secret-shaped string or prompt markers must be replaced.
 11. An exported chat containing `<img src=x onerror=...>` must render as text.
 12. A message from a window other than the parent must not open the registration form.
+13. A lead posted with another student's mobile number (a repeat callback request) must not return that student's
+    saved details, and must not replace the name or the chat on their lead (Dec 2026 review).

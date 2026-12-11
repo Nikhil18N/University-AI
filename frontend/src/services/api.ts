@@ -1072,7 +1072,14 @@ export interface CreateLeadPayload {
   metadata?: any;
 }
 
-export async function createLead(payload: CreateLeadPayload): Promise<ProspectiveLeadItem> {
+/** The public lead form only learns that the request was saved, never the saved record (security review, Dec 2026). */
+export interface LeadCreated {
+  id: string;
+  status: string;
+  created_at: string;
+}
+
+export async function createLead(payload: CreateLeadPayload): Promise<LeadCreated> {
   const res = await fetch(`${API_BASE}/api/v1/leads`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
