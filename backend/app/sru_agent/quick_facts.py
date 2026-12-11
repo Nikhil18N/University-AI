@@ -205,12 +205,17 @@ def _deposit(message: str) -> QuickAnswer:
 
 
 def _transport(message: str) -> QuickAnswer:
+    """The bus fee as printed on the fee circular, and only the transport details asked about (Dec 2026 beta audit:
+    a bus question is a transport question, never a tuition card; the transport office, not the admissions line,
+    confirms routes)."""
+    from . import fact_service
     d = _data()
-    return QuickAnswer(
-        f"The university bus is **{fees.inr(d['charges']['bus']['amount'])} a year** on the {config.ADMISSION_YEAR} fee circular. It's "
-        "optional, so it's added to your fee only if you choose it. The transport office confirms routes and stops "
-        f"({_phone()}).",
-        ["Calculate my fee", "Hostel fees"])
+    fact = fact_service.get_fact("fact.campus.transport")
+    mail = ((fact.metadata or {}).get("contact_email") if fact else None) or "transport@sru.edu.in"
+    text = (f"The university bus is **{fees.inr(d['charges']['bus']['amount'])} a year** on the {config.ADMISSION_YEAR} fee "
+            "circular. It's optional, so it's added to your fee only if you choose it. The circular doesn't list "
+            f"route-wise charges; the transport office confirms routes, pickup points and the fee for your route ({mail}).")
+    return QuickAnswer(text, ["Bus routes and timings", "Calculate my fee"])
 
 
 def _not_on_fee_card(topic: str):
@@ -230,6 +235,10 @@ def _contacts(message: str) -> QuickAnswer:
     span = f"{names[min(days)]}–{names[max(days)]}" if days == list(range(min(days), max(days) + 1)) else \
         ", ".join(names[d] for d in sorted(days))
     hours = f"{app_settings.get('office_hours_start') or '09:00'}–{app_settings.get('office_hours_end') or '18:00'}"
+    # Asked for one detail ("admissions email id"): give that detail only (Dec 2026 beta audit, answer what was asked).
+    one = _one_contact_detail(message, span, hours)
+    if one:
+        return QuickAnswer(one, ["Talk to a counsellor", "How do I apply?"])
     return QuickAnswer(
         "SR University Admissions:\n\n"
         f"• **Phone:** {_phone()}\n"
@@ -239,6 +248,29 @@ def _contacts(message: str) -> QuickAnswer:
         f"• **Counsellors available:** {span}, {hours} (India time)\n"
         f"• **Apply online:** {config.APPLY_URL}",
         ["Talk to a counsellor", "Plan a campus visit", "How do I apply?"])
+
+
+_DETAIL_WORDS = {
+    "email": r"\be-?mail\b|\bmail\s*id\b",
+    "whatsapp": r"\bwhats\s*app\b",
+    "phone": r"\b(?:phone|mobile|helpline|call)\b|\bcontact\s+(?:number|no)\b",
+    "address": r"\baddress\b|\bwhere\s+is\b|\blocation\b",
+    "hours": r"\b(?:timings?|hours|open|working\s+days?|availab\w*|when|what\s+time)\b",
+}
+
+
+def _one_contact_detail(message: str, span: str, hours: str) -> str | None:
+    asked = [k for k, rx in _DETAIL_WORDS.items() if re.search(rx, message or "", re.I)]
+    if len(asked) != 1:
+        return None
+    lines = {
+        "email": f"The Admissions Office email is **{config.ADMISSIONS_EMAIL}**.",
+        "whatsapp": f"You can WhatsApp the Admissions Office: **https://wa.me/{config.ADMISSIONS_WHATSAPP}**.",
+        "phone": (f"The Admissions Office number is **{_phone()}** (campus visits: **{config.CAMPUS_VISIT_PHONE}**)."),
+        "address": f"The university is at **{config.CAMPUS_ADDRESS}**.",
+        "hours": f"Counsellors are available **{span}, {hours}** (India time).",
+    }
+    return lines[asked[0]]
 
 
 # ------------------------------------------------------------------ programmes
@@ -440,7 +472,10 @@ _RULES += [
                 r"sru|university|office|college|counsell?or)\b|\b(?:admissions?|office|sru)\b.{0,20}\b(?:phone|contact|"
                 r"email|e-?mail|whatsapp|number(?!\s+(?:one|1|two|three|\d))|address)\b|\bemail\s*(?:id)?\b.{0,15}\badmissions?\b|"
                 r"^\W*(?:whatsapp|email|contact)\s*(?:number|no|id|details)?\W*$|\bwhere\s+is\s+(?:the\s+)?admissions?\s+office\b|"
-                r"\boffice\s+(?:timings?|hours)\b", re.I), _contacts),
+                r"\boffice\s+(?:timings?|hours)\b|"
+                # counsellor hours come from the admin settings, never from the model (Dec 2026 beta audit)
+                r"\bcounsell?ors?\b.{0,20}\b(?:timings?|hours|available|availability|working\s+days?)\b|"
+                r"\b(?:when|what\s+time|which\s+time)\b.{0,30}\b(?:counsell?ors?|admissions?\s+office)\b", re.I), _contacts),
     (re.compile(r"\b(?:duration|how\s+many\s+years|how\s+long)\b.{0,30}\b(?:b\.?\s?tech|btech|engineering|bba|bca|mba|mca|"
                 r"b\.?\s?sc|b\.?\s?des|m\.?\s?tech|course|programme|program|degree)\b", re.I), _duration),
     (re.compile(r"\b(?:m\.?\s?tech|ph\.?\s?d|doctorate)\b", re.I), _pg_research),
@@ -518,16 +553,40 @@ def _international(message: str) -> QuickAnswer | None:
     return QuickAnswer(text, ["Study abroad pathways", "Special concessions", "Talk to a counsellor"])
 
 
+_NO_ECET = re.compile(
+    r"\b(?:without|no|not\s+(?:written|qualified|cleared|taken|attempted)|didn'?t\s+(?:write|qualify|clear|take|attempt)|"
+    r"missed|fail(?:ed)?\s+(?:in\s+)?)\b.{0,25}\becet\b|\becet\b.{0,25}\b(?:not|no|didn'?t|missed|failed|ledu|ledhu|"
+    r"raayaledu|rayaledu|nahi|nahin)\b", re.I)
+
+
 def _lateral(message: str) -> QuickAnswer | None:
+    """B.Tech lateral entry, from the verified facts registry (fact.admissions.lateral_entry). Dec 2026 beta audit:
+    "can I get admission without ECET?" was answered "Yes, you can!"; ECET is required, so that is never confirmed."""
     if re.search(r"\b(?:concessions?|discounts?|apply|applied|fees?)\b", message or "", re.I):
         return None          # a concession or fee request: the fee flow answers (with the ₹15,000 concession)
-    return QuickAnswer(
-        "Yes, you can! **B.Tech Lateral Entry** lets you join directly and finish in **3 years (6 semesters)** "
-        "instead of 4. You pay the same tuition as regular students, get the same concessions, and there's an extra "
-        f"**₹15,000 a year** concession for lateral entry students ({config.ADMISSION_YEAR}).\n\n"
-        "For the exact eligibility and how to apply, the Admissions Office is your best bet "
-        f"({_phone()}, {config.ADMISSIONS_EMAIL}).",
-        ["B.Tech programmes", "Calculate my fee", "Talk to a counsellor"])
+    from . import fact_service
+    fact = fact_service.get_fact("fact.admissions.lateral_entry")
+    if fact is None or not fact_service._is_active(fact):
+        return None          # no approved fact: the model answers from the handbook, or says it can't verify
+    meta = fact.metadata or {}
+    contact = f"({_phone()}, {config.ADMISSIONS_EMAIL})"
+    if meta.get("ecet_required") and _NO_ECET.search(message or ""):
+        return QuickAnswer(
+            "As stated by SR University's admissions team, **B.Tech lateral entry needs a qualifying ECET rank**, so I "
+            "can't confirm lateral entry admission without ECET. The Admissions Office can tell you which options fit "
+            f"your case {contact}.",
+            ["Lateral entry details", "Talk to a counsellor"])
+    concession = fees.inr(int(meta.get("lateral_concession_per_year") or 0)) if meta.get("lateral_concession_per_year") else None
+    lines = [f"**B.Tech Lateral Entry** is for eligible diploma holders: you join the **second year** and complete "
+             f"the degree in **{meta.get('duration_years', 3)} years ({meta.get('semesters', 6)} semesters)**.", ""]
+    if meta.get("ecet_required"):
+        lines.append("• **ECET:** a qualifying ECET rank is required (as stated by SRU's admissions team)")
+    lines.append("• **Fees:** the same B.Tech tuition and concessions as regular students"
+                 + (f", plus a **{concession} a year** lateral entry concession ({config.ADMISSION_YEAR} fee circular)"
+                    if concession else ""))
+    lines.append("• **Confirmed by the Admissions Office:** the minimum diploma marks, which diploma branches can join "
+                 f"which B.Tech branch, and the documents {contact}")
+    return QuickAnswer("\n".join(lines), ["B.Tech programmes", "Calculate my fee", "Talk to a counsellor"])
 
 
 _RULES += [

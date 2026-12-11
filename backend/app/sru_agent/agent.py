@@ -3706,7 +3706,8 @@ async def _run_turn(
             # A challenge ("is SRU bad?", "is X better?") is answered with SRU's strongest distinctions first.
             lookup_aspects = fact_aspects or (["rankings", "placements", "accreditation"]
                                               if responses._CHALLENGE.search(message or "") else [])
-            picked = fact_service.retrieve(message, k=4, exclude=shown_facts, aspects=lookup_aspects)
+            picked = fact_service.retrieve(message, k=4, exclude=shown_facts, aspects=lookup_aspects,
+                                           broad=intent in ("WHY_CHOOSE_SRU_QUERY", "ABOUT_SRU_QUERY") or None)
             recap = bool(picked) and all(f.fact_id in shown_facts for f in picked)
             # Asked "why SRU?" again: the new facts are framed as "a few more things".
             repeat = not recap and bool(shown_facts) and intent in ("WHY_CHOOSE_SRU_QUERY", "ABOUT_SRU_QUERY")
