@@ -181,7 +181,7 @@ def no_lead_sync(monkeypatch):
 
 
 async def _student(session):
-    await memory.update_profile(session, name="Test Student", phone="9000000001")
+    await memory.update_profile(session, name="Asha Verma", phone="9000000001")
 
 
 async def test_confirmed_interest_shows_the_form_after_the_answer(no_lead_sync):
@@ -399,10 +399,10 @@ def test_agent_request_accepts_only_a_valid_home_state_shape():
 
 
 def test_lead_create_validates_the_home_state():
-    assert LeadCreate(name="Test Student", phone="9000000001", home_state="telangana").home_state == "Telangana"
-    assert LeadCreate(name="Test Student", phone="9000000001").home_state is None
+    assert LeadCreate(name="Asha Verma", phone="9000000001", home_state="telangana").home_state == "Telangana"
+    assert LeadCreate(name="Asha Verma", phone="9000000001").home_state is None
     with pytest.raises(ValidationError):
-        LeadCreate(name="Test Student", phone="9000000001", home_state="Atlantis")
+        LeadCreate(name="Asha Verma", phone="9000000001", home_state="Atlantis")
 
 
 def test_the_migration_is_idempotent_and_keeps_existing_data():
@@ -446,7 +446,7 @@ async def _lead(session, made, phone=None, **kw):
     from app.services import lead_service
     phone = phone or _phone()
     made.append(phone)
-    return await lead_service.create_lead(session, LeadCreate(name="Test Student", phone=phone, **kw))
+    return await lead_service.create_lead(session, LeadCreate(name="Asha Verma", phone=phone, **kw))
 
 
 async def test_create_lead_copies_the_chat_values():
@@ -470,7 +470,7 @@ async def test_sync_updates_the_students_leads_and_keeps_the_rest():
         for lead in (a, b):
             await session.refresh(lead)
             assert lead.home_state == "Kerala" and lead.hostel_interested and lead.hostel_interest_at
-        assert a.program_interest == "B.Tech CSE" and a.score == "90%" and a.name == "Test Student"
+        assert a.program_interest == "B.Tech CSE" and a.score == "90%" and a.name == "Asha Verma"
         await session.refresh(other)
         assert other.home_state is None and other.hostel_interested is False
         first_interest = a.hostel_interest_at
@@ -550,6 +550,6 @@ async def test_public_lead_endpoint_refuses_an_unknown_state():
     from app.main import app
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        res = await client.post("/api/v1/leads", json={"name": "Test Student", "phone": "9000000002",
+        res = await client.post("/api/v1/leads", json={"name": "Asha Verma", "phone": "9000000002",
                                                        "home_state": "Atlantis"})
         assert res.status_code == 422

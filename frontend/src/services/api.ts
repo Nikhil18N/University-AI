@@ -7,6 +7,12 @@ export const API_BASE = (
     : "http://localhost:8080")
 ).replace(/\/$/, "");
 
+/** The student's session id goes in a header, never in the URL: addresses end up in server, proxy and CDN logs
+ * and in browser history, so an id in a URL could be copied from there and used to read that student's details. */
+export function sessionHeader(sessionId: string): Record<string, string> {
+  return { "X-Session-Id": sessionId };
+}
+
 /** Where the chat runs: the full website ("web") or the embeddable widget ("widget").
  * Sent with each message so the admin console can tell them apart. */
 let CHANNEL: "web" | "widget" = "web";
@@ -561,7 +567,7 @@ export interface ConversationRecoveryContext {
  */
 export async function fetchRecoveryContext(sessionId: string): Promise<ConversationRecoveryContext> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/agent/recovery-context?session_id=${encodeURIComponent(sessionId)}`);
+    const res = await fetch(`${API_BASE}/api/v1/agent/recovery-context`, { headers: sessionHeader(sessionId) });
     return await handleResponse<ConversationRecoveryContext>(res, "Failed to load recovery context");
   } catch {
     return { has_resumable_conversation: false, assessment_status: "none" };
@@ -1175,7 +1181,8 @@ export interface CounsellorConnectStatus {
 /** "Talk to a counsellor": the student's card polls its request. */
 export async function fetchConnectStatus(requestId: string, sessionId: string): Promise<CounsellorConnectStatus> {
   const res = await fetch(
-    `${API_BASE}/api/v1/agent/connect/${encodeURIComponent(requestId)}?session_id=${encodeURIComponent(sessionId)}`
+    `${API_BASE}/api/v1/agent/connect/${encodeURIComponent(requestId)}`,
+    { headers: sessionHeader(sessionId) }
   );
   if (!res.ok) throw new Error(res.status === 404 ? "not_found" : "failed");
   return res.json();
@@ -1403,7 +1410,7 @@ export interface LanguagePreferences {
 }
 
 export async function fetchLanguagePreferences(sessionId: string): Promise<LanguagePreferences> {
-  const res = await fetch(`${API_BASE}/api/v1/agent/language-preferences?session_id=${encodeURIComponent(sessionId)}`);
+  const res = await fetch(`${API_BASE}/api/v1/agent/language-preferences`, { headers: sessionHeader(sessionId) });
   if (!res.ok) throw new Error("Could not load your language settings");
   return (await res.json()).preferences;
 }

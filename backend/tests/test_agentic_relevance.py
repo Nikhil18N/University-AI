@@ -246,7 +246,7 @@ def test_a_small_talk_reply_is_told_the_reply_language(monkeypatch):
 
     async def go():
         sid, conv = f"tel-{uuid.uuid4().hex}", f"conv-{uuid.uuid4().hex[:8]}"
-        await memory.update_profile(sid, name="Test Student", phone="9000012345", welcome_actions_shown=True)
+        await memory.update_profile(sid, name="Asha Verma", phone="9000012345", welcome_actions_shown=True)
         return [ev async for ev in agent.run_agent("namaskaram, meeru ela unnaru?", sid, conv, source="typed")]
     events = asyncio.run(go())
     assert events[-1]["type"] == "done"

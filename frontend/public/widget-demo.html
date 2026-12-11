@@ -17,11 +17,13 @@
       SRU Buddy: the same assistant as the website, in a compact window.</p>
     <h2>Add it to a page</h2>
     <p>Paste this one line just before <code>&lt;/body&gt;</code>:</p>
-    <pre><code>&lt;script src="https://university-ai-companion.vercel.app/widget.js" defer&gt;&lt;/script&gt;</code></pre>
+    <pre><code id="embed-tag">&lt;script src="https://srubuddy.onrender.com/widget.js" defer&gt;&lt;/script&gt;</code></pre>
     <p>Optional: <code>data-position="left"</code>, <code>data-color="#1d4ed8"</code>,
       <code>data-label="Ask SRU Buddy"</code>, <code>data-greeting="..."</code>, <code>data-open="true"</code>.
       From JavaScript: <code>SRUBuddy.open()</code>, <code>SRUBuddy.close()</code>.</p>
-    <p><button type="button" onclick="SRUBuddy.open()">Open the chat from a button on the page</button></p>
+    <p><button type="button" id="open-chat">Open the chat from a button on the page</button></p>
+    <!-- No inline handlers: the site's Content-Security-Policy (script-src 'self') blocks them. -->
+    <script src="/widget-demo.js" defer></script>
     <script src="/widget.js" defer></script>
   </body>
 </html>

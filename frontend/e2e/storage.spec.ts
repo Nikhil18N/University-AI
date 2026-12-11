@@ -11,6 +11,8 @@ function sessionIdsFrom(page: Page) {
   page.on("request", (req: Request) => {
     const url = new URL(req.url());
     if (!url.hostname.endsWith("api.sru.test")) return;
+    const fromHeader = req.headers()["x-session-id"];
+    if (fromHeader) ids.push(fromHeader);
     const fromQuery = url.searchParams.get("session_id");
     if (fromQuery) ids.push(fromQuery);
     if (req.method() === "POST") {

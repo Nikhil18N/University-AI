@@ -235,4 +235,22 @@ ok(movedFrame && findByClass(moved.host, "panel")[0].classList.contains("open"),
 moved.emitWin("message", { origin: RENDER_HOST, source: moved.frameWindow, data: { type: "sru-buddy:close" } });
 ok(!findByClass(moved.host, "panel")[0].classList.contains("open"), "The new host's own frame can close the panel");
 
+// 6. Launcher UX (v3.2.0)
+ok(/^[\x00-\x7F]*$/.test(WIDGET_CODE), "widget.js is plain ASCII (no garbled characters when served without a charset)");
+const ux = mountWidget();
+const uxReg = findByClass(ux.host, "register-btn")[0];
+ok(uxReg.textContent === "Register now" && uxReg.children.length === 0, "Register reads as one line: \"Register now\"");
+const uxLauncher = findByClass(ux.host, "launcher")[0];
+ok(findByClass(uxLauncher, "x").length === 1, "The bubble carries a close (x) icon for the open state");
+ux.win.SRUBuddy.open();
+ok(uxLauncher.classList.contains("is-open"), "Opening the chat switches the bubble to its close state");
+ok(uxLauncher.getAttribute("aria-label") === "Close SRU Buddy", "…and its label says so");
+ux.win.SRUBuddy.close();
+ok(!uxLauncher.classList.contains("is-open"), "Closing the chat restores the logo");
+const styleText = findByClass(ux.host, "launcher-cluster").length && ux.host.children.find((c) => c.tagName === "STYLE").textContent;
+ok(/animation:sruPulse [^;}]* 3[;}]/.test(styleText), "The bubble pulses three times, not forever");
+ok(!/infinite/.test(styleText), "Nothing on the host page animates forever");
+ok(/\.has-greet \.tooltip\{display:none\}/.test(styleText), "The greeting hides the label: one call-out at a time");
+ok(/prefers-reduced-motion:reduce\)\{[^}]*animation:none/.test(styleText), "Reduced-motion visitors get no animation");
+
 console.log(`widget: all ${passed} checks passed.`);
