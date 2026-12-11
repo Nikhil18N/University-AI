@@ -444,7 +444,7 @@ async def test_events_lead_sync_and_privacy_deletion():
 
         phone = _phone()
         made["phones"].append(phone)
-        lead = await lead_service.create_lead(session, LeadCreate(name="Test Student", phone=phone,
+        lead = await lead_service.create_lead(session, LeadCreate(name="Asha Verma", phone=phone,
                                                                   preferred_language="ml", preferred_script="Mlym"))
         assert lead.preferred_language == "ml" and lead.preferred_script == "Mlym"
         changed = await language_service.sync_lead_language(
@@ -463,9 +463,9 @@ async def test_lead_schema_rejects_unknown_language_values():
 
     from app.schemas.lead import LeadCreate
     with pytest.raises(ValidationError):
-        LeadCreate(name="Test Student", phone="9000000003", preferred_language="xx")
+        LeadCreate(name="Asha Verma", phone="9000000003", preferred_language="xx")
     with pytest.raises(ValidationError):
-        LeadCreate(name="Test Student", phone="9000000003", preferred_language="hi", preferred_script="Telu")
+        LeadCreate(name="Asha Verma", phone="9000000003", preferred_language="hi", preferred_script="Telu")
 
 
 async def test_admin_language_insights_count_real_rows_and_keep_choice_and_detection_apart():

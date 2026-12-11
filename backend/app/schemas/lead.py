@@ -72,7 +72,12 @@ class LeadCreate(BaseModel):
         cleaned = v.strip()
         if len(cleaned) < 2:
             raise ValueError("Student name must be at least 2 characters")
-        return cleaned
+        # docs/80: the same server-side check as the chat (no numbers, abuse, "ChatGPT", instructions, placeholders).
+        from app.sru_agent import names
+        checked = names.storable(cleaned)
+        if checked is None:
+            raise ValueError("Please enter the student's own name (letters only)")
+        return checked
 
     @field_validator("phone")
     @classmethod
@@ -102,8 +107,23 @@ class LeadStatusUpdate(BaseModel):
     status: str = Field(..., description="Lead status: interested, contacted, applied, enrolled, rejected")
 
 
+class LeadCreatedResponse(BaseModel):
+    """What the public lead form gets back: only that the request was saved.
+
+    The form is public and a repeat request from the same mobile number is merged into the open lead that
+    already exists, so returning the full record would hand anyone who knows a student's number that student's
+    saved details (Dec 2026 security review). Staff see the full record in the admin panel (LeadResponse).
+    """
+
+    id: UUID
+    status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class LeadResponse(BaseModel):
-    """Full prospective lead record."""
+    """Full prospective lead record (admin only)."""
 
     id: UUID
     name: str

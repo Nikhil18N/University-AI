@@ -69,7 +69,7 @@ async def _leads(phone: str) -> int:
 async def test_facilities_and_student_life_are_both_answered_and_nothing_is_booked(model, source):
     sid = f"campus-rel-{uuid.uuid4().hex}"
     phone = f"90000{random.randint(10000, 99999)}"                 # synthetic test number
-    await memory.update_profile(sid, name="Test Student", phone=phone, welcome_actions_shown=True)
+    await memory.update_profile(sid, name="Asha Verma", phone=phone, welcome_actions_shown=True)
     events = await _turn(sid, QUESTION, source=source)
     done = events[-1]
     assert done["type"] == "done", done

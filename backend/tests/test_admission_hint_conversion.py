@@ -33,8 +33,8 @@ class _FakeGemini:
 
 def test_prompt_enforces_relevant_admission_conversion_and_keeps_scope():
     static = build_static_prefix()
-    assert PROMPT_VERSION == "2026-12-04.2"
-    assert "DEFENDER OF SR UNIVERSITY" in static
+    assert PROMPT_VERSION == "2026-12-11.1"
+    assert "HONEST, BALANCED ANSWERS" in static and "DEFENDER OF SR UNIVERSITY" not in static
     assert "NO UNASKED FEE DISCLOSURE" in static
     assert "HUMAN ADMISSIONS CLOSER" in static
     assert "TARGET ADMISSION CAPTURE" in static
@@ -232,38 +232,37 @@ async def test_target_admission_capture_flow_works_across_ug_and_pg_without_hard
 
 
 @pytest.mark.asyncio
-async def test_defender_of_sru_handles_fee_comparison_location_and_tier_objections_while_preserving_fixed_answers():
+async def test_fee_and_critical_questions_get_honest_hints_while_preserving_fixed_answers():
+    """Dec 2026 (docs/79): fee comparisons and critical questions get neutral, honest hints (no "defender" brief)."""
     from app.services.guardrail_service import normalize_positive_brand_advocacy
     from app.sru_agent import fact_service, policy_engine, policy_service
 
-    # 1. Fee-higher comparison retrieves multi-pillar defense facts and injects Fee-Defense brief
+    # 1. Fee-higher comparison: the relevant verified facts, and an honest fee-concern hint
     fee_obj = "Why are SRU fees higher than other universities?"
     facts = fact_service.retrieve(fee_obj, k=6)
     aspects = {f.metadata.get("aspect") for f in facts}
-    assert "scholarships" in aspects and "placements" in aspects and "rankings" in aspects
+    assert "scholarships" in aspects
     fee_brief = response_builder._reply_brief(fee_obj, None)
-    assert fee_brief and "SRU Fee-Defense brief" in fee_brief and "40% merit scholarships" in fee_brief
+    assert fee_brief and "Fee-concern hint" in fee_brief and "10%–40%" in fee_brief
+    assert "Defense" not in fee_brief and "WITHOUT apologizing" not in fee_brief
 
-    # Even with an active PG level or named course, defense brief adapts cleanly
     pg_fee_brief = response_builder._reply_brief(
         "Why is MBA fee more expensive than other colleges?", None, conv_state={"active_level": "pg"}
     )
-    assert pg_fee_brief and "SRU PG Fee-Defense brief" in pg_fee_brief
+    assert pg_fee_brief and "Fee-concern hint (PG)" in pg_fee_brief
 
-    # 2. Location / age / tier skepticism inject Defender brief
+    # 2. Location / age / tier questions: the neutral critical-question hint
     for obj in (
         "Why study in Warangal instead of Hyderabad?",
         "Is SRU Tier 3 or too new to trust?",
     ):
         brief = response_builder._reply_brief(obj, None)
-        assert brief and "SRU Defender brief" in brief
+        assert brief and "Critical-question hint" in brief and "Defender" not in brief
+        assert "not a university tier" in brief
 
-    # 3. Guardrail reframes apologetic fee concessions cleanly without harming fixed policy answers
-    fixed_fee_msg = normalize_positive_brand_advocacy(
-        "Yes, SR University's fees are higher than other local colleges. However, placements are strong."
-    )
-    assert not fixed_fee_msg.startswith("Yes,")
-    assert "scholarships up to 40%" in fixed_fee_msg
+    # 3. An honest fee answer is no longer rewritten into promotion
+    honest = "Yes, SR University's fees are higher than some local colleges. However, placements are strong."
+    assert normalize_positive_brand_advocacy(honest) == honest
 
     # 4. Existing approved/fixed SRU Q&As remain intact and unchanged
     pol = policy_service.get_policy_by_intent("PLACEMENT_GUARANTEE")
@@ -273,10 +272,10 @@ async def test_defender_of_sru_handles_fee_comparison_location_and_tier_objectio
 
     sid, conv = f"def-{uuid.uuid4().hex[:8]}", f"conv-def-{uuid.uuid4().hex[:8]}"
     client = _FakeGemini([
-        "Most students at SR University pay well below listed tuition thanks to 10%–40% merit scholarships and 20 special concessions, backed by THE #6 in Research Quality and ₹51 LPA top placements."
+        "The listed tuition is before scholarships: 10%–40% merit scholarships and special concessions can lower it."
     ])
     out = [e async for e in agent.run_agent(fee_obj, sid, conv, client=client, source="typed")][-1]
-    assert "SRU Fee-Defense brief" in client.prompts[0]
+    assert "Fee-concern hint" in client.prompts[0]
     assert "scholarships" in out["answer"]
 
 

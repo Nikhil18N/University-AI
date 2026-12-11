@@ -126,6 +126,14 @@ CAMPUS_VISIT_WHATSAPP = _wa_digits(os.getenv("CAMPUS_VISIT_WHATSAPP", "918331004
 CAMPUS_VISIT_URL = os.getenv("CAMPUS_VISIT_URL", "https://sru.edu.in/visit-us")
 CAMPUS_ADDRESS = os.getenv("CAMPUS_ADDRESS", "SR University, Ananthasagar, Hasanparthy, Warangal Urban 506371, Telangana")
 FEE_PORTAL_URL = os.getenv("FEE_PORTAL_URL", "https://sru.edu.in/fee-scholarship/")
+# Student wellbeing (handbook 01 §8 and §13; Tele-MANAS is the Government of India's 24x7 mental-health helpline).
+# Used by the crisis reply (conduct.py) and the ragging report reply (quick_facts.py); never through the model.
+COUNSELLING_EMAIL = os.getenv("COUNSELLING_EMAIL", "stu.counseling@sru.edu.in")
+COUNSELLING_PHONE_BOYS = os.getenv("COUNSELLING_PHONE_BOYS", "7893525257")
+COUNSELLING_PHONE_GIRLS = os.getenv("COUNSELLING_PHONE_GIRLS", "7207672300")
+NATIONAL_MENTAL_HEALTH_HELPLINE = os.getenv("NATIONAL_MENTAL_HEALTH_HELPLINE", "14416")
+EMERGENCY_NUMBER = os.getenv("EMERGENCY_NUMBER", "112")
+ANTI_RAGGING_HELPLINE = os.getenv("ANTI_RAGGING_HELPLINE", "1800-180-5522")   # UGC national helpline
 FACULTY_URL = os.getenv("FACULTY_URL", "https://sru.edu.in/faculty/")
 YOUTUBE_CHANNEL_URL = os.getenv("YOUTUBE_CHANNEL_URL", "https://www.youtube.com/@SRUniversity/videos")
 

@@ -1,7 +1,7 @@
 {
-  "version": "2027-28.2",
+  "version": "2027-28.4",
   "academic_year": "2027-28",
-  "last_updated": "2026-11-23T10:00:00Z",
+  "last_updated": "2026-12-11T10:00:00Z",
   "facts": [
     {
       "fact_id": "fact.rankings.the_2027_research",
@@ -163,12 +163,12 @@
       "fact_id": "fact.placements.packages_and_averages",
       "category": "placements",
       "academic_year": "2027-28",
-      "statement": "SR University maintains a 6 to 6.5 LPA average package across engineering disciplines, with top offers reaching ₹51 LPA (Microsoft, Batch 2025), ₹49.30 LPA (ServiceNow, Batch 2027), and ₹46.38 LPA (Amazon, Batch 2026).",
-      "source": "Center for Student Services and Placements (CSSP) Official Placement Audit 2025-2027",
-      "verification_status": "verified",
+      "statement": "As reported by SR University's Centre for Student Services and Placements (CSSP), the average package is 6 to 6.5 LPA across graduating engineering disciplines (6 LPA in the October 2026 admissions presentation, 6.5 LPA on the university website). The highest offers are ₹51 LPA (Microsoft, Batch 2025), ₹49.30 LPA (ServiceNow, Batch 2027) and ₹46.38 LPA (Amazon, Batch 2026), each listed by SRU as \"including internship\". SRU reports 1,300+ job offers (offers, not students placed) from 150+ recruiters. A median package, the number of students placed and an on-campus / off-campus split are not published.",
+      "source": "Career and placement policy handbook (05); official website facts (11); strengths handbook (12); October 2026 admissions presentation (10). Figures as reported by SR University, not independently audited.",
+      "verification_status": "university_reported",
       "valid_from": "2026-07-01",
       "valid_until": "2027-06-30",
-      "last_audited": "2026-11-22",
+      "last_audited": "2026-12-11",
       "metadata": {
         "average_lpa_min": 6.0,
         "average_lpa_max": 6.5,
@@ -190,7 +190,7 @@
             "batch": "2026"
           }
         ],
-        "short": "**Placements:** highest **₹51 LPA (Microsoft)** and **₹46.38 LPA (Amazon)**; 1,300+ offers from 150+ recruiters",
+        "short": "**Placements (as reported by SRU):** average **6 to 6.5 LPA**; highest **₹51 LPA (Microsoft)**; 1,300+ offers from 150+ recruiters",
         "tags": [
           "placement",
           "placements",
@@ -205,7 +205,12 @@
           "jobs"
         ],
         "aspect": "placements",
-        "priority": 9
+        "priority": 9,
+        "offers_not_students": true,
+        "median_published": false,
+        "students_placed_published": false,
+        "on_off_campus_split_published": false,
+        "top_offers_listed_including_internship": true
       }
     },
     {
@@ -671,6 +676,201 @@
       },
       "academic_year": "2027-28",
       "last_audited": "2026-11-23"
+    },
+    {
+      "fact_id": "fact.admissions.routes_and_entrance",
+      "category": "admissions",
+      "academic_year": "2027-28",
+      "statement": "Regular undergraduate admission at SR University, including direct admission and the management quota, is based on 10+2 / Intermediate marks and seat availability; a separate SRU entrance exam is not required for it. Entrance results are not admission requirements for these routes: TG EAPCET (formerly TS EAMCET) or AP EAPCET rank, JEE Main percentile, state board (TG/AP Intermediate), CBSE or IB results are used to work out the merit scholarship slab, and the better result counts. Ph.D. admission has its own written eligibility test (UGC-NET, CSIR-NET, GATE, CEED and SET holders are exempt), and B.Tech lateral entry follows its own rules.",
+      "source": "Verified facts handbook (09, ADM-001: Direct / Management Quota); 2027-28 fee circular merit scholarship matrix (fee_policy_2027_28.json slab_sets); Ph.D. regulations handbook (03)",
+      "verification_status": "verified",
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-10-31",
+      "last_audited": "2026-12-11",
+      "metadata": {
+        "short": "**Entrance exam:** not required for regular UG admission (direct or management quota); EAPCET / JEE / board results decide the scholarship slab",
+        "tags": [
+          "entrance",
+          "entrance test",
+          "entrance exam",
+          "exam",
+          "sru exam",
+          "srsat",
+          "eapcet",
+          "eamcet",
+          "jee",
+          "direct admission",
+          "admission process",
+          "admission route",
+          "admission test",
+          "written test",
+          "qualifying exam"
+        ],
+        "aspect": "admission_routes",
+        "priority": 8,
+        "entrance_exam_required_for_regular_ug": false,
+        "scholarship_score_types": [
+          "state_board",
+          "cbse",
+          "jee_percentile",
+          "eapcet_rank",
+          "ib"
+        ],
+        "not_in_matrix": [
+          "SAT"
+        ],
+        "do_not_confuse": "APSET / TS SET are state eligibility tests for lecturers; they are not AP EAPCET or TG EAPCET.",
+        "needs_admin_confirmation": []
+      }
+    },
+    {
+      "fact_id": "fact.admissions.management_quota",
+      "category": "admissions",
+      "academic_year": "2027-28",
+      "statement": "SR University offers admission under the management quota. Management quota admission is based on 10+2 / Intermediate marks and seat availability, like direct admission. The 2027-28 fee circular does not list a separate management quota fee, donation or seat count, so none should be stated; the Admissions Office confirms seat availability for a programme.",
+      "source": "Verified facts handbook (09, ADM-001: Direct / Management Quota); 2027-28 fee circular (no separate management quota charge listed)",
+      "verification_status": "verified",
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-10-31",
+      "last_audited": "2026-12-11",
+      "metadata": {
+        "short": "**Management quota:** offered; based on 10+2 marks and seat availability, no separate fee or donation on the circular",
+        "tags": [
+          "management quota",
+          "management seat",
+          "management seats",
+          "quota",
+          "nri quota",
+          "direct admission",
+          "donation",
+          "capitation",
+          "seat",
+          "seats"
+        ],
+        "aspect": "admission_routes",
+        "priority": 8,
+        "offered": true,
+        "needs_admin_confirmation": [
+          "number of management quota seats per programme (not published)"
+        ]
+      }
+    },
+    {
+      "fact_id": "fact.admissions.lateral_entry",
+      "category": "admissions",
+      "academic_year": "2027-28",
+      "statement": "B.Tech Lateral Entry is for eligible diploma holders: they join the second year of B.Tech and complete the degree in 3 years (6 semesters). As stated by SR University's admissions team, a qualifying ECET rank is required for lateral entry, so admission through lateral entry without ECET is not confirmed. Lateral entry students pay the same B.Tech tuition and are eligible for the same concessions, plus a lateral entry concession of ₹15,000 a year on the 2027-28 fee circular. The minimum diploma marks, which diploma branches map to which B.Tech branches, which ECET is accepted and the documents needed are confirmed by the Admissions Office.",
+      "source": "2027-28 fee circular (Lateral Entry Students ₹15,000 concession); programme structure handbook (02: B.Tech Lateral Entry, 6 semesters); SR University admissions team review of SRU Buddy (Dec 2026) for the ECET requirement",
+      "verification_status": "university_reported",
+      "valid_from": "2026-12-11",
+      "valid_until": "2027-10-31",
+      "last_audited": "2026-12-11",
+      "metadata": {
+        "short": "**B.Tech Lateral Entry:** diploma holders join 2nd year (3 years, 6 semesters); ECET required; ₹15,000/yr lateral concession",
+        "tags": [
+          "lateral",
+          "lateral entry",
+          "diploma",
+          "polytechnic",
+          "ecet",
+          "ts ecet",
+          "tg ecet",
+          "ap ecet",
+          "second year",
+          "2nd year",
+          "direct second year"
+        ],
+        "aspect": "admission_routes",
+        "priority": 8,
+        "ecet_required": true,
+        "entry_year": 2,
+        "duration_years": 3,
+        "semesters": 6,
+        "lateral_concession_per_year": 15000,
+        "needs_admin_confirmation": [
+          "minimum diploma marks",
+          "diploma-to-B.Tech branch mapping",
+          "which ECET (TG / AP) is accepted",
+          "document list",
+          "whether any route exists without ECET"
+        ]
+      }
+    },
+    {
+      "fact_id": "fact.admissions.refund_on_cancellation",
+      "category": "admissions",
+      "academic_year": "2027-28",
+      "statement": "As stated by SR University, its admission policy does not provide a refund when a student cancels an admission. The 2027-28 fee circular does not publish a refund schedule. A student who is thinking of cancelling should confirm their case with the Admissions Office in writing before paying or withdrawing; any refund that applicable regulations require is handled by the Admissions Office. Separately, the transport service gives no refund for unused months if a student opts out mid-year.",
+      "source": "SR University admissions team review of SRU Buddy (Dec 2026); 2027-28 fee circular (no refund schedule); campus life handbook (01, Transportation Services: no refund for unused portions)",
+      "verification_status": "university_reported",
+      "valid_from": "2026-12-11",
+      "valid_until": "2027-10-31",
+      "last_audited": "2026-12-11",
+      "metadata": {
+        "short": "**Refund on cancelling admission:** not provided under SRU's admission policy; confirm your case with the Admissions Office",
+        "tags": [
+          "refund",
+          "refunds",
+          "refundable",
+          "cancel",
+          "cancellation",
+          "cancel admission",
+          "withdraw",
+          "withdrawal",
+          "money back",
+          "fee return"
+        ],
+        "aspect": "admission_routes",
+        "priority": 8,
+        "refund_on_cancellation": false,
+        "needs_admin_confirmation": [
+          "approved written refund / cancellation policy",
+          "how it is reconciled with applicable regulatory refund requirements"
+        ]
+      }
+    },
+    {
+      "fact_id": "fact.campus.transport",
+      "category": "campus_life",
+      "academic_year": "2027-28",
+      "statement": "SR University runs buses Monday to Friday across Warangal, Hanamkonda and Kazipet and to Karimnagar, Husnabad, Jammikunta and Huzurabad. Buses leave their starting points at 7:30 AM; for the evening return the transport section gives 5:40 PM and the campus timings section gives 5:00 PM, so the transport office confirms the time. The 2027-28 fee circular lists the bus at ₹30,000 a year; it is optional and the circular does not list route-wise charges. There is no refund for unused months if a student opts out mid-year, and day scholars board and get off only at designated points. Transport queries and complaints: transport@sru.edu.in.",
+      "source": "Campus life handbook (01: Transportation Services; College Bus Timings); 2027-28 fee circular (Bus ₹30,000)",
+      "verification_status": "verified",
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-10-31",
+      "last_audited": "2026-12-11",
+      "metadata": {
+        "short": "**University bus:** Mon–Fri, tri-cities + Karimnagar, Husnabad, Jammikunta, Huzurabad; ₹30,000/yr on the circular (optional)",
+        "tags": [
+          "bus",
+          "buses",
+          "transport",
+          "transportation",
+          "pickup",
+          "pick up",
+          "pickup point",
+          "stop",
+          "stops",
+          "boarding",
+          "day scholar",
+          "commute",
+          "college bus",
+          "bus route",
+          "bus routes"
+        ],
+        "aspect": "transport",
+        "priority": 8,
+        "annual_charge": 30000,
+        "route_wise_charges_published": false,
+        "contact_email": "transport@sru.edu.in",
+        "conflict": "evening departure 5:40 PM (transport section) vs 5:00 PM (timings section)",
+        "needs_admin_confirmation": [
+          "route list and pickup points",
+          "route-wise charges if any",
+          "evening departure time",
+          "registration process"
+        ]
+      }
     }
   ],
   "verification_statuses": {

@@ -9,7 +9,7 @@
  * readStudentDetails(); the server copy (GET/PUT /api/v1/agent/profile) is the one that wins,
  * and anything listening to "sru-profile-changed" redraws itself.
  */
-import { API_BASE } from "../services/api";
+import { API_BASE, sessionHeader } from "../services/api";
 import { isFreshSession } from "../hooks/useSession";
 import { safeLocal } from "./safeStorage";
 
@@ -76,7 +76,7 @@ export function applyServerProfile(profile: Record<string, unknown> | null | und
 }
 
 export async function fetchServerProfile(sessionId: string): Promise<Record<string, unknown>> {
-  const res = await fetch(`${API_BASE}/api/v1/agent/profile?session_id=${encodeURIComponent(sessionId)}`);
+  const res = await fetch(`${API_BASE}/api/v1/agent/profile`, { headers: sessionHeader(sessionId) });
   if (!res.ok) throw new Error("Could not load your details");
   return (await res.json()).profile || {};
 }
@@ -107,7 +107,12 @@ export async function saveStudentDetails(
         ...(details.fresh_start ? { fresh_start: true } : {}),
       }),
     });
-    if (res.status === 422) throw new Error("Please enter a valid 10-digit mobile number.");
+    if (res.status === 422) {
+      // The server says which detail it refused (the name or the number, docs/80); a schema error has no text.
+      const body = await res.json().catch(() => null);
+      const detail = body && typeof body.detail === "string" ? body.detail : "";
+      throw new Error(detail.startsWith("Please enter") ? detail : "Please enter a valid 10-digit mobile number.");
+    }
     if (res.ok) applyServerProfile((await res.json()).profile);
   } catch (err) {
     if (err instanceof Error && err.message.startsWith("Please enter")) throw err;
@@ -137,7 +142,7 @@ export async function forgetStudentDetails(sessionId: string): Promise<void> {
   profileSyncs.delete(sessionId);
   writeLocal(null);
   try {
-    await fetch(`${API_BASE}/api/v1/agent/profile?session_id=${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+    await fetch(`${API_BASE}/api/v1/agent/profile`, { method: "DELETE", headers: sessionHeader(sessionId) });
   } catch {
     /* offline: the browser copy is gone; the server copy expires by itself */
   }

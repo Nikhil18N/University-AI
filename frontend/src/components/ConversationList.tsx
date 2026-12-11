@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ConversationSummary } from "../services/api";
-import { APP_VERSION, APP_VERSION_LABEL, IS_BETA } from "../version";
+import BetaBadge from "./BetaBadge";
 import "./ConversationList.css";
 
 interface Props {
@@ -80,7 +80,7 @@ export default function ConversationList({
       <div className="sidebar-top-bar">
         <div className="sidebar-brand-title-box">
           <span className="sidebar-brand-title">SRU Buddy</span>
-          {IS_BETA && <span className="brand-version-pill" title={`Version ${APP_VERSION}`}>BETA</span>}
+          <BetaBadge className="brand-version-pill" />
         </div>
 
         <button
@@ -207,10 +207,6 @@ export default function ConversationList({
           </svg>
           <span>New chat</span>
         </button>
-
-        <span className="sidebar-version-badge" title={`SR University AI Companion v${APP_VERSION}`}>
-          {APP_VERSION_LABEL}
-        </span>
 
         <a
           href="https://sru.edu.in"

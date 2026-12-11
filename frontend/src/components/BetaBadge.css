@@ -1,0 +1,37 @@
+/* The Beta chip is a button (tap shows the version). Each place keeps its own pill colours and size; this only
+   makes it behave like a button and gives it a finger-sized tap area without making the chip look bigger. */
+.beta-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.beta-badge::after {
+  content: "";
+  position: absolute;
+  inset: -12px -8px;
+}
+.beta-badge:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.beta-badge-version {
+  margin-left: 0.4em;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  animation: beta-badge-reveal 160ms ease-out;
+}
+@keyframes beta-badge-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .beta-badge-version { animation: none; }
+}
