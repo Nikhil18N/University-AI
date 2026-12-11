@@ -1075,8 +1075,7 @@ export interface CreateLeadPayload {
 /** The public lead form only learns that the request was saved, never the saved record (security review, Dec 2026). */
 export interface LeadCreated {
   id: string;
-  status: string;
-  created_at: string;
+  received: boolean;
 }
 
 export async function createLead(payload: CreateLeadPayload): Promise<LeadCreated> {

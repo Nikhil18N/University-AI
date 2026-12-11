@@ -84,7 +84,12 @@ The structured state of each conversation (open fee step, marks, programme, sele
 Written in the background, one writer per conversation, the latest state always last (`memory._flush_state`);
 read on a cache miss (`agent_profile_store.load_conversation_state`). Lead merging: a repeat callback / visit request
 from the same mobile number (status `new`, < 7 days, same `metadata.request_type`) updates that `prospective_leads`
-row and counts `metadata.repeat_requests` instead of inserting a second row.
+row and counts `metadata.repeat_requests` instead of inserting a second row. Only a repeat from the lead's own chat
+(same `conversation_id`) updates its fields. A repeat from another chat, or with no chat, only fills in fields that
+are still empty (anyone can type any mobile number); a different value is kept for staff instead: the name in
+`metadata.repeat_name`, the chat in `metadata.repeat_conversation_id`, and programme, marks, home state, hostel interest
+or a metadata key in `metadata.repeat_updates` (the latest such request). These `repeat_*` keys and
+`last_requested_at` are written by the server only; a request that sends them has them dropped.
 
 ## Row Level Security (v4.18.0, migration `j0k1l2m3n456`)
 
