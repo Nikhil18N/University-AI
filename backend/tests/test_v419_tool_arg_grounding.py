@@ -24,9 +24,17 @@ def test_invented_marks_are_not_saved_and_the_model_is_told():
     result = run(tools.run_tool("remember_student_details", {"percent": 94, "program_interest": "B.Tech CSE"}, ctx))
     profile = run(memory.get_profile(ctx["session_id"]))
     assert profile.get("percent") in (None, "")
-    assert profile.get("program_interest") == "B.Tech CSE"          # non-score details still saved
-    assert result["ignored_values"] == ["percent"] and "NOT given" in result["ignored_note"]
-    assert ctx["dropped_args"] == ["remember_student_details.percent"]
+    # Dec 2026: a programme the student never named is not saved either (it was, and later fee steps then spoke of
+    # "your B.Tech CSE scholarship" to a student who never chose CSE)
+    assert profile.get("program_interest") in (None, "")
+    assert result["ignored_values"] == ["percent", "program_interest"] and "NOT given" in result["ignored_note"]
+    assert ctx["dropped_args"] == ["remember_student_details.percent", "remember_student_details.program_interest"]
+
+
+def test_a_programme_the_student_named_is_saved():
+    ctx = _ctx("Calculate my scholarship for cse")
+    run(tools.run_tool("remember_student_details", {"program_interest": "B.Tech CSE"}, ctx))
+    assert run(memory.get_profile(ctx["session_id"]))["program_interest"] == "B.Tech CSE"
 
 
 def test_marks_the_student_typed_are_saved():
@@ -78,7 +86,7 @@ def test_fee_tool_uses_a_score_the_student_gave():
 
 
 def test_eligibility_tool_records_a_dropped_score():
-    ctx = _ctx("Am I eligible for B.Tech?")
+    ctx = _ctx("Am I eligible for B.Tech CSE?")
     result = run(tools.run_tool("check_eligibility", {"program": "B.Tech CSE", "percent": 75}, ctx))
     assert result.get("ignored_values") == ["percent"]
     assert ctx["dropped_args"] == ["check_eligibility.percent"]

@@ -142,6 +142,30 @@ def _hostel_included(message: str) -> QuickAnswer:
         ["Calculate my fee", "Hostel life", "Hostel deposits"])
 
 
+def _hostel_fees(message: str, program: str | None = None) -> QuickAnswer:
+    """"Hostel fees" on its own: the room fees from the fee data, nothing else (Dec 2026 real chat: the model passed
+    B.Tech CSE, which the student never named, and showed a CSE fee card next to a hostel table; another reply gave
+    an AC room price that is not in the data). With a programme already chosen, the next step offers to add it."""
+    from app.services.card_service import HOSTEL_FEE_CARD
+    h = fees.hostel_per_year()
+    low, high = min(h.values()), max(h.values())
+    text = (f"Hostel is **optional** and separate from tuition. A room with meals costs **{fees.inr(low)} to "
+            f"{fees.inr(high)} a year**, depending on AC / Non-AC and 3- or 4-sharing; the card shows each room. "
+            f"Hostel room fees aren't on the {config.ADMISSION_YEAR} fee circular, so the Admissions Office confirms them. "
+            "Would you like to see the rooms and facilities, or add a room to your fee?")
+    chips = ([f"Add hostel to my {fees.short_name(program)} fee"] if program else ["Calculate my fee"]) + \
+        ["Hostel rooms and facilities", "Hostel deposits"]
+    return QuickAnswer(text, chips, [HOSTEL_FEE_CARD])
+
+
+_HOSTEL_FEE_ONLY = re.compile(
+    r"^\W*(?:(?:what|how\s+much)\s+(?:is|are|will\s+be)\s+(?:the\s+)?|tell\s+me\s+(?:about\s+)?(?:the\s+)?|"
+    r"(?:can\s+you\s+)?(?:show|give)\s+(?:me\s+)?(?:the\s+)?)?"
+    r"(?:hostel|hostal|hostels)\s*(?:room\s+)?(?:fees?|fee\s+structure|charges?|costs?|rent|prices?|pricing|amount)"
+    r"(?:\s+(?:per\s+year|details?|at\s+sru|in\s+sru|of\s+sru|for\s+(?:a\s+)?year))?\s*[?!.]*\s*$|"
+    r"^\W*how\s+much\s+(?:is|does)\s+(?:the\s+)?hostel(?:\s+cost)?\s*[?!.]*\s*$", re.I)
+
+
 def _per_semester(message: str, program: str | None = None) -> QuickAnswer | None:
     key = fees.find_program(message or "") or program or "btech_cse"
     if not key or key not in fees.load_data().get("programs", {}):
@@ -463,6 +487,7 @@ _RULES += [
     (re.compile(r"\bhidden\s+(?:charges?|fees?|costs?)\b|\b(?:other|extra|additional)\s+(?:charges?|fees?|costs?)\b|"
                 r"\bany\s+other\s+fees?\b", re.I), _extra_charges),
     (re.compile(r"\bcaution\s+(?:deposit|money|fee)\b|\bsecurity\s+deposit\b|\bhostel\s+deposits?\b", re.I), _deposit),
+    (_HOSTEL_FEE_ONLY, _hostel_fees),
     (re.compile(r"\b(?:transport|bus)\s+(?:fee|fees|charges?|cost)\b|\b(?:fee|fees|cost)\s+(?:for|of)\s+(?:the\s+)?"
                 r"(?:bus|transport)\b", re.I), _transport),
     (re.compile(r"\b(?:instal+ments?|emi|pay\s+in\s+parts|part\s+payment)\b", re.I), _not_on_fee_card("instalment rule")),
@@ -1128,7 +1153,11 @@ def _answer(message: str, profile: dict | None = None, conv_state: dict | None =
     msg_prog = fees.find_program(message or "")
     for rx, fn in _RULES:
         if rx.search(message or ""):
-            if fn in (_per_semester, _course_total) and not msg_prog:
+            if fn is _hostel_fees:
+                # the programme this conversation is about (one the student chose), only for the next-step chip
+                cand = st.get("active_program")
+                got = fn(message, program=fees.find_program(str(cand)) if cand else None)
+            elif fn in (_per_semester, _course_total) and not msg_prog:
                 cand = st.get("active_program") or known.get("program_interest")
                 cand_key = fees.find_program(str(cand)) if cand else None
                 if active_level == "pg" and (not cand_key or not fees.is_pg_program(cand_key)):

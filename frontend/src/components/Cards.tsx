@@ -25,6 +25,7 @@ import {
 import { ConcessionFeeCard, ConcessionsCard, FeePlanCard, FeeSummaryCard } from "./FeePlanCards";
 import { AgentPlanCard, CounsellorConnectCard } from "./AgentCards";
 import { HomeAwayCard, HomeStateFormCard, type HomeStatePayload } from "./HostelCards";
+import { ProgrammeCatalogueCard } from "./ProgrammeCatalogueCard";
 import "./Cards.css";
 import { SemesterFeeTable } from "./SemesterFeeTable";
 import "./ChatCards.css";
@@ -2220,6 +2221,8 @@ export function RenderCard({ card, onSelect }: { card: any; onSelect?: (text: st
       return <CounsellorRouteCard card={card} onSelect={onSelect} />;
     case "counsellor_program_selection":
       return <CounsellorProgramCard card={card} onSelect={onSelect} />;
+    case "programme_catalogue": // Explore Programmes: every UG or PG programme as buttons, grouped by area
+      return <ProgrammeCatalogueCard card={card} onSelect={onSelect} />;
     case "school_selection":
       return <SchoolSelectionCard card={card} onSelect={onSelect} />;
     case "course_selection":
