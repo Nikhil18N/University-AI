@@ -349,3 +349,40 @@ def test_api_security_headers(api):
     res = api.get("/live")
     assert res.headers["x-content-type-options"] == "nosniff"
     assert res.headers["x-frame-options"] == "DENY"
+
+
+def test_public_lead_form_has_a_daily_cap_per_network(monkeypatch, api):
+    """Dec 2026 review: 30 leads a minute with no daily limit let one script fill the callback list with strangers'
+    numbers. After LEAD_IP_DAILY_LIMIT leads from one network in a day the form answers 429 (and nothing is saved)."""
+    from app.api.v1 import lead as lead_route
+    from app.services import lead_service
+    from app.sru_agent import memory
+
+    saved = []
+
+    async def fake_create(_db, data):
+        saved.append(data.phone)
+        from datetime import datetime, timezone
+        import uuid
+        return {"id": uuid.uuid4(), "status": "new", "created_at": datetime.now(timezone.utc), "name": data.name,
+                "phone": data.phone, "source": data.source}
+
+    async def no_minute_limit(*_a, **_k):
+        return True
+
+    monkeypatch.setattr(lead_service, "create_lead", fake_create)
+    monkeypatch.setattr(memory, "allow_request", no_minute_limit)
+    monkeypatch.setattr(settings, "LEAD_IP_DAILY_LIMIT", 3)
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_HOPS", 1)
+    codes = []
+    for i in range(5):
+        res = api.post("/api/v1/leads", json={"name": "Ananya Rao", "phone": f"91234567{i:02d}"},
+                       headers={"X-Forwarded-For": "203.0.113.77"})
+        codes.append(res.status_code)
+    assert codes[:3] == [201, 201, 201] and codes[3:] == [429, 429]
+    assert len(saved) == 3
+    assert "Admissions Office" in res.json()["detail"]
+    # another network is not affected
+    res = api.post("/api/v1/leads", json={"name": "Ananya Rao", "phone": "9123456799"},
+                   headers={"X-Forwarded-For": "198.51.100.9"})
+    assert res.status_code == 201 and lead_route.LEAD_DAILY_MESSAGE
