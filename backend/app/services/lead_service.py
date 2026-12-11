@@ -189,11 +189,23 @@ async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
             meta.update({k: v for k, v in (data.metadata or {}).items() if v is not None})
             meta["repeat_requests"] = int((same.metadata_ or {}).get("repeat_requests") or 0) + 1
             meta["last_requested_at"] = datetime.now(timezone.utc).isoformat()
+            # The public form can be sent with anyone's mobile number, so a repeat never replaces the name or the
+            # chat already on the lead (Dec 2026 security review): staff keep seeing the first request's name and
+            # chat, and a different name or a newer chat is noted beside them.
+            new_name = data.name.strip()
+            if new_name and new_name != same.name:
+                if not same.name:
+                    same.name = new_name
+                else:
+                    meta["repeat_name"] = new_name
+            if data.conversation_id and data.conversation_id != same.conversation_id:
+                if same.conversation_id is None:
+                    same.conversation_id = data.conversation_id
+                else:
+                    meta["repeat_conversation_id"] = str(data.conversation_id)
             same.metadata_ = meta
-            same.name = data.name.strip() or same.name
             same.program_interest = clean_prog or same.program_interest
             same.score = (data.score.strip() if data.score else None) or same.score
-            same.conversation_id = data.conversation_id or same.conversation_id
             _apply_hostel_fields(same, data)
             await db.commit()
             await db.refresh(same)

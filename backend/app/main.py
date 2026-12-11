@@ -7,6 +7,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -268,6 +269,9 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
+    # The session id travels in the X-Session-Id header (never the URL), so GETs need a CORS preflight. Browsers
+    # may reuse one preflight for 2 hours (Chrome's cap) instead of Starlette's default 10 minutes.
+    max_age=7200,
 )
 
 # GZip compression — reduces JSON payload size by ~60-80% for large RAG answers.
@@ -296,9 +300,18 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")  # the API is never shown in a frame
+    for name, value in security.api_response_headers(request.url.path, content_type):
+        response.headers.setdefault(name, value)
     if security.is_production():
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """422 with where and why the request was refused, without echoing what was sent (a phone number, a name,
+    a session id) back into the response or anything that logs it."""
+    return JSONResponse(status_code=422, content={"detail": security.safe_validation_errors(exc.errors())})
 
 
 # ---- Global exception handler ----

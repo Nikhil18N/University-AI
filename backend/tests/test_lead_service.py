@@ -88,11 +88,9 @@ async def test_public_create_lead_endpoint():
             res = await client.post("/api/v1/leads", json=payload)
             if res.status_code == 201:
                 data = res.json()
-                assert data["name"] == "Karthik Reddy"
-                assert data["phone"] == "9848022338"
-                assert data["program_interest"] == "B.Tech CSE"
+                # Only that it was saved: the public form never gets a lead record back (see the test below)
+                assert set(data) == {"id", "status", "created_at"}
                 assert data["status"] == "new"
-                assert "id" in data
         except Exception:
             pytest.skip("Database connection not currently accessible for end-to-end insert")
 
@@ -201,3 +199,54 @@ async def test_list_leads_auto_repair():
     mock_db.commit.assert_awaited_once()
 
 
+
+
+@pytest.mark.asyncio
+async def test_repeat_request_with_someone_elses_number_reveals_and_replaces_nothing(monkeypatch):
+    """Dec 2026 security review: the public form merges a repeat callback request from the same mobile number into
+    the open lead. Sending a student's number must not return that student's saved details, and must not replace
+    the name or the chat the admissions team sees."""
+    import uuid
+    from app.db.session import async_session_factory
+    from app.models.lead import ProspectiveLead
+    from app.services import conversation_service, lead_service
+    from app.sru_agent import memory
+
+    monkeypatch.setattr(memory, "allow_request", _always_allowed)
+    phone = "90" + str(uuid.uuid4().int)[:8]
+    try:
+        async with async_session_factory() as db:
+            student_chat = (await conversation_service.get_or_create_conversation(db, uuid.uuid4().hex)).id
+            other_chat = (await conversation_service.get_or_create_conversation(db, uuid.uuid4().hex)).id
+            await db.commit()
+            student = await lead_service.create_lead(db, LeadCreate(
+                name="Kavya Menon", phone=phone, email="kavya.student@example.com", score="96%",
+                exam_type="CBSE", source="chat_inquiry", conversation_id=student_chat, home_state="Kerala",
+                metadata={"request_type": "callback", "notes": "Wants CSE with AI, prefers evening call"}))
+    except Exception:
+        pytest.skip("Database connection not currently accessible for end-to-end insert")
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post("/api/v1/leads", json={
+            "name": "Someone Else", "phone": phone, "source": "chat_inquiry",
+            "conversation_id": str(other_chat), "metadata": {"request_type": "callback"}})
+    assert res.status_code == 201
+    body = res.json()
+    assert set(body) == {"id", "status", "created_at"}
+    for secret in ("kavya", "96%", "CBSE", "Kerala", "evening", phone):
+        assert secret.lower() not in res.text.lower()
+
+    async with async_session_factory() as db:
+        saved = await db.get(ProspectiveLead, student.id)
+        assert str(saved.id) == body["id"]                       # still merged into the one lead
+        assert saved.name == "Kavya Menon"                        # the student's name is kept
+        assert saved.conversation_id == student_chat             # and so is the student's chat
+        assert saved.metadata_["repeat_name"] == "Someone Else"  # the other name is only noted
+        assert saved.metadata_["repeat_requests"] == 1
+        await db.delete(saved)
+        await db.commit()
+
+
+async def _always_allowed(*_args, **_kwargs) -> bool:
+    return True
