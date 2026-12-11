@@ -2989,3 +2989,20 @@
   .sru-version-pill .sru-version-pill-number + .sru-version-pill-tag { margin-left: 0; }
 }
 .sru-version-pill-number + .sru-version-pill-tag { margin-left: 0.3em; }
+
+/* Phone keyboard open (ChatPage: isTypingOnPhone): the credits step aside and the required disclaimer stays as
+   one quiet line, so the conversation keeps the space above the keyboard. Back to normal once typing stops. */
+.sru-widget-footer.is-typing .sru-widget-watermark {
+  display: none !important;
+}
+
+.sru-widget-footer.is-typing .sru-response-disclaimer {
+  padding-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sru-widget-footer.is-typing .sru-disclaimer-icon {
+  display: none;
+}

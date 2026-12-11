@@ -291,21 +291,37 @@
   function clearPanelVV() {
     panel.style.removeProperty("height");
     panel.style.removeProperty("top");
+    panel.style.removeProperty("bottom");
   }
 
+  // Phones: the panel covers exactly the visible part of the page (the visual viewport), so with the keyboard
+  // open it ends right above the keyboard and none of the page shows below it. Top and height are set together
+  // and bottom is released, so the browser never stretches or clips the panel.
   function syncPanelVV() {
     if (isOpen && window.innerWidth <= 768) {
       lockScroll();
       if (window.visualViewport) {
         var vvHeight = Math.round(window.visualViewport.height);
         var vvTop = Math.round(window.visualViewport.offsetTop || 0);
-        panel.style.setProperty("height", vvHeight + "px", "important");
         panel.style.setProperty("top", vvTop + "px", "important");
+        panel.style.setProperty("bottom", "auto", "important");
+        panel.style.setProperty("height", vvHeight + "px", "important");
       }
     } else {
       clearPanelVV();
       unlockScroll();
     }
+  }
+
+  // The keyboard opens and closes with an animation, and some phones report its final size late (or only once
+  // the animation has ended): fit now and again a little later.
+  var settleTimers = [];
+  function syncPanelSoon() {
+    syncPanelVV();
+    for (var i = 0; i < settleTimers.length; i++) clearTimeout(settleTimers[i]);
+    settleTimers = [120, 350, 700].map(function (ms) {
+      return setTimeout(syncPanelVV, ms);
+    });
   }
 
   function open() {
@@ -370,12 +386,18 @@
     }
     if (e.data.type === "sru-buddy:close") {
       close();
+      return;
+    }
+    if (e.data.type === "sru-buddy:keyboard") {
+      // the chat input gained or lost focus on a phone: the keyboard is opening or closing
+      syncPanelSoon();
     }
   });
 
-  window.addEventListener("resize", syncPanelVV);
+  window.addEventListener("resize", syncPanelSoon);
+  window.addEventListener("orientationchange", syncPanelSoon);
   if (window.visualViewport) {
-    window.visualViewport.addEventListener("resize", syncPanelVV);
+    window.visualViewport.addEventListener("resize", syncPanelSoon);
     window.visualViewport.addEventListener("scroll", syncPanelVV);
   }
 

@@ -676,6 +676,37 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     return () => window.removeEventListener("keydown", handleEscape);
   }, [isWidget, showSettings, showLeadAuthModal, isCalculatorOpen]);
 
+  // Phone keyboard open (the input has focus on a touch screen): the footer gets compact, and the page that
+  // embeds the widget is told so it can fit the panel to the space above the keyboard (public/widget.js).
+  const [isTypingOnPhone, setIsTypingOnPhone] = useState(false);
+  const typingBlurTimerRef = useRef<number | null>(null);
+  const handleInputFocus = () => {
+    let touch = false;
+    try {
+      touch = window.matchMedia("(pointer: coarse)").matches;
+    } catch {}
+    if (!touch) return;
+    if (typingBlurTimerRef.current !== null) window.clearTimeout(typingBlurTimerRef.current);
+    typingBlurTimerRef.current = null;
+    setIsTypingOnPhone(true);
+    postToParentWidget("sru-buddy:keyboard");
+  };
+  const handleInputBlur = () => {
+    if (typingBlurTimerRef.current !== null) window.clearTimeout(typingBlurTimerRef.current);
+    // a short wait: tapping Send blurs the input for a moment, and the footer should not jump
+    typingBlurTimerRef.current = window.setTimeout(() => {
+      typingBlurTimerRef.current = null;
+      setIsTypingOnPhone(false);
+      postToParentWidget("sru-buddy:keyboard");
+    }, 200);
+  };
+  useEffect(
+    () => () => {
+      if (typingBlurTimerRef.current !== null) window.clearTimeout(typingBlurTimerRef.current);
+    },
+    []
+  );
+
   // Dynamically bind to visualViewport for mobile virtual keyboards to prevent blank screen & panning
   useEffect(() => {
     const vv = window.visualViewport;
@@ -724,6 +755,100 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   })();
 
   const lastSentUserMsgIdRef = useRef<string | null>(null);
+
+  // When the answer arrives, the chat glides slowly (about 0.7 s) until the student's own message sits near the
+  // top, so the new answer comes into view right under it. The sent message is the pointer: the student sees
+  // that the answer is for what they just asked. Nothing moves if they scrolled themselves since sending.
+  const revealPendingRef = useRef(false);
+  const userScrolledSinceSendRef = useRef(false);
+  const glideFrameRef = useRef<number | null>(null);
+
+  const stopGlide = () => {
+    if (glideFrameRef.current !== null) {
+      window.cancelAnimationFrame(glideFrameRef.current);
+      glideFrameRef.current = null;
+    }
+  };
+
+  const revealAnswer = () => {
+    const container = messagesAreaRef.current;
+    if (!container || userScrolledSinceSendRef.current || glideFrameRef.current !== null) return;
+    const users = container.querySelectorAll<HTMLElement>('[data-role="user"]');
+    const anchor = users[users.length - 1];
+    if (!anchor) return;
+    const anchorTop =
+      anchor.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 12;
+    const target = Math.min(anchorTop, container.scrollHeight - container.clientHeight);
+    const start = container.scrollTop;
+    const distance = target - start;
+    if (distance < 24) return; // already in view (and never scroll back up)
+    let reduceMotion = false;
+    try {
+      reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch {}
+    if (reduceMotion) {
+      container.scrollTop = target;
+      return;
+    }
+    const duration = Math.min(900, 520 + distance * 0.4);
+    const began = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - began) / duration);
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      container.scrollTop = start + distance * eased;
+      if (t < 1) {
+        glideFrameRef.current = window.requestAnimationFrame(step);
+        return;
+      }
+      glideFrameRef.current = null;
+      // The answer finished while gliding: one last glide covers what was added meanwhile.
+      if (!isLoadingRef.current && revealPendingRef.current) {
+        revealPendingRef.current = false;
+        revealAnswer();
+      }
+    };
+    glideFrameRef.current = window.requestAnimationFrame(step);
+  };
+
+  // The student's own scrolling wins: a wheel, touch or key scroll stops the glide for this answer.
+  useEffect(() => {
+    const container = messagesAreaRef.current;
+    if (!container) return;
+    const takeOver = () => {
+      if (!revealPendingRef.current) return;
+      userScrolledSinceSendRef.current = true;
+      stopGlide();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End", " "].includes(e.key)) takeOver();
+    };
+    container.addEventListener("wheel", takeOver, { passive: true });
+    container.addEventListener("touchstart", takeOver, { passive: true });
+    container.addEventListener("keydown", onKey);
+    return () => {
+      container.removeEventListener("wheel", takeOver);
+      container.removeEventListener("touchstart", takeOver);
+      container.removeEventListener("keydown", onKey);
+      stopGlide();
+    };
+  });
+
+  // Reveal as the answer comes in (its first words or cards) and once more when it is complete.
+  useEffect(() => {
+    if (!revealPendingRef.current) return;
+    const last = messages[messages.length - 1];
+    const answered = last?.role === "assistant" && Boolean((last.content || "").trim() || last.cards?.length);
+    if (!answered) return;
+    const done = !isLoading;
+    const frame = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        revealAnswer();
+        if (done && glideFrameRef.current === null) revealPendingRef.current = false;
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, isLoading]);
 
   // Position newly sent user message at comfortable top reading view without jumping to bottom
   useEffect(() => {
@@ -912,6 +1037,9 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
     setIsLoading(true);
     setError(null);
+    stopGlide();
+    revealPendingRef.current = true;
+    userScrolledSinceSendRef.current = false;
 
     const userMsgId = crypto.randomUUID();
     const assistantMsgId = crypto.randomUUID();
@@ -1409,6 +1537,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               <div
                 key={msg.id || index}
                 id={msg.id ? `sru-msg-${msg.id}` : undefined}
+                data-role={msg.role}
                 className={highlightMsgId === msg.id ? "msg-jump-highlight" : undefined}
                 style={{ width: "100%" }}
               >
@@ -1502,9 +1631,10 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
 
           </div>
 
-          {/* Footer / Input Bar */}
-          <div className="sru-widget-footer">
-            {!showInlineLeadForm && <ChatAdStrip />}
+          {/* Footer / Input Bar. While a phone keyboard is open the ad and the credits step aside, so the
+              conversation keeps as much of the small screen as possible. */}
+          <div className={`sru-widget-footer${isTypingOnPhone ? " is-typing" : ""}`}>
+            {!showInlineLeadForm && !isTypingOnPhone && <ChatAdStrip />}
             {replyTarget && !showInlineLeadForm && (
               <ReplyBar
                 preview={replyTarget.preview}
@@ -1527,6 +1657,8 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 value={widgetInput}
                 disabled={showInlineLeadForm || isLoading}
                 aria-label="Ask SRU Buddy"
+                onFocus={handleInputFocus}
+                onBlur={handleInputBlur}
                 onChange={(e) => {
                   setWidgetInput(e.target.value);
                   adjustTextareaHeight(e.target);
@@ -1979,6 +2111,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   <div
                     key={msg.id || index}
                     id={msg.id ? `sru-msg-${msg.id}` : undefined}
+                    data-role={msg.role}
                     className={highlightMsgId === msg.id ? "msg-jump-highlight" : undefined}
                     style={{ width: "100%" }}
                   >

@@ -17,9 +17,9 @@ Source: a real beta chat (stored only outside the repository; no student data he
   a `switch` to the other level. It never contains fees.
 - A tap sends the programme's official name; `fees.find_program` resolves every name back to its key (tested).
 - The reply text is one short line; the list is never typed out, so the repeat guard cannot loop UG ↔ PG.
-- Frontend: `ProgrammeCatalogueCard.tsx` (areas as an accordion, all open when there are 8 or fewer programmes,
-  44px buttons, two columns from 720px, UG / PG segmented switch with `aria-pressed`, focus outlines, dark mode,
-  reduced motion).
+- Frontend: `ProgrammeCatalogueCard.tsx` (UG / PG segmented switch with `aria-pressed`, focus outlines, dark mode,
+  reduced motion). Since 4.20.2 the areas are plain headings with short-name buttons under them, no accordion, and
+  "B.Tech CSE" opens core CSE (docs/84).
 - Card shape (in the chat response `cards` list; new card type, no API or schema change otherwise):
 
   ```json

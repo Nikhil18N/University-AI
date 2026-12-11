@@ -1456,6 +1456,23 @@ _CATALOGUE_AREAS = {
     ),
 }
 LEVEL_VIEW_MESSAGE = {"ug": "View UG programmes", "pg": "View PG programmes"}
+# Button text for programmes whose short name is long. Each one is also what a tap sends, so it must resolve back to
+# the same programme with no specialisation (tested). B.Tech CSE is plain "B.Tech CSE": the official name lists the
+# specialisations, and a tap on it used to open the first one (AI & ML) instead of core CSE.
+_CATALOGUE_LABELS = {
+    "btech_engg_physics": "B.Tech Engineering Physics / Applied Chemistry",
+    "btech_iep": "B.Tech IEP",
+    "bsc_hospitality": "B.Sc Hospitality",
+    "bba_specialised": "Specialised BBA",
+    "bsc_cs": "B.Sc Computer Science",
+    "bsc_maths_ai": "B.Sc Maths & AI",
+    "mba_agri": "MBA Agri Business",
+}
+
+
+def catalogue_label(key: str) -> str:
+    """The short button text for one programme in the programme list (also the message a tap sends)."""
+    return _CATALOGUE_LABELS.get(key) or _fees().short_name(key)
 
 
 def build_explore_level_card() -> dict:
@@ -1475,31 +1492,36 @@ def build_explore_level_card() -> dict:
 
 
 def build_programme_catalogue_card(level: str) -> dict:
-    """Every SR University programme of one study level (UG or PG) as buttons, grouped by area of study.
+    """Every SR University programme of one study level (UG or PG) as simple buttons, under small area headings.
 
-    A tap sends the programme's official name, which the chat answers with that programme's next step (eligibility,
-    fees, curriculum, placements). ``switch`` shows the other level. No fees: the student asked what is offered."""
+    Each button shows a short name (``label``) and a tap sends ``message`` (the same short name), which the chat
+    answers with that programme's overview and what to explore next. ``switch`` shows the other level. No fees: the
+    student asked what is offered."""
     level = "pg" if level == "pg" else "ug"
     f = _fees()
     data = f.load_data()
     keys = [k for k, p in data["programs"].items() if p.get("level", "ug") == level]
+
+    def entry(k: str) -> dict:
+        label = catalogue_label(k)
+        return {"key": k, "name": data["programs"][k]["name"], "label": label, "message": label}
+
     groups, used = [], set()
     for label, belongs in _CATALOGUE_AREAS[level]:
         mine = [k for k in keys if belongs(k)]
         if mine:
             used.update(mine)
-            groups.append({"label": label, "programs": [{"key": k, "name": data["programs"][k]["name"]} for k in mine]})
+            groups.append({"label": label, "programs": [entry(k) for k in mine]})
     rest = [k for k in keys if k not in used]
     if rest:
-        groups.append({"label": "More programmes",
-                       "programs": [{"key": k, "name": data["programs"][k]["name"]} for k in rest]})
+        groups.append({"label": "More programmes", "programs": [entry(k) for k in rest]})
     other = "pg" if level == "ug" else "ug"
     return {
         "type": "programme_catalogue",
         "level": level,
         "academic_year": data.get("academic_year"),
         "title": "Undergraduate (UG) programmes" if level == "ug" else "Postgraduate (PG) programmes",
-        "subtitle": "Tap a programme to see its eligibility, fees, curriculum and placements.",
+        "subtitle": "Tap a programme.",
         "count": len(keys),
         "groups": groups,
         "switch": {"level": other, "label": "Postgraduate (PG)" if other == "pg" else "Undergraduate (UG)",
