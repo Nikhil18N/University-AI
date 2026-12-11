@@ -107,7 +107,12 @@ export async function saveStudentDetails(
         ...(details.fresh_start ? { fresh_start: true } : {}),
       }),
     });
-    if (res.status === 422) throw new Error("Please enter a valid 10-digit mobile number.");
+    if (res.status === 422) {
+      // The server says which detail it refused (the name or the number, docs/80); a schema error has no text.
+      const body = await res.json().catch(() => null);
+      const detail = body && typeof body.detail === "string" ? body.detail : "";
+      throw new Error(detail.startsWith("Please enter") ? detail : "Please enter a valid 10-digit mobile number.");
+    }
     if (res.ok) applyServerProfile((await res.json()).profile);
   } catch (err) {
     if (err instanceof Error && err.message.startsWith("Please enter")) throw err;

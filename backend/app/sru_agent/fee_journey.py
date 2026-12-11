@@ -539,7 +539,7 @@ def next_step(state: dict, profile: dict, lead: str = "", seed: str = "") -> dic
     if state.get("hostel") == "none" and state.get("transport") is None:
         bus = fees.inr(fees.charge_amount("bus"))
         return _ask(state, "transport",
-                    lead + f"Will you use the university bus? It's about **{bus}/year** (varies by distance).",
+                    lead + f"Will you use the university bus? It's **{bus} a year** on the fee circular.",
                     ["Yes, add the bus", "No, I'll manage"])
     return final(state, profile, lead)
 

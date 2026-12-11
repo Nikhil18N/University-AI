@@ -72,7 +72,12 @@ class LeadCreate(BaseModel):
         cleaned = v.strip()
         if len(cleaned) < 2:
             raise ValueError("Student name must be at least 2 characters")
-        return cleaned
+        # docs/80: the same server-side check as the chat (no numbers, abuse, "ChatGPT", instructions, placeholders).
+        from app.sru_agent import names
+        checked = names.storable(cleaned)
+        if checked is None:
+            raise ValueError("Please enter the student's own name (letters only)")
+        return checked
 
     @field_validator("phone")
     @classmethod

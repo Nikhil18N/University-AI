@@ -42,12 +42,54 @@ def test_amount_the_student_typed_may_be_repeated():
     assert out == text and problems == []
 
 
-def test_amount_in_running_text_gets_the_note_not_removed():
+def test_sum_in_running_text_is_removed_too():
+    # Live eval, PR #107: running text was not checked, so a made-up sum there still reached the student.
+    text = ("Your first-year total is ₹2,80,000. Other fees and the exam fee come to ₹20,000 in the first year.\n\n"
+            "> [!NOTE]\n> With the one-time fees that is ₹25,000 more.\n")
+    out, problems = answer_check.check(text, fee_result=_calc(), sources=[])
+    assert out == "Your first-year total is ₹2,80,000.\n"
+    assert any("₹20,000" in p and "₹25,000" in p for p in problems)
+
+
+def test_amount_in_a_handbook_passage_is_not_the_engines():
+    # A fee was calculated: a figure from a passage is not this calculation's, even in a list line.
+    text = "- **First-year total:** ₹2,80,000\n- **Other fees & exam fee:** ₹20,000\n"
+    out, problems = answer_check.check(text, fee_result=_calc(), sources=["Handbook: other charges ₹20,000"])
+    assert out == "- **First-year total:** ₹2,80,000\n" and problems
+
+
+def test_only_sentence_with_a_made_up_sum_is_kept_but_flagged():
     text = "Your other fees come to ₹20,000 in the first year."
     out, problems = answer_check.check(text, fee_result=_calc(), sources=[])
-    assert out.startswith(text) and "₹20,000" in out
-    # ₹20,000 is in the fee data, so running text is left as it was before this change
-    assert problems == []
+    assert out.startswith(text) and answer_check.NOTE.split("{")[0] in out
+    assert any("₹20,000" in p for p in problems)
+
+
+def test_lakh_figures_are_written_as_the_engines_amount():
+    r = fees.calculate_fee("btech_cse")
+    out, _ = answer_check.check("The full course is ₹14.84 lakh, and the first year is ₹3.65 lakh.",
+                                fee_result=r, sources=[])
+    assert out == f"The full course is {r['full_course_total']}, and the first year is {r['first_year_total_payable']}."
+
+
+def test_lakh_figure_the_engine_did_not_make_is_removed():
+    for rough in ("Tuition is roughly ₹3.6 lakh.", "Tuition is ₹3.33 lakh.", "The course costs about ₹10 lakh."):
+        out, problems = answer_check.check(rough + " Your first-year total is ₹2,80,000.", fee_result=_calc(), sources=[])
+        assert out == "Your first-year total is ₹2,80,000." and problems, rough
+
+
+def test_two_fee_heads_added_up_are_removed():
+    # Seen live after the fix: "Enrollment & Exam Fees: ₹10,000" (₹5,000 + ₹5,000)
+    text = "- **First-year total:** ₹3,65,000\n- **Enrollment & Exam Fees:** ₹10,000 one-time\n"
+    out, problems = answer_check.check(text, fee_result=fees.calculate_fee("btech_cse"), sources=[])
+    assert out == "- **First-year total:** ₹3,65,000\n" and problems
+
+
+def test_single_fee_heads_and_salaries_may_be_quoted():
+    text = ("Your first-year total is ₹2,80,000. Hostel (non-AC, 4 sharing) is ₹1,15,000 a year and the bus is "
+            "₹30,000 a year. Placements reach ₹51 LPA. Rs. 1,100 is the application fee.")
+    out, problems = answer_check.check(text, fee_result=_calc(), sources=[])
+    assert out == text and problems == []
 
 
 def test_without_a_calculation_this_turn_nothing_changes():
