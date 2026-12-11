@@ -13,7 +13,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config
+from . import config, names
 
 log = logging.getLogger("sru_agent")
 TTL_SECONDS = 24 * 3600
@@ -307,11 +307,23 @@ async def get_profile(session_id: str) -> dict:
             except Exception:
                 profile = {}
         await _set(f"sru:profile:{session_id}", profile)
+    if profile.get("name") and names.storable(profile["name"]) is None:
+        # Saved before names were checked (docs/80): never greet, call back or show a card with it again.
+        profile.pop("name", None)
+        await _save_profile(session_id, profile)
     return profile
 
 
 async def update_profile(session_id: str, **fields) -> dict:
     profile = await get_profile(session_id)
+    if fields.get("name") not in (None, ""):
+        # The last guard before a name is stored, whoever sent it (chat, form, tool): docs/80.
+        checked = names.check(fields["name"])
+        if checked.status == "invalid":
+            log.info("name not stored for session %s: %s", (session_id or "")[:8], checked.reason)
+            fields["name"] = None
+        else:
+            fields["name"] = checked.name
     profile.update({k: v for k, v in fields.items() if v not in (None, "")})
     await _save_profile(session_id, profile)
     return profile

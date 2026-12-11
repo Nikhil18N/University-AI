@@ -428,3 +428,14 @@ existing `messages.metadata` JSON column.
   (chosen), Preferred Script (chosen), Last Detected Language (automatic) and Language Preference Updated At.
 * `POST /api/v1/leads` accepts `preferred_language`, `preferred_script`, `last_detected_language`,
   `language_preference_updated_at` (validated against the registry).
+
+## Student names (docs/80)
+
+* `PUT /api/v1/agent/profile`: a `name` that is not a personal name (a number, an abusive word, markup, an
+  instruction, an assistant or staff identity such as "ChatGPT" or "SRU Buddy", a placeholder such as "test") is a
+  422 with `detail` "Please enter your own name (letters only), as the admissions team should address you." Nothing
+  is saved. The mobile-number 422 is unchanged.
+* `POST /api/v1/leads`: the same check on `name` (422 from the schema). Accepted names are stored cleaned
+  (spacing and capitals: "  asha   verma " is saved as "Asha Verma").
+* A name already stored that fails the check is no longer returned by `GET /api/v1/agent/profile` and is never used
+  in replies, greetings or callbacks.

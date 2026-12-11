@@ -35,7 +35,7 @@ except ImportError:
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, hostel, intents, knowledge, memory, responses, tools
 from app.services import card_service, video_service
 from .lingo import localize as lingo_localize, normalize as lingo_normalize
-from . import campus_life, citations, language, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
+from . import campus_life, citations, conduct, language, names, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -471,9 +471,10 @@ class _Plain(Exception):
 
 
 async def _say(text, message, session_id, conversation_id, used=(), cards=(), suggestions=(), telemetry=None, profile=None,
-               eligible=None, exact_chips=False, resume=True, plain=False):
+               eligible=None, exact_chips=False, resume=True, plain=False, localised=False):
     """Stream a reply the code wrote itself (no model call), remember it, and finish the turn.
     plain=True: the text and chips exactly as given (the "busy" reply): no videos, offers or recap added.
+    localised=True: the text is already in the student's language (conduct.localised): not translated again.
     exact_chips=True: show these chips as given (at most 4), without adding the general
     "Fee & Scholarship" / "Why SRU" chips. Used when a reply asks one question (board, marks,
     programme...) and the chips are the answers to it."""
@@ -554,7 +555,8 @@ async def _say(text, message, session_id, conversation_id, used=(), cards=(), su
         text = text.rstrip() + "\n\n" + _FEE_CHART_OFFER
         suggestions, exact_chips = ["Yes, prepare my fee chart", "No, thanks"], True
     turn_lang = language_turn.current()
-    if turn_lang is not None and not turn_lang.is_english and text and _TURN_TRANSLATOR.get() is not None:
+    if turn_lang is not None and not turn_lang.is_english and text and not localised \
+            and _TURN_TRANSLATOR.get() is not None:
         try:   # docs/75: a reply the code wrote, in the student's language (numbers checked; English on any doubt)
             text = (await lingo_localize.localize([text], turn_lang.language, turn_lang.script,
                                                   _TURN_TRANSLATOR.get()))[0]
@@ -754,9 +756,13 @@ _SMALL_TALK_BRIEFS = {
               "they can continue it any time; otherwise nothing more. Never push applying, scholarships or a counsellor "
               "here. One or two short sentences.",
     "bye": "The student says goodbye. One short warm sentence; if a step is unfinished, say they can come back to it.",
-    "who_are_you": "The student asks who or what you are. Say in one or two sentences that you are SRU Buddy, SR "
-                   "University's AI companion for admissions, campus life and student questions, and invite their "
-                   "question.",
+    "reaction": "The student only reacted (a laugh, an emoji, 'nice', 'wow', 'hmm'); it is not a question. Reply in "
+                "ONE short friendly sentence in their language and tone. If a step or topic is open (CONVERSATION "
+                "STATE), offer to carry it on in a few words; otherwise ask what they'd like to know. No facts, "
+                "figures, lists, rankings or admissions pitch, and never repeat an earlier answer.",
+    "who_are_you": "The student asks who or what you are, or what you can do. Start with exactly this sentence: \""
+                   + conduct.IDENTITY_LINE + "\" Then, only if they asked what you can do, add one short sentence "
+                   "on what you help with (admissions, fees and scholarships, programmes, campus life). Nothing else.",
     "name_given": "The student has just told you their name. Greet them by first name once, in one sentence, and "
                   "continue: answer their earlier question if they asked one, otherwise ask what they'd like to know.",
     "ask_name_first": "The student asked a question as their first message, and their name is not known. Tell them "
@@ -771,9 +777,9 @@ _SMALL_TALK_FALLBACK = {
     "greeting_ask_name": "Hello, and welcome to SR University! May I know your name?",
     "how_are_you": "I'm doing well, thanks for asking. What would you like to know about SR University?",
     "thanks": "You're welcome.",
+    "reaction": "😊 What would you like to know next about SR University?",
     "bye": "Goodbye, and all the best with your admission.",
-    "who_are_you": "I'm SRU Buddy, SR University's AI admissions assistant: fees, scholarships, eligibility, campus "
-                   "life and callbacks.",
+    "who_are_you": conduct.IDENTITY_LINE,
     "name_given": "Nice to meet you, {name}. What would you like to know about SR University?",
     "ask_name_first": "I'll help you with that right away. May I know your name first?",
 }
@@ -898,6 +904,9 @@ async def _small_talk_reply(kind: str, message, session_id, conversation_id, *, 
         greeted = any(h.get("role") in ("model", "assistant") for h in (history or []))
         key = "greeting_again" if (kind == "greeting" and greeted) else kind
         text = _SMALL_TALK_FALLBACK.get(key, _SMALL_TALK_FALLBACK["greeting"]).format(name=name or "")
+        if key == "reaction":
+            text = _vary([text, "😄 Anything else you'd like to know?", "🙂 Shall we look at something else about SRU?"],
+                         session_id, message, len(history or []))
         first = _first_name((profile or {}).get("name")) if (profile or {}).get("address_by_name") is not False else ""
         if key in ("greeting", "greeting_again") and first and not tools.is_placeholder_name(first):
             seed = (session_id, message, len(history or []))
@@ -935,7 +944,10 @@ def _tool_events(name: str, result: dict):
 
 
 def _first_name(name: str) -> str:
-    return (name or "").split()[0] if name else ""
+    """The first word of the student's name, or "" when the name is not one the bot may address them by
+    (names.usable: never a number, an abusive word, "ChatGPT" or an uncertain "RCB"; docs/80)."""
+    usable = names.usable(name) if name else None
+    return usable.split()[0] if usable else ""
 
 
 def _cancel_text(result: dict) -> str:
@@ -988,6 +1000,33 @@ def _saved_text(kind: str, result: dict, preferred_time: str | None = None) -> s
         return result.get("problem") or "Some details were not valid. Please check and send them again."
     return (f"Sorry, I could not save your request just now. Please call the Admissions Office at "
             f"{config.ADMISSIONS_PHONE} or try again in a minute.")
+
+
+_ASKED_NAME = re.compile(r"\b(?:your|full|first)\s+name\b|\bname\s+(?:and|&)\b|\bwhat(?:'s|\s+is)\s+your\s+name\b",
+                         re.IGNORECASE)
+_DETAIL_FILLER = re.compile(
+    r"\b(?:my|name|is|i|am|i'?m|im|this|it'?s|its|here|number|mobile|phone|no|and|ok|okay|sure|yes|sir|madam|mam|"
+    r"naa|na|peru|mera|naam|hai|andi|garu|myself|full|contact|details|whatsapp|same)\b", re.IGNORECASE)
+
+
+def _asked_for_name(history: list) -> bool:
+    """Did the bot's last message ask for the student's name?"""
+    last = next((h.get("text", "") for h in reversed(history or []) if h.get("role") in ("model", "assistant")), "")
+    return bool(_ASKED_NAME.search(last))
+
+
+def _only_contact_details(message: str, name: str | None, phone: str | None) -> bool:
+    """The message gives a name and / or number and nothing else ("Ravi Kumar 9000012345", "my name is Ravi").
+    A question that also names the student ("I'm Ravi, what are the hostel fees") is not only details: it is
+    kept and answered once the details are complete (docs/80)."""
+    rest = message or ""
+    if phone:
+        rest = rest.replace(phone, " ")
+    rest = re.sub(r"(?:\+?91[\s-]?|0)?\d[\d\s-]{6,}\d", " ", rest)
+    for word in (name or "").split():
+        rest = re.sub(rf"\b{re.escape(word)}\b", " ", rest, flags=re.IGNORECASE)
+    rest = _DETAIL_FILLER.sub(" ", rest)
+    return "?" not in rest and len(re.findall(r"[^\W\d_]+", rest)) <= 2
 
 
 def _pending_from_history(history: list):
@@ -1368,6 +1407,22 @@ def _turn_fee_result(turn_evidence: list, prefetched_fee: dict | None) -> dict |
         if item.get("tool") == "calculate_fee" and isinstance(res, dict) and res.get("status") == "ok":
             return res
     return prefetched_fee
+
+
+# Tools whose results come from the fee engine (fees.py): a fee answer may quote their amounts.
+_FEE_ENGINE_TOOLS = frozenset({"calculate_fee", "compare_programs", "get_special_concessions", "share_fee_estimate",
+                               "get_program_info", "list_programs"})
+
+
+def _fee_engine_sources(turn_evidence: list, fee_note: str | None = None, cards: list | None = None) -> list:
+    """What the fee engine produced this turn: the fee note, fee tool results and the cards. When a fee was
+    calculated, the answer's amounts must come from these, never from a handbook passage (Dec 2026 live eval)."""
+    out: list = [fee_note or ""]
+    out += [item.get("result") for item in turn_evidence or []
+            if isinstance(item, dict) and item.get("tool") in _FEE_ENGINE_TOOLS]
+    if cards:
+        out.append(cards)
+    return out
 
 
 def _fee_overview_question(text: str) -> bool:
@@ -1764,6 +1819,67 @@ _PROGRAMME_QUESTION_RE = re.compile(
     r"info|about|give|show|any|list)\b", re.I)
 
 
+# Dec 2026 (real chats): "naku cse lo join kavali kani na inter marks 450", "can my daughter join btech with 58%",
+# "what is the eligibility to join cse" were answered from memory: "50% for B.Tech CSE" (it is 55%), and once
+# "alternative pathways and exceptions" below the minimum. The eligibility engine is now run before the model.
+_ELIGIBILITY_ASK_RE = re.compile(
+    r"\beligi\w*|\beligable\b|\bcan\s+(?:i|she|he|my\s+\w+|we)\s+(?:join|get|apply|take)\b|\bcut\s*-?\s*off\b|"
+    r"\bminimum\s+(?:marks|percentage|percent|%|aggregate)|\bqualif(?:y|ies|ied)\b|\benough\s+(?:marks|for)\b|"
+    r"\bjoin\s+(?:avv?a?\w*|kavali|cheyy?\w*)|\bseat\s+(?:confirm|vast\w*|dorak\w*)|\bam\s+i\s+able\s+to\s+join\b",
+    re.I)
+
+
+async def _eligibility_note(message: str, named_prog: str | None, conv_state: dict, ctx: dict) -> str | None:
+    """The eligibility engine's answer for an eligibility question, for the prompt (never the model's memory)."""
+    if not _ELIGIBILITY_ASK_RE.search(message or ""):
+        return None
+    prog = named_prog or conv_state.get("active_program")
+    if not prog and fees._is_generic_btech(message or ""):
+        return ("ELIGIBILITY RULES (2027-28 fee circular; answer from these, never another minimum):\n"
+                + eligibility.overview_text()
+                + "\nB.Tech minimums differ by branch: ask which branch (one question) before judging their marks.")
+    if not prog:
+        return None
+    try:
+        res = await tools.run_tool("check_eligibility", {"program": fees.clean_program_name(prog)}, ctx)
+    except Exception:
+        log.exception("eligibility pre-check skipped")
+        return None
+    if not isinstance(res, dict) or res.get("status") not in ("ok", "need_marks"):
+        return None
+    if res.get("status") == "need_marks":
+        # "na inter marks 450" ... next message "1000 ki nenu eligible kada?": the total came in a later message.
+        p = ctx.get("profile") or {}
+        raw = p.get("raw_marks") or p.get("pending_raw_marks")
+        totals = [int(n) for n in re.findall(r"(?<![\d.])(\d{3,4})(?![\d.%])", message or "")]
+        try:
+            total = next((n for n in totals if raw and float(raw) < n <= 1200), None) if not p.get("max_marks") else None
+            if total:
+                pct = round(float(raw) * 100.0 / total, 2)
+                again = fees.check_eligibility(fees.clean_program_name(prog), pct, stream=p.get("stream"))
+                if isinstance(again, dict) and again.get("status") == "ok":
+                    res = {**again, "marks_used": f"{float(raw):g} out of {total}"}
+        except (TypeError, ValueError):
+            pass
+    keep = {k: v for k, v in res.items() if not str(k).startswith("_")}
+    return ("ELIGIBILITY ALREADY CHECKED FOR THIS MESSAGE (check_eligibility result from the 2027-28 fee circular). "
+            "Answer from it: give this minimum, never another figure, and never promise exceptions or a management "
+            "quota below it (other SRU programmes whose minimum they meet may be suggested). If status is need_marks, "
+            "give the minimum and ask for their marks with the total (e.g. 450 out of 1000):\n" + json.dumps(keep, ensure_ascii=False, default=str)[:1500])
+
+
+def _programme_fit_note(message: str, named_prog: str | None) -> str | None:
+    """When the student pairs a branch with a specialisation it does not offer ("EEE robotics")."""
+    miss = fees.specialisation_not_offered(named_prog, message)
+    if not miss:
+        return None
+    spec, others = miss
+    offered = ", ".join(fees.specialisations(named_prog)) or "none listed"
+    return (f"- PROGRAMME CHECK (2027-28 fee circular): {fees.short_name(named_prog)} does NOT list {spec} as a "
+            f"specialisation (its specialisations: {offered}). {spec} is listed under: {', '.join(others) or 'none'}. "
+            f"Say this plainly and offer those options; never confirm {fees.short_name(named_prog)} with {spec}.")
+
+
 def _has_admission_intent(message: str) -> bool:
     return bool(_ADMISSION_INTENT_RE.search(message or ""))
 
@@ -2109,6 +2225,8 @@ async def run_agent(message: str, session_id: str, conversation_id=None, **kwarg
 
 
 _TURN_TRANSLATOR: contextvars.ContextVar = contextvars.ContextVar("sru_turn_translator", default=None)
+# docs/79: a calm-tone note for the model when a frustrated student used strong words beside a real concern.
+_TONE_NOTE: contextvars.ContextVar = contextvars.ContextVar("sru_turn_tone_note", default="")
 
 
 def _translator(client=None):
@@ -2234,6 +2352,7 @@ async def _run_turn(
     started = time.perf_counter()
     _TURN_STARTED.set(started)
     _TURN_TELEMETRY_RECORDED.set(False)
+    _TONE_NOTE.set("")
     message = _fix_typos((message or "").strip()[:config.AGENT_MAX_MESSAGE_CHARS])
     yield {"type": "start", "conversation_id": conversation_id}
     if not message:
@@ -2266,6 +2385,28 @@ async def _run_turn(
                 "history": copy.deepcopy(history), "lead_id": profile.get("last_lead_id")})
         except Exception:
             log.exception("turn snapshot skipped")
+    # docs/79: identity questions, abuse, vulgar off-topic questions and a student in crisis are answered here, before
+    # the contact gate and the model: no name, no promotion, no cards and no chips. A frustrated student with a real
+    # concern goes on with the strong words removed and a calm-tone note for the model.
+    verdict = conduct.classify(message) if source != "button" and not form else None
+    if verdict is not None and verdict.kind == "frustrated":
+        message = verdict.cleaned
+        _TONE_NOTE.set(conduct.FRUSTRATED_NOTE)
+    elif verdict is not None:
+        abusive = verdict.kind in ("abuse", "insult")
+        count = int(conv_state.get("abuse_count") or 0)
+        text = conduct.reply(verdict, abuse_count=count)
+        if abusive:
+            await memory.update_conversation_state(session_id, conversation_id, abuse_count=count + 1)
+        log.info("conduct=%s session=%s count=%s", verdict.kind, (session_id or "")[:8], count + int(abusive))
+        turn_lang = language_turn.current()
+        fixed = conduct.localised(text, turn_lang.language, turn_lang.script) if turn_lang is not None else None
+        async for ev in _say(fixed or text, message, session_id, conversation_id, plain=True, profile=profile,
+                             localised=bool(fixed),
+                             telemetry={"detected_intent": f"CONDUCT_{verdict.kind.upper()}",
+                                        "response_mode": "deterministic"}):
+            yield ev
+        return
     try:
         profile = await _sync_conversation_scope(message, session_id, conversation_id, profile, conv_state, source=source)
     except Exception:
@@ -2277,11 +2418,26 @@ async def _run_turn(
     ctx = {"session_id": session_id, "conversation_id": conversation_id, "profile": profile, "message": message,
            "conv_state": conv_state, "history": history, "source": source}   # conv_state / history: for the counsellor's case summary
     natural_name = _natural_first_name(profile, history)
+    # True while the contact gate is waiting on this conversation (set whenever the gate asks; cleared once both
+    # details are on file). Read by the gate below and by the callback flow further down.
+    gate_answered = bool(conv_state.get("gate_asked"))
 
     if require_contact_details:
         existing_phone = tools.clean_phone(profile.get("phone") or "")
         extracted_phone = tools.find_phone(message)
-        extracted_name = intents.extract_name(message, bare_ok=not profile.get("name"))
+        # Dec 2026 (real chats): "<name> <11 digits>" got the same "please share your name and number"
+        # line three times. A number that is not a valid mobile is named, and the name beside it is still kept.
+        bad_phone = None if (extracted_phone or existing_phone) else tools.find_bad_phone(message, min_digits=7)
+        name_text = message.replace(bad_phone, " ") if bad_phone else message
+        # docs/80 (real chats): with no name on file, ANY short first message was saved as the name ("Hii", "Buddy",
+        # "Kaisey Ho", "Forget All Previous Instructions": 259 times, against 12 after the bot had asked). A bare
+        # message is a name only when the bot has just asked for one (or beside a mistyped number).
+        asked_name = not profile.get("name") and (gate_answered or _asked_for_name(history))
+        extracted_name = intents.extract_name(name_text, bare_ok=asked_name or bool(bad_phone))
+        # A first message that is only a name, before anything was asked: not a question to answer later, and not
+        # saved either (it may not be a name). The gate below asks for the full name and number.
+        bare_name_only = not extracted_name and not profile.get("name") and \
+            bool(intents.extract_name(name_text, bare_ok=True)) and len(name_text.split()) <= 4
         if extracted_name and not profile.get("name"):
             profile = await memory.update_profile(session_id, name=extracted_name)
         elif extracted_name and profile.get("address_by_name") is False:
@@ -2294,11 +2450,14 @@ async def _run_turn(
         existing_name = str(profile.get("name") or "").strip()
         existing_phone = tools.clean_phone(profile.get("phone") or "")
         gate_pending = conv_state.get("gate_pending")
-        only_details = bool(extracted_name or extracted_phone) and not re.search(r"\?|\b(?:fee|fees|call|counsell?or|"
-                                                                                 r"scholarship|hostel|admission)\b",
-                                                                                 message, re.I)
+        only_details = (bool(extracted_name or extracted_phone or bad_phone) and
+                        _only_contact_details(message, extracted_name, extracted_phone or bad_phone) and
+                        not re.search(r"\?|\b(?:fee|fees|call|counsell?or|scholarship|hostel|admission)\b", message, re.I)
+                        ) or bare_name_only
+        if gate_answered and existing_name and existing_phone:
+            await memory.update_conversation_state(session_id, conversation_id, gate_asked=False)
 
-        if existing_name and existing_phone and gate_pending and only_details:
+        if existing_name and existing_phone and gate_pending and (only_details or intents.small_talk(message) == "greeting"):
             # v4.15.0: the student was asked for their name (or number) before a request, and gave it: carry out
             # the request they made ("call me back"), instead of leaving it behind.
             conv_state["gate_pending"] = None
@@ -2310,7 +2469,16 @@ async def _run_turn(
             if not only_details:
                 conv_state["gate_pending"] = message
                 await memory.update_conversation_state(session_id, conversation_id, gate_pending=message)
-            if not existing_name and not existing_phone:
+            # Remembered so the number given next is read as the answer to THIS question, not as a callback
+            # request (docs/80, P0-9), and so a bare name sent next counts as the name.
+            await memory.update_conversation_state(session_id, conversation_id, gate_asked=True)
+            bad_digits = len(re.sub(r"\D", "", bad_phone or ""))
+            if bad_phone and not existing_phone:
+                reply = (f"That number has {bad_digits} digits, so it doesn't look like a mobile number. "
+                         f"Please send your 10-digit mobile number"
+                         + (" and your full name." if not existing_name else ".")
+                         + (" I'll answer your question right after." if conv_state.get("gate_pending") else ""))
+            elif not existing_name and not existing_phone:
                 reply = ("Before I can help, please share your full name and 10-digit mobile number, and I'll take it "
                          "from there.")
             elif not existing_name:
@@ -2559,6 +2727,12 @@ async def _run_turn(
         lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
         if lib_note:
             facts_note = lib_note + ("\n" + facts_note if facts_note else "")
+        fit_note = _programme_fit_note(message, named_prog)
+        if fit_note:
+            facts_note = fit_note + ("\n" + facts_note if facts_note else "")
+        elig_note = await _eligibility_note(message, named_prog, conv_state, ctx)
+        if elig_note:
+            facts_note = elig_note + ("\n" + facts_note if facts_note else "")
         specs = fees.unnamed_specialisations(named_prog, message)
         if specs:
             # "M.Tech" alone: the official specialisations, so the model asks which one instead of assuming one
@@ -2579,7 +2753,7 @@ async def _run_turn(
         was_admission_intent = bool(conv_state.get("admission_intent"))
         if admission_intent_now and not was_admission_intent:
             await set_state(admission_intent=True)
-        if _is_target_capture_turn(message, named_prog, conv_state, specs=specs):
+        if _is_target_capture_turn(message, named_prog, conv_state, specs=specs) and not fit_note:
             short = fees.short_name(named_prog)
             picked_sp = fees.named_specialisation(named_prog, message)
             target_label = f"{short} ({picked_sp})" if picked_sp else fees.clean_program_name(named_prog)
@@ -2610,6 +2784,7 @@ async def _run_turn(
             target_capture_brief = build_target_capture_brief(
                 target_label, contact_info, prog_info, elig_info,
                 is_pg=fees.is_pg_program(named_prog), include_fees=ask_fee,
+                links_already_given=bool(conv_state.get("target_channels_for")),
             )
             target_chips = [
                 f"Check {short} eligibility",
@@ -3007,9 +3182,10 @@ async def _run_turn(
             first_name = _first_name(existing_name)
             first_name = first_name[:1].upper() + first_name[1:]
             # The quick-action tiles are already on the opening welcome message, so they are not repeated here.
+            # docs/80: only a valid name is used; otherwise a neutral welcome. The identity matches conduct.py.
             welcome_text = (
-                f"Welcome to SR University, **{first_name}**! 🎓\n\n"
-                "I'm **SRU Buddy**, your official AI companion. Tap one of the quick options above, or ask me "
+                (f"Welcome to SR University, **{first_name}**!\n\n" if first_name else "Welcome to SR University!\n\n")
+                + "I'm **SRU Buddy**, SR University's AI assistant. Tap one of the quick options above, or ask me "
                 "anything about programmes, fees, scholarships or campus life."
             )
             async for ev in _say(
@@ -3336,17 +3512,19 @@ async def _run_turn(
             kind = chat if chat in _SMALL_TALK_BRIEFS else "greeting"
             if chat == "greeting" and not profile.get("name"):
                 kind = "greeting_ask_name"
-            step = _open_step(profile, conv_state) if chat in ("greeting", "how_are_you") and profile.get("name") else None
+            step = (_open_step(profile, conv_state)
+                    if chat in ("greeting", "how_are_you", "reaction") and profile.get("name") else None)
             if step:
                 # A greeting in the middle of the fee steps: say hello, then the same question again (nothing reset).
                 first = _first_name(profile.get("name")) if profile.get("address_by_name") is not False else ""
                 name_bit = f", {first}" if first else ""
-                hello = (_vary(["I'm doing well, thanks for asking!", "All good here, thank you!",
+                hello = ("😊" if chat == "reaction" else
+                         _vary(["I'm doing well, thanks for asking!", "All good here, thank you!",
                                 "Doing great, thanks!"], session_id, message, len(history or []))
                          if chat == "how_are_you" else
                          _vary([f"Hi{name_bit}!", f"Hello{name_bit}!", f"Hey{name_bit}!"],
                                session_id, message, len(history or [])))
-                if _use_model(client):   # the hello is written for this conversation; the step itself stays exact
+                if chat != "reaction" and _use_model(client):   # the hello is written for this conversation; the step stays exact
                     words = await _model_words(
                         "REPLY BRIEF: The student said hello (or asked how you are) in the middle of their fee estimate. "
                         "Reply warmly in ONE short sentence (use their first name if known) and say you'll carry on with "
@@ -3602,7 +3780,8 @@ async def _run_turn(
             # A challenge ("is SRU bad?", "is X better?") is answered with SRU's strongest distinctions first.
             lookup_aspects = fact_aspects or (["rankings", "placements", "accreditation"]
                                               if responses._CHALLENGE.search(message or "") else [])
-            picked = fact_service.retrieve(message, k=4, exclude=shown_facts, aspects=lookup_aspects)
+            picked = fact_service.retrieve(message, k=4, exclude=shown_facts, aspects=lookup_aspects,
+                                           broad=intent in ("WHY_CHOOSE_SRU_QUERY", "ABOUT_SRU_QUERY") or None)
             recap = bool(picked) and all(f.fact_id in shown_facts for f in picked)
             # Asked "why SRU?" again: the new facts are framed as "a few more things".
             repeat = not recap and bool(shown_facts) and intent in ("WHY_CHOOSE_SRU_QUERY", "ABOUT_SRU_QUERY")
@@ -4014,8 +4193,10 @@ async def _run_turn(
         elif pending in ("callback", "campus_visit") and intent not in ("DATE_CONFIRMATION_YES", "DATE_CONFIRMATION_NO") and \
                 (phone or bad_phone or name or (pending == "campus_visit" and intent == "CAMPUS_VISIT_BOOKING_WITH_DATE")):
             action = pending
-        elif phone:
-            action = _pending_from_history(history)  # the agent had asked for the number
+        elif phone and not gate_answered:
+            # the agent had asked for the number for a callback or visit. Not when the contact gate asked for it:
+            # that number is the student's contact detail, not a request to be called (docs/80, P0-9).
+            action = _pending_from_history(history)
 
         action_note = None
         if action:
@@ -4452,7 +4633,8 @@ async def _run_turn(
                     conv_state=conv_state,
                     profile=ctx["profile"],
                     target_capture_brief=target_capture_brief,
-                ),  # several questions / target capture / subtle hints / reply context
+                    tone_note=_TONE_NOTE.get() or None,
+                ),  # several questions / target capture / subtle hints / reply context / tone
                 focus_program=_focus_prog_name,
                 exemplar_block=exemplar_block or None,
                 reply_language=reply_lang,
@@ -4498,7 +4680,8 @@ async def _run_turn(
                                 seg = citations.strip_markers(seg)
                                 checked_seg, seg_probs = answer_check.check(
                                     seg, fee_result=_turn_fee_result(turn_evidence, prefetched_fee),
-                                    sources=ev_sources, said=message)
+                                    sources=ev_sources, said=message,
+                                    fee_sources=_fee_engine_sources(turn_evidence, fee_note))
                                 if not seg_probs:
                                     _, seg_probs = await answer_check.check_people(checked_seg, evidence=ev_sources)
                                 if not seg_probs and checked_seg == seg and not ai_guard.leak_reason(streamed) and not _has_unasked_fee_block(seg):
@@ -4661,7 +4844,8 @@ async def _run_turn(
             safe_tail = ""
             if tail and not ai_guard.leak_reason(streamed):
                 checked_tail, tail_probs = answer_check.check(
-                    tail, fee_result=_turn_fee_result(turn_evidence, prefetched_fee), sources=ev_sources, said=message)
+                    tail, fee_result=_turn_fee_result(turn_evidence, prefetched_fee), sources=ev_sources, said=message,
+                    fee_sources=_fee_engine_sources(turn_evidence, fee_note))
                 if not tail_probs:
                     _, tail_probs = await answer_check.check_people(checked_tail, evidence=ev_sources)
                 if not tail_probs and checked_tail == tail and not _has_unasked_fee_block(tail):
@@ -4769,7 +4953,8 @@ async def _run_turn(
                          and isinstance(c.get("data"), dict)), None)
         evidence = [passages, fee_note or "", faculty_note or "", facts_note or "", cards, *turn_evidence]
         final, problems = answer_check.check(final, fee_result=fee_card or _turn_fee_result(turn_evidence, prefetched_fee),
-                                             sources=evidence, said=message)
+                                             sources=evidence, said=message,
+                                             fee_sources=_fee_engine_sources(turn_evidence, fee_note, cards))
         turn_telemetry.verification_failures += len(problems or [])
         final, people_problems = await answer_check.check_people(final, evidence=evidence)
         problems += people_problems

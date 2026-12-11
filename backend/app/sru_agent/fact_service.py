@@ -105,8 +105,26 @@ ASPECT_WORDS: Dict[str, tuple] = {
     "academics": ("curriculum", "industry", "project", "internship", "teaching", "mentor", "skill"),
     "scholarships": ("scholarship", "concession", "discount", "waiver", "afford", "higher", "expensive", "costly"),
     "about": ("youngest", "history", "established", "founded", "too new", "too young", "new university"),
+    # Dec 2026 (beta audit): admission routes and the bus are topics of their own, so a question about them gets
+    # their facts and never the university highlights.
+    "admission_routes": ("management quota", "management seat", "quota", "entrance", "lateral", "diploma",
+                         "polytechnic", "ecet", "refund", "cancel", "withdraw", "direct admission", "donation",
+                         "capitation", "eamcet", "eapcet"),
+    "transport": ("bus", "buses", "transport", "bus route", "pickup", "pick up", "pick-up", "boarding point",
+                  "day scholar", "commute"),
 }
+_PRECISE_ASPECTS = {"admission_routes", "transport"}
 _WORD = re.compile(r"[a-z0-9+#.]+")
+# A broad question about the university ("why SRU?", "tell me about SRU"): the only kind that gets the strongest
+# facts across aspects when it names no aspect. Any other question with no aspect and no matching fact gets none
+# (Dec 2026 beta audit: "is there a management quota?", abuse and "Haha" were given rankings and packages).
+_BROAD_QUERY = re.compile(
+    r"\bwhy\b.{0,40}\b(?:sru|sr\s*u(?:niversity)?|this\s+(?:university|college)|join|choose|study|prefer)\b|"
+    r"\b(?:about|overview\s+of|introduce)\s+(?:sru|sr\s*university|the\s+(?:university|college)|your\s+(?:university|college))\b|"
+    r"\b(?:is|how\s+is|how\s+good\s+is)\s+(?:sru|sr\s*university)\b(?:\s+(?:good|worth|reputed|a\s+good))?|"
+    r"\b(?:highlights?|achievements?|strengths?|special\s+about|unique\s+about|stand\s+out)\b",
+    re.IGNORECASE,
+)
 _DEFENSE_QUERY = re.compile(
     r"\b(?:higher|expensive|costly|worth\s+(?:it|joining|the\s+fee)|other\s+(?:universit|colleg)\w*|"
     r"better\s+than|tier[- ]?[23]|too\s+(?:new|young)|warangal|why\s+not)\b",
@@ -141,13 +159,15 @@ def detect_aspects(question: str) -> List[str]:
 
 
 def retrieve(question: str, k: int = 4, exclude: Iterable[str] = (), aspects: Optional[List[str]] = None,
-             today: Optional[date] = None) -> List[VerifiedFact]:
+             today: Optional[date] = None, broad: Optional[bool] = None) -> List[VerifiedFact]:
     """The verified facts that answer this question, best first.
 
     * only active facts (not unverified, not expired);
     * facts of the aspects asked about come first; a fact merely sharing a word with the question
       (keyword-similar but about something else) is not returned when the question names an aspect;
-    * a broad question gets the highest-priority facts, one per aspect before any aspect repeats;
+    * a broad question (`broad`, or "why SRU?" / "about SRU" wording) gets the highest-priority facts, one per
+      aspect before any aspect repeats; any other question naming no aspect gets only facts whose tags it
+      matches, and none when nothing matches;
     * facts in `exclude` (already told in this conversation) are used only when nothing new is left.
     """
     if not _facts_registry:
@@ -160,11 +180,17 @@ def retrieve(question: str, k: int = 4, exclude: Iterable[str] = (), aspects: Op
     def score(f: VerifiedFact) -> float:
         meta = f.metadata or {}
         tags = [t.lower() for t in meta.get("tags", [])]
-        overlap = sum(1 for t in tags if t in words or (" " in t and t in (question or "").lower()))
+        # "the" is the THE ranking only when written as the acronym (any sentence has the word "the")
+        overlap = sum(1 for t in tags if (t in words and (t != "the" or re.search(r"\bTHE\b", question or "")))
+                      or (" " in t and t in (question or "").lower()))
         return overlap * 2 + float(meta.get("priority", 0)) / 10
 
     if asked:
         ranked = [f for f in pool if (f.metadata or {}).get("aspect") in asked]
+        # A policy topic answers the one rule asked about: a management quota question is not given the refund rule.
+        precise = [f for f in ranked if f.metadata["aspect"] in _PRECISE_ASPECTS]
+        if any(score(f) >= 2 for f in precise):
+            ranked = [f for f in ranked if f.metadata["aspect"] not in _PRECISE_ASPECTS or score(f) >= 2]
         ranked.sort(key=lambda f: (asked.index(f.metadata["aspect"]) if len(asked) > 1 else 0, -score(f)))
         if len(asked) > 1:   # interleave the aspects so each one asked about is covered
             by_aspect = {a: [f for f in ranked if f.metadata["aspect"] == a] for a in asked}
@@ -174,6 +200,10 @@ def retrieve(question: str, k: int = 4, exclude: Iterable[str] = (), aspects: Op
                     if by_aspect[a]:
                         ranked.append(by_aspect[a].pop(0))
     else:
+        if broad is None:
+            broad = bool(_BROAD_QUERY.search(question or ""))
+        if not broad:
+            pool = [f for f in pool if score(f) >= 2]    # at least one tag of the fact is in the question
         ordered = sorted(pool, key=lambda f: -score(f))
         ranked, used_aspects = [], set()
         for f in ordered:                       # one per aspect first ...

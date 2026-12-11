@@ -117,6 +117,11 @@ export default function ChatLeadForm({ onComplete, pendingQuestion }: Props) {
       setError("Please enter your name.");
       return;
     }
+    if (/[0-9<>{}[\]`$\\|=;@#%^*_+]/.test(clean)) {
+      // A quick hint only; the server checks every name (docs/80).
+      setError("Please enter your name using letters only.");
+      return;
+    }
     setError(null);
     setStep(2);
   };
@@ -167,7 +172,9 @@ export default function ChatLeadForm({ onComplete, pendingQuestion }: Props) {
       }
       onComplete();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save details. Please try again.");
+      const text = err instanceof Error ? err.message : "Could not save details. Please try again.";
+      if (/\bname\b/i.test(text)) setStep(1);   // the server refused the name (docs/80): back to that field
+      setError(text);
     } finally {
       setIsSubmitting(false);
     }

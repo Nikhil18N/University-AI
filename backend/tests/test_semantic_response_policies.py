@@ -57,7 +57,8 @@ def test_versioned_verified_facts_metadata():
     # Check placement stats fact
     placement_fact = fact_service.get_fact("fact.placements.packages_and_averages")
     assert placement_fact is not None
-    assert "6 to 6.5 LPA average" in placement_fact.statement
+    assert "average package is 6 to 6.5 LPA" in placement_fact.statement
+    assert placement_fact.verification_status == "university_reported" and "audit" not in placement_fact.source.lower().replace("not independently audited", "")
     assert "₹51 LPA" in placement_fact.statement
 
 

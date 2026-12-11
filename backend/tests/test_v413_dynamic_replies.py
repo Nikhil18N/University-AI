@@ -89,8 +89,10 @@ async def test_hi_again_knows_the_conversation_is_continuing(model):
 
 @pytest.mark.asyncio
 async def test_thanks_and_who_are_you_use_their_own_brief(model):
-    await _chat(["thanks", "who are you?"])
+    # "who are you?" gets the fixed identity line without the model (docs/79); "what can you do?" keeps its brief
+    done = await _chat(["thanks", "who are you?", "what can you do?"])
     assert "says thanks" in model.calls[0]["system"]
+    assert done[1]["answer"].startswith("I am SRU Buddy, SR University's AI assistant") and len(model.calls) == 2
     assert "who or what you are" in model.calls[1]["system"]
 
 

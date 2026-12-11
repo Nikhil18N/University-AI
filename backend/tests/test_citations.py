@@ -110,7 +110,7 @@ def _run(monkeypatch, reply, message="Can I sit and study there on a Sunday even
 
     async def go():
         sid = f"cite-{asyncio.get_running_loop().time():.0f}-{id(fake)}"
-        await memory.update_profile(sid, name="Test Student", phone="9876543210", welcome_actions_shown=True)
+        await memory.update_profile(sid, name="Asha Verma", phone="9876543210", welcome_actions_shown=True)
         return [ev async for ev in agent.run_agent(message, sid, None)], fake
     return asyncio.run(go())
 

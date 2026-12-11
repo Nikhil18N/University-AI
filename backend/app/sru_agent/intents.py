@@ -3,6 +3,8 @@
 import re
 from typing import Literal
 
+from . import names
+
 AgentIntent = Literal[
     "DATE_QUERY",
     "CONFUSION_QUERY",
@@ -837,6 +839,9 @@ hod dean details detail information info location address directions food mess s
 documents document apply application loan lab labs wifi college ranking rankings nirf reach how what where
 when why which who fee structure syllabus curriculum seats seat cutoff exam exams result results
 tell know give check calculate find share help speak chat medium telugu hindi english hyderabad
+new curious excited bored tired sad lost really already currently glad sorry unable fresher
+applying joining confusing searching exploring trying learning doing
+hai hain hoon hun hu andi garu
 """.split())
 _NAME_INTRO = re.compile(
     r"(?:\bmy\s+name\s+is|\bname\s*(?:is|:|-)|\bname\s+(?=[A-Za-z])|\bmyself\b|\bnaa\s+peru\b|"
@@ -844,6 +849,7 @@ _NAME_INTRO = re.compile(
 # "I am ..." or "This is ..."
 _WEAK_NAME_INTRO = re.compile(r"(?:\bi\s+am\b|\bi'm\b|\bim\b|\bthis\s+is\b)\s+([A-Za-z][A-Za-z .']{0,45})",
                               re.IGNORECASE)
+_NOT_A_NAME_AFTER = frozenset("to into with about for of than".split())
 _HERE_NAME_INTRO = re.compile(r"^([A-Za-z][A-Za-z .']{1,45})\s+here\b", re.IGNORECASE)
 _NAME_WORD = re.compile(r"[A-Za-z][A-Za-z.']*")
 
@@ -853,7 +859,9 @@ def _clean_name(fragment: str):
     words = []
     for raw in (fragment or "").replace(",", " , ").split():
         word = raw.strip(".'")
-        if not _NAME_WORD.fullmatch(raw) or word.lower() in _NOT_A_NAME or len(words) == 4:
+        lowered = word.lower()
+        if not _NAME_WORD.fullmatch(raw) or lowered in _NOT_A_NAME or len(words) == 4 or (
+                len(lowered) > 3 and lowered.endswith("s") and lowered[:-1] in _NOT_A_NAME):   # "Hostels"
             break
         words.append(word)
     while words and len(words[-1]) == 1 and len(words) > 3:
@@ -877,15 +885,17 @@ def extract_name(message: str, bare_ok: bool = False):
         return None
 
     # 1. Explicit name introduction ("my name is ...", "call me ...", "its ...", "myself ...")
+    # docs/80: every candidate is checked by names.check. A clear introduction may keep a name that is only
+    # uncertain ("my name is RCB"); every other way of finding a name needs a valid one.
     for m in _NAME_INTRO.finditer(msg):
-        name = _clean_name(m.group(1))
+        name = names.storable(_clean_name(m.group(1)))
         if name:
             return name
 
     # 2. "[Name] here"
     m_here = _HERE_NAME_INTRO.match(msg)
     if m_here:
-        name = _clean_name(m_here.group(1))
+        name = names.valid(_clean_name(m_here.group(1)))
         if name:
             return name
 
@@ -896,8 +906,13 @@ def extract_name(message: str, bare_ok: bool = False):
         name = _clean_name(m.group(1))
         if name:
             typed = m.group(1).split()[:len(name.split())]
-            if phone or bare_ok or all(w[:1].isupper() for w in typed):
-                return name
+            following = m.group(1).split()[len(typed):len(typed) + 1]
+            if following and following[0].lower().strip(".,'") in _NOT_A_NAME_AFTER:
+                # Dec 2026 (real chats): "I'm new to SR University..." saved the name "New" and a callback was
+                # offered to "New". A word that goes on with "to / in / at ..." describes the student, not a name.
+                continue
+            if (phone or bare_ok or all(w[:1].isupper() for w in typed)) and names.valid(name):
+                return names.valid(name)
 
     # 4. Phone adjacent names
     if phone:
@@ -905,14 +920,14 @@ def extract_name(message: str, bare_ok: bool = False):
         before = re.split(r"[.;:!?\n,]", before)[-1].strip()
         if before and all(_NAME_WORD.fullmatch(w) for w in before.split()) and len(before.split()) <= 4:
             name = _clean_name(before)
-            if name and len(name.split()) == len(before.split()):
-                return name
+            if name and len(name.split()) == len(before.split()) and names.valid(name):
+                return names.valid(name)
         after = re.sub(r"^[\s,\-).]+", "", msg[phone.end():])
         after = re.split(r"[.;:!?\n,]", after)[0].strip()
         if after and all(_NAME_WORD.fullmatch(w) for w in after.split()) and len(after.split()) <= 4:
             name = _clean_name(after)
-            if name and len(name.split()) == len(after.split()):
-                return name
+            if name and len(name.split()) == len(after.split()) and names.valid(name):
+                return names.valid(name)
 
     # 5. Bare name (when awaiting name from previous turn)
     if bare_ok:
@@ -920,8 +935,8 @@ def extract_name(message: str, bare_ok: bool = False):
         cleaned_msg = re.sub(r"^(?:hello|hi|hey|i\s+am|i'm|im|this\s+is|it's|its)\s+", "", msg, flags=re.IGNORECASE).strip()
         if 1 <= len(cleaned_msg.split()) <= 4 and all(_NAME_WORD.fullmatch(w) for w in cleaned_msg.split()):
             name = _clean_name(cleaned_msg)
-            if name and len(name.split()) == len(cleaned_msg.split()):
-                return name
+            if name and len(name.split()) == len(cleaned_msg.split()) and names.valid(name):
+                return names.valid(name)
 
     return None
 
@@ -990,6 +1005,10 @@ def extract_visitors(message: str):
 
 
 _BUDDY = r"(?:\s+(?:sru\s*_?\s*buddy|buddy|sru|there|bro|sir|mam|madam|team|dear|man|anna|akka))*"
+_REACTION_WORD = (r"(?:ha){2,}h?|(?:he){2,}|(?:hi){2,}|lol+|lmao|rofl|nice|cool|wow+|super|superb|awesome|amazing|"
+                  r"interesting|great|good\s+one|oh+o*|ohk|hmm+|that'?s?\s+(?:so+\s+)?(?:funny|nice|cool|great|awesome)|"
+                  r"(?:so+\s+)?funny|keka|bagundi|baagundi|chala\s+bagundi|mast|badhiya|"
+                  r"[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2764\uFE0F\u200D]+")
 _SMALL_TALK_PATTERNS = (
     ("greeting", re.compile(r"^(?:hi+|hello+|hey+|hlo+|helo|namaste|namaskaram|vanakkam|"
                             r"good\s+(?:morning|afternoon|evening))" + _BUDDY + r"[\s!.]*$", re.IGNORECASE)),
@@ -999,6 +1018,9 @@ _SMALL_TALK_PATTERNS = (
                           r"thx|tq|ty)" + _BUDDY + r"[\s!.]*$", re.IGNORECASE)),
     ("bye", re.compile(r"^(?:ok(?:ay)?[\s,]+)?(?:bye+|good\s*bye|see\s+(?:you|u)|good\s+night)" + _BUDDY + r"[\s!.]*$",
                        re.IGNORECASE)),
+    # Dec 2026 (real chats): "Haha 😂", "That soo funny", "👋", "ohho nice" are reactions, not questions. Sent to the
+    # model as a question they got a campus / placements pitch, the same one twice, and a "could not verify" note.
+    ("reaction", re.compile(r"^(?:(?:" + _REACTION_WORD + r")[\s,!.~]*){1,4}$", re.IGNORECASE)),
     ("who_are_you", re.compile(r"^(?:who\s+(?:are|r)\s+(?:you|u)|what\s+(?:are|r)\s+(?:you|u)|"
                                r"what\s+can\s+(?:you|u)\s+do|what\s+is\s+sru\s*_?\s*buddy|"
                                r"are\s+(?:you|u)\s+(?:a\s+|an\s+)?(?:bot|human|ai|real|robot))" + r"[\s?!.]*$", re.IGNORECASE)),
@@ -1006,7 +1028,7 @@ _SMALL_TALK_PATTERNS = (
 
 
 def small_talk(message: str):
-    """'greeting', 'how_are_you', 'thanks', 'bye' or 'who_are_you' when the message is ONLY that."""
+    """'greeting', 'how_are_you', 'thanks', 'bye', 'reaction' or 'who_are_you' when the message is ONLY that."""
     msg = (message or "").strip()
     if len(msg) > 60:
         return None
