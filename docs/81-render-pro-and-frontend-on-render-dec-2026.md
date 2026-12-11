@@ -58,8 +58,7 @@ Vercel keeps working until the last step, so nothing breaks while the tag on sru
 2. **Create the site.** In the Render dashboard: **New → Blueprint**, choose this repository, then **Apply**. Render
    asks for the values marked `sync: false`; copy them from the Vercel project (**Settings → Environment
    Variables**). If Vercel has other `VITE_` variables, add them to the new site too. Wait for the first deploy and
-   note the site's address (`https://university-ai-companion.onrender.com` if that name was free; Render shows the
-   real one).
+   note the site's address. (Done on 11 Dec 2026 through the Render API: `https://srubuddy.onrender.com`; see section 6.)
 3. **Allow the address on the backend.** Open the backend service (`university-ai-luwe`) → **Environment** →
    `CORS_ORIGINS`. Add the new address exactly, with a comma between addresses and no `/` at the end. Save.
    - Do not use a pattern such as `.*\.onrender\.com` in `CORS_ORIGIN_REGEX`. Anyone can create a Render site, so
@@ -129,3 +128,25 @@ These are settings in the Render dashboard, on the backend service.
 
 The Render site itself was not deployed from here: its address is not reachable from this environment. Use the
 checks in section 3, step 4.
+
+## 6. Status (11 Dec 2026)
+
+- **Frontend on Render:** the static site `srubuddy` (https://srubuddy.onrender.com) was created through the Render
+  API from `main`, with the settings in `render.yaml`, and deploys again on every push to `main`. It is free (static
+  sites have no instance cost).
+  - `VITE_ADMIN_PATH`, `VITE_ADMISSIONS_PHONE` and `VITE_ADMISSIONS_WHATSAPP` are not set on it. The app's built-in
+    defaults are used, so if Vercel sets other values, add them in the site's **Environment** and redeploy.
+- **Backend:** the existing web service `University-AI` (https://university-ai-luwe.onrender.com, 1 CPU / 2 GB,
+  Singapore) stays the production backend. No new backend was created.
+  - `https://srubuddy.onrender.com` was added to its `CORS_ORIGINS`.
+  - It was redeployed at the commit it already ran, so only that setting changed.
+  - Its database (Supabase) and Redis (Upstash) are outside Render and are unchanged.
+  - Auto-deploy is off: a merge to `main` does not change the backend until someone deploys it.
+- **Production traffic:** unchanged. sru.edu.in still loads the widget from Vercel, and Vercel stays live until the
+  tag is changed (section 3, step 5).
+- **Not changed yet:**
+  - The health check path and the pre-deploy command (section 4).
+  - The production `CORS_ORIGIN_REGEX` setting, which allows every `*.vercel.app` site. The server already refuses
+    it and uses its built-in pattern instead; removing the variable makes that explicit.
+- **The older free backend** `University-AI-1` (https://university-ai-1-fby4.onrender.com, Oregon) is still there and
+  is not used by either site. It is still listed in the Content-Security-Policy.
