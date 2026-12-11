@@ -42,7 +42,7 @@ v2.8.0 test suite, and a review of the server's settings.
   while the box is empty; one disclaimer under the box with the Admissions Office number
   0870-2818333; 2,000-character limit.
 - **Thinking indicator**: shows the step the agent is really on (the tool it is using) or "Thinking", a timer after 3 seconds, and after 10 seconds "Waking up the server… the first answer of
-  the day can take up to a minute".
+  the day can take up to a minute" (Dec 2026, docs/81: "Still working… This answer is taking longer than usual").
 - **Details form**: now "Get personal help (optional)" with "Skip and see the answer". Skipping
   sends the question straight away and the form is not shown again in that browser session.
 - **Errors**: plain messages with the Admissions Office number; Retry no longer sends the question

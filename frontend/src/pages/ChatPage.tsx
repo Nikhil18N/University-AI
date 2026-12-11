@@ -1666,7 +1666,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
           <button
             className="sru-btn-embed"
             onClick={() => {
-              const code = `<script src="https://university-ai-companion.vercel.app/widget.js" defer></script>`;
+              const code = `<script src="${window.location.origin}/widget.js" defer></script>`;
               navigator.clipboard?.writeText(code);
               alert("Copied embed script to clipboard!\n\nAdd this tag before </body> on your university website to add this chat bubble:\n\n" + code);
             }}

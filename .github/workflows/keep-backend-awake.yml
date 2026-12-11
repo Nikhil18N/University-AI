@@ -1,21 +1,15 @@
-# Keeps the SRU Buddy backend on Render awake from 06:00 to about 01:00 India time (students chat late), and
-# lets it sleep about 01:00-06:00. Render's free plan stops a service after 15 minutes without requests; the
-# main pinger is cron-job.org every 5 minutes (docs/uptime-monitoring-setup.md); this job is the backup.
+# Manual check only (Dec 2026). The backend now runs on a paid Render instance, which never sleeps, so the schedule
+# that pinged it every 10 minutes from 06:00 to 01:00 India time was removed (docs/81). Run it from the Actions tab
+# to see whether /ping answers and how fast.
 #
-# Switch:  GitHub repository > Settings > Secrets and variables > Actions > Variables
-#   KEEP_AWAKE  = off   -> this job does nothing (e.g. after moving to a paid Render plan, which never sleeps)
-#   BACKEND_URL = https://university-ai-luwe.onrender.com   (optional; this is the default)
+# If the service ever goes back to Render's free instance type (it stops after 15 minutes without requests), put the
+# schedule back from this file's history (git log -p .github/workflows/keep-backend-awake.yml) and turn the
+# cron-job.org pinger on again (docs/uptime-monitoring-setup.md).
 #
-# GitHub runs schedules in UTC. India time is UTC + 5:30, so:
-#   06:00-06:20 IST = 00:30-00:50 UTC,  06:30-00:20 IST = 01:00-18:50 UTC,  00:30-00:50 IST = 19:00-19:20 UTC.
-# Scheduled runs can start a few minutes late on GitHub's side, which is why cron-job.org is the main pinger.
-name: Keep backend awake
+# Optional repository variable: BACKEND_URL = https://university-ai-luwe.onrender.com (the default).
+name: Backend ping (manual)
 
 on:
-  schedule:
-    - cron: "30,40,50 0 * * *"
-    - cron: "*/10 1-18 * * *"
-    - cron: "0,10,20 19 * * *"
   workflow_dispatch:
 
 # The job only runs curl: it needs no repository token permissions.
@@ -23,7 +17,6 @@ permissions: {}
 
 jobs:
   ping:
-    if: ${{ vars.KEEP_AWAKE != 'off' }}
     runs-on: ubuntu-latest
     env:
       TARGET_URL: ${{ vars.BACKEND_URL || 'https://university-ai-luwe.onrender.com' }}

@@ -35,7 +35,8 @@ final event at all. The widget therefore needs its own limit, and the server nee
     closes it, keeps the words that arrived and shows "The answer was cut off. Please tap Retry." When no words had
     arrived it shows "SRU Buddy is taking too long to answer. Please tap Retry." Either way the send box is free again.
   * **No response at all for 100 seconds** (`RESPONSE_WAIT_MS`, longer than a cold start) gives the request up with
-    the existing "Connection timed out (backend is waking up from sleep). Please tap Retry."
+    the existing "Connection timed out (backend is waking up from sleep). Please tap Retry." (Dec 2026, docs/81:
+    60 seconds and "The server did not answer in time. Please tap Retry." now that the server never sleeps.)
   * Stopping the answer yourself works as before.
 
 30 seconds is three missed keep-alives. A turn's model work is limited by `AGENT_TOTAL_TIMEOUT` (22 seconds by

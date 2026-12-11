@@ -8,9 +8,10 @@ interface Props {
 
 /**
  * Shown while SRU Buddy prepares an answer. It only ever says what is really happening:
- * the agent's current action when the server reports one, otherwise "Thinking". After a
- * few seconds it explains a slow first reply (the free server sleeps when idle and needs
- * up to a minute to wake up), so a student does not think the site is broken.
+ * the agent's current action when the server reports one, otherwise "Thinking". After ten
+ * seconds it says the answer is taking longer than usual, so a student does not think the
+ * site is broken. (Dec 2026: the server runs on an always-on instance and no longer sleeps,
+ * so a long wait is a slow answer, never a server waking up.)
  */
 export default function ThinkingIndicator({ activeToolLabel }: Props) {
   const [elapsedSecs, setElapsedSecs] = useState(0);
@@ -23,7 +24,7 @@ export default function ThinkingIndicator({ activeToolLabel }: Props) {
   const label = activeToolLabel
     ? activeToolLabel.replace(/[.…]+$/, "")
     : elapsedSecs >= 10
-    ? "Waking up the server"
+    ? "Still working"
     : "Thinking";
 
   return (
@@ -39,8 +40,7 @@ export default function ThinkingIndicator({ activeToolLabel }: Props) {
       </div>
       {elapsedSecs >= 10 && !activeToolLabel && (
         <p className="thinking-slow-note">
-          The first reply after a quiet period can take up to a minute while the server starts. Please keep this
-          page open.
+          This answer is taking longer than usual. Please keep this page open.
         </p>
       )}
       <div className="thinking-progress-track indeterminate" aria-hidden="true">
