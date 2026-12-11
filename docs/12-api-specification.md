@@ -429,6 +429,16 @@ existing `messages.metadata` JSON column.
 * `POST /api/v1/leads` accepts `preferred_language`, `preferred_script`, `last_detected_language`,
   `language_preference_updated_at` (validated against the registry).
 
+## Public lead form (Dec 2026 security review)
+
+* `POST /api/v1/leads` (201) returns only `{"id": "<uuid>", "received": true}`: no `status` or `created_at`, and never
+  the saved record. No public route takes a lead id.
+* A repeat callback / visit request merged into an open lead (see v4.15.0 above) updates the lead only when it comes
+  from the lead's own chat (same `conversation_id`). From another chat, or with none, it only fills in empty fields;
+  different values are noted in `metadata.repeat_name`, `repeat_conversation_id` and `repeat_updates` for staff. The
+  keys `repeat_requests`, `last_requested_at`, `repeat_name`, `repeat_conversation_id` and `repeat_updates` in a
+  request's `metadata` are ignored.
+
 ## Student names (docs/80)
 
 * `PUT /api/v1/agent/profile`: a `name` that is not a personal name (a number, an abusive word, markup, an

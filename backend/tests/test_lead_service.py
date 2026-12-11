@@ -89,8 +89,8 @@ async def test_public_create_lead_endpoint():
             if res.status_code == 201:
                 data = res.json()
                 # Only that it was saved: the public form never gets a lead record back (see the test below)
-                assert set(data) == {"id", "status", "created_at"}
-                assert data["status"] == "new"
+                assert set(data) == {"id", "received"}
+                assert data["received"] is True
         except Exception:
             pytest.skip("Database connection not currently accessible for end-to-end insert")
 
@@ -233,7 +233,7 @@ async def test_repeat_request_with_someone_elses_number_reveals_and_replaces_not
             "conversation_id": str(other_chat), "metadata": {"request_type": "callback"}})
     assert res.status_code == 201
     body = res.json()
-    assert set(body) == {"id", "status", "created_at"}
+    assert set(body) == {"id", "received"}      # no created_at: it would show this number already asked
     for secret in ("kavya", "96%", "CBSE", "Kerala", "evening", phone):
         assert secret.lower() not in res.text.lower()
 
@@ -244,9 +244,73 @@ async def test_repeat_request_with_someone_elses_number_reveals_and_replaces_not
         assert saved.conversation_id == student_chat             # and so is the student's chat
         assert saved.metadata_["repeat_name"] == "Someone Else"  # the other name is only noted
         assert saved.metadata_["repeat_requests"] == 1
+        assert "repeat_updates" not in saved.metadata_           # it named no programme, so nothing to note
+        assert saved.program_interest == student.program_interest
         await db.delete(saved)
         await db.commit()
 
+
+
+@pytest.mark.asyncio
+async def test_repeat_from_another_chat_only_fills_in_and_notes_changes(monkeypatch):
+    """A repeat request from another chat (anyone can type any number) keeps the programme, marks, hostel, state,
+    language and notes already on the lead; it fills in only what is empty, and staff see what it asked to change."""
+    import uuid
+    from app.db.session import async_session_factory, engine
+    from app.models.lead import ProspectiveLead
+    from app.services import conversation_service, lead_service
+
+    phone = "91" + str(uuid.uuid4().int)[:8]
+    # this test runs in its own event loop: start from a fresh pool (see test_hostel_personalization)
+    await engine.dispose(close=False)
+    try:
+        async with async_session_factory() as db:
+            student_chat = (await conversation_service.get_or_create_conversation(db, uuid.uuid4().hex)).id
+            other_chat = (await conversation_service.get_or_create_conversation(db, uuid.uuid4().hex)).id
+            await db.commit()
+            student = await lead_service.create_lead(db, LeadCreate(
+                name="Asha Verma", phone=phone, program_interest="B.Tech CSE", score="92%", source="chat_inquiry",
+                conversation_id=student_chat, home_state="Telangana", hostel_interested=True,
+                preferred_language="te",
+                metadata={"request_type": "callback", "notes": "Evening call", "repeat_name": "spoofed"}))
+    except Exception:
+        pytest.skip("Database connection not currently accessible for end-to-end insert")
+    assert "repeat_name" not in student.metadata_            # bookkeeping keys are the server's alone
+
+    async with async_session_factory() as db:
+        await lead_service.create_lead(db, LeadCreate(
+            name="Asha Verma", phone=phone, program_interest="MBA", score="40%", source="chat_inquiry",
+            conversation_id=other_chat, home_state="Kerala", hostel_interested=False, preferred_language="hi",
+            exam_type="CBSE",
+            metadata={"request_type": "callback", "notes": "Call now", "preferred_time": "morning",
+                      "repeat_requests": 99}))
+        saved = await db.get(ProspectiveLead, student.id)
+        assert saved.program_interest == "B.Tech CSE" and saved.score == "92%"
+        assert saved.home_state == "Telangana" and saved.hostel_interested is True
+        assert saved.preferred_language == "te"
+        assert saved.conversation_id == student_chat
+        meta = saved.metadata_
+        assert meta["notes"] == "Evening call"
+        assert meta["preferred_time"] == "morning"                # an empty detail is filled in
+        assert meta["repeat_requests"] == 1                       # counted by the server, not taken from the request
+        assert meta["repeat_conversation_id"] == str(other_chat)
+        assert meta["repeat_updates"] == {"notes": "Call now", "program_interest": "MBA", "score": "40%",
+                                          "home_state": "Kerala", "hostel_interested": False}
+
+    async with async_session_factory() as db:
+        # The student's own chat asking again does update the lead.
+        await lead_service.create_lead(db, LeadCreate(
+            name="Asha Verma", phone=phone, program_interest="MBA", score="88%", source="chat_inquiry",
+            conversation_id=student_chat, home_state="Kerala",
+            metadata={"request_type": "callback", "notes": "Changed my mind, MBA"}))
+        saved = await db.get(ProspectiveLead, student.id)
+        assert saved.program_interest == "MBA" and saved.score == "88%" and saved.home_state == "Kerala"
+        assert saved.metadata_["notes"] == "Changed my mind, MBA"
+        assert saved.metadata_["repeat_requests"] == 2
+        assert "repeat_updates" in saved.metadata_               # the earlier note stays for staff
+        await db.delete(saved)
+        await db.commit()
+    await engine.dispose()
 
 async def _always_allowed(*_args, **_kwargs) -> bool:
     return True

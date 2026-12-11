@@ -144,9 +144,49 @@ def resolve_clean_program(
     return "B.Tech CSE"
 
 
-def _apply_hostel_fields(lead: ProspectiveLead, data: LeadCreate) -> None:
+# Written by the server on a merged repeat request; a request can never set these itself.
+_REPEAT_KEYS = ("repeat_requests", "last_requested_at", "repeat_name", "repeat_conversation_id", "repeat_updates")
+
+
+def _incoming_metadata(data: LeadCreate) -> dict:
+    """The request's metadata without empty values or the server's own repeat bookkeeping keys."""
+    return {k: v for k, v in (data.metadata or {}).items() if v is not None and k not in _REPEAT_KEYS}
+
+
+def _fill_or_note(current, new, key: str, noted: dict):
+    """A repeat from another chat only fills a value that is still empty; a different value is noted for staff."""
+    if new in (None, ""):
+        return current
+    if current in (None, ""):
+        return new
+    if current != new:
+        noted[key] = new
+    return current
+
+
+def _apply_hostel_fields(lead: ProspectiveLead, data: LeadCreate, noted: dict | None = None) -> None:
     """Copy the hostel interest / home state the student gave in the chat onto the lead (docs/74). Values only
-    ever fill in or move forward: a missing value never clears one already on the lead."""
+    ever fill in or move forward: a missing value never clears one already on the lead.
+
+    noted: given for a repeat request from another chat (anyone can send any mobile number), the values only fill in
+    what is still empty and a different value is recorded in `noted` for staff instead of replacing the saved one."""
+    if noted is not None:
+        lead.home_state = _fill_or_note(lead.home_state, data.home_state, "home_state", noted)
+        if lead.state_captured_at is None and lead.home_state:
+            lead.state_captured_at = data.state_captured_at or datetime.now(timezone.utc)
+        if data.hostel_interested is not None:
+            if lead.hostel_interested is None:
+                lead.hostel_interested = data.hostel_interested
+                if data.hostel_interested:
+                    lead.hostel_interest_at = data.hostel_interest_at or datetime.now(timezone.utc)
+            elif lead.hostel_interested != data.hostel_interested:
+                noted["hostel_interested"] = data.hostel_interested
+        if data.preferred_language and lead.preferred_language is None:
+            lead.preferred_language = data.preferred_language
+            lead.preferred_script = data.preferred_script or lead.preferred_script
+            lead.language_preference_updated_at = data.language_preference_updated_at or datetime.now(timezone.utc)
+        lead.last_detected_language = lead.last_detected_language or data.last_detected_language
+        return
     if data.home_state:
         lead.home_state = data.home_state
         lead.state_captured_at = data.state_captured_at or lead.state_captured_at or datetime.now(timezone.utc)
@@ -163,6 +203,62 @@ def _apply_hostel_fields(lead: ProspectiveLead, data: LeadCreate) -> None:
                                                or lead.language_preference_updated_at or datetime.now(timezone.utc))
     if data.last_detected_language:
         lead.last_detected_language = data.last_detected_language
+
+
+_PROGRAM_HINT_KEYS = ("program_interest", "program", "program_name", "pending_question", "query")
+
+
+def _named_program(data: LeadCreate, clean_prog: str | None) -> str | None:
+    """clean_prog only when the request itself named a programme: resolve_clean_program falls back to B.Tech CSE
+    when it is given nothing, and that fallback must not replace (or be noted against) the programme on a lead."""
+    raw = (data.program_interest or "").strip().lower()
+    if raw and raw not in UNSPECIFIED_VALUES:
+        return clean_prog
+    meta = data.metadata or {}
+    if any(isinstance(meta.get(k), str) and meta[k].strip() for k in _PROGRAM_HINT_KEYS):
+        return clean_prog
+    return None
+
+
+def _merge_repeat(same: ProspectiveLead, data: LeadCreate, clean_prog: str | None) -> None:
+    """Merge a repeat callback / visit request into the open lead it repeats.
+
+    The public form can be sent with anyone's mobile number (Dec 2026 security review), so only a repeat from the
+    lead's own chat updates it. A repeat from another chat, or with no chat, keeps everything already saved (name,
+    chat, programme, marks, hostel, language and other details): it only fills in what is still empty, and a
+    different value is noted in metadata.repeat_name / repeat_conversation_id / repeat_updates for staff to check."""
+    same_chat = data.conversation_id is not None and data.conversation_id == same.conversation_id
+    meta = dict(same.metadata_ or {})
+    incoming = _incoming_metadata(data)
+    noted: dict = {}
+    clean_prog = _named_program(data, clean_prog)
+    if same_chat:
+        meta.update(incoming)
+        same.program_interest = clean_prog or same.program_interest
+        same.score = (data.score.strip() if data.score else None) or same.score
+        _apply_hostel_fields(same, data)
+    else:
+        for key, value in incoming.items():
+            meta[key] = _fill_or_note(meta.get(key), value, key, noted)
+        same.program_interest = _fill_or_note(same.program_interest, clean_prog, "program_interest", noted)
+        same.score = _fill_or_note(same.score, data.score.strip() if data.score else None, "score", noted)
+        _apply_hostel_fields(same, data, noted)
+        new_name = data.name.strip()
+        if new_name and new_name != same.name:
+            if not same.name:
+                same.name = new_name
+            else:
+                meta["repeat_name"] = new_name
+        if data.conversation_id is not None:
+            if same.conversation_id is None:
+                same.conversation_id = data.conversation_id
+            else:
+                meta["repeat_conversation_id"] = str(data.conversation_id)
+        if noted:
+            meta["repeat_updates"] = {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in noted.items()}
+    meta["repeat_requests"] = int((same.metadata_ or {}).get("repeat_requests") or 0) + 1
+    meta["last_requested_at"] = datetime.now(timezone.utc).isoformat()
+    same.metadata_ = meta
 
 
 async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
@@ -185,28 +281,7 @@ async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
             .order_by(ProspectiveLead.created_at.desc()))).scalars().all()
         same = next((x for x in existing if (x.metadata_ or {}).get("request_type") == request_type), None)
         if same is not None:
-            meta = dict(same.metadata_ or {})
-            meta.update({k: v for k, v in (data.metadata or {}).items() if v is not None})
-            meta["repeat_requests"] = int((same.metadata_ or {}).get("repeat_requests") or 0) + 1
-            meta["last_requested_at"] = datetime.now(timezone.utc).isoformat()
-            # The public form can be sent with anyone's mobile number, so a repeat never replaces the name or the
-            # chat already on the lead (Dec 2026 security review): staff keep seeing the first request's name and
-            # chat, and a different name or a newer chat is noted beside them.
-            new_name = data.name.strip()
-            if new_name and new_name != same.name:
-                if not same.name:
-                    same.name = new_name
-                else:
-                    meta["repeat_name"] = new_name
-            if data.conversation_id and data.conversation_id != same.conversation_id:
-                if same.conversation_id is None:
-                    same.conversation_id = data.conversation_id
-                else:
-                    meta["repeat_conversation_id"] = str(data.conversation_id)
-            same.metadata_ = meta
-            same.program_interest = clean_prog or same.program_interest
-            same.score = (data.score.strip() if data.score else None) or same.score
-            _apply_hostel_fields(same, data)
+            _merge_repeat(same, data, clean_prog)
             await db.commit()
             await db.refresh(same)
             logger.info("Repeat request merged into lead %s (mobile ending %s)", same.id, (same.phone or "")[-4:])
@@ -220,7 +295,7 @@ async def create_lead(db: AsyncSession, data: LeadCreate) -> ProspectiveLead:
         exam_type=data.exam_type.strip() if data.exam_type else None,
         source=data.source,
         conversation_id=data.conversation_id,
-        metadata_=data.metadata,
+        metadata_=_incoming_metadata(data) if data.metadata is not None else None,
         status="new",
     )
     _apply_hostel_fields(lead, data)

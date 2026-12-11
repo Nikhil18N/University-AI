@@ -42,7 +42,7 @@ async def register_lead(
 ) -> LeadCreatedResponse:
     """Register prospective student details (name, phone, interest) from chat or scholarship calculator.
 
-    Answers with the lead id and status only, never the saved record: see LeadCreatedResponse."""
+    Answers with the lead's reference id only, never the saved record: see LeadCreatedResponse."""
     from app.sru_agent import memory
 
     if not await memory.allow_request(f"lead:{_client_address(request)}", limit=LEADS_PER_MINUTE):
