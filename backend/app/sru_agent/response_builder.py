@@ -118,15 +118,15 @@ _ADMISSION_HINTS: tuple[tuple[str, str, str], ...] = (
         r"\b(?:fees?|cost|tuition|charges?)\b.{0,35}\b(?:higher|more|costly|expensive|high|worth)\b|"
         r"\b(?:higher|more\s+expensive|costlier)\b.{0,35}\b(?:other\s+(?:universit|colleg)\w*|fees?|cost)\b|"
         r"\bother\s+(?:universit|colleg)\w*.{0,30}\b(?:less|cheaper|low(?:er)?)\b",
-        "SRU Fee-Defense brief: defend SRU actively WITHOUT apologizing — (1) listed fee is not what most pay (10%–40% merit scholarships + 20 special concessions up to ₹50,000/yr lower net tuition), (2) justify via THE #6 Research Quality India, NIRF 91st Engineering, NBA Tier-I & ICAR, 316 PhDs of 340 faculty, 11 research centres, SRiX (171+ startups, ₹76+ Cr), 1,300+ offers (6–6.5 LPA avg, ₹51 LPA peak), and (3) offer to calculate their personal net fee.",
-        "SRU PG Fee-Defense brief: defend SRU PG ROI actively WITHOUT apologizing — cite merit scholarships (10%–40%), 20 special concessions, national/global rankings (THE #7 Private India, QS Asia #19 Private India), PhD research mentorship, SRiX/placements, and offer to compute their exact PG net fee.",
+        "Fee-concern hint: take the concern seriously and answer it honestly. Say that the listed tuition is before scholarships and that merit scholarships (10%–40%) and special concessions can lower it, give only verified facts that bear on value, never compare other institutions' fees, and offer to work out their own net fee.",
+        "Fee-concern hint (PG): take the concern seriously and answer it honestly. Say that the listed PG tuition is before scholarships and concessions, give only verified facts that bear on value, never compare other institutions' fees, and offer to work out their exact PG net fee.",
     ),
     (
         r"\b(?:warangal|tier[- ]?[23]\s*city|remote|why\s+not\s+hyderabad|outside\s+hyderabad)\b|"
         r"\b(?:too\s+(?:new|young)|established\s+in\s+2020|tier[- ]?[23]|bad|worst|fake|scam|worth\s+(?:it|joining)|"
         r"better\s+than\s+sru|other\s+(?:universit|colleg)\w*.{0,25}\bbetter|why\s+choose\s+sru\s+over)\b",
-        "SRU Defender brief: defend SRU confidently on every verified front WITHOUT conceding negative premises or criticizing competitors — 50-year Sri Rajeshwara legacy (1976, 185 institutions, 5L+ alumni), India's youngest Telangana university in NIRF Top 100 (91st Engineering 4 yrs), THE #6 India Research Quality & #7 Private India, QS Asia 701–710 (#19 Private India), Tier-1 NBA & 1st private ICAR, 170+ acre Warangal research campus (tri-city buses, Hyderabad Corporate Office), 150+ recruiters, and invite checking programme eligibility or a campus visit.",
-        "SRU PG Defender brief: defend SRU PG standing actively using THE/QS/NIRF national ranks, 50-year educational legacy, PhD faculty & SRiX ecosystem, and 150+ recruiters without conceding negative framing, then invite PG eligibility/fee check.",
+        "Critical-question hint: answer the question or concern directly and neutrally. Acknowledge what is true, give the verified facts that bear on it (exact wording, no superlatives), never dismiss the concern or criticise other institutions, and NBA Tier-I is a programme accreditation, not a university tier.",
+        "Critical-question hint (PG): answer the question or concern directly and neutrally with verified facts that bear on it (exact wording, no superlatives); never dismiss the concern or criticise other institutions.",
     ),
 )
 
@@ -371,8 +371,10 @@ def _reply_brief(
     conv_state: dict | None = None,
     profile: dict | None = None,
     target_capture_brief: str | None = None,
+    tone_note: str | None = None,
 ) -> str | None:
-    """Build prompt notes for language matching, unasked-fee protection, target capture, comparison, compound queries, hints, and reply context."""
+    """Build prompt notes for language matching, unasked-fee protection, target capture, comparison, compound queries,
+    hints, reply context and the tone note (conduct.FRUSTRATED_NOTE)."""
     from . import tools
 
     from .lingo.normalize import understood
@@ -390,6 +392,7 @@ def _reply_brief(
     notes = [
         n for n in [
             # the reply language is the REPLY LANGUAGE line (lingo.instruct), given once per prompt (docs/75)
+            tone_note,
             no_fee_rule,
             target_capture_brief,
             comp_brief,

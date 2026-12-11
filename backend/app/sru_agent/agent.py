@@ -35,7 +35,7 @@ except ImportError:
 from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, hostel, intents, knowledge, memory, responses, tools
 from app.services import card_service, video_service
 from .lingo import localize as lingo_localize, normalize as lingo_normalize
-from . import campus_life, citations, language, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
+from . import campus_life, citations, conduct, language, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -471,9 +471,10 @@ class _Plain(Exception):
 
 
 async def _say(text, message, session_id, conversation_id, used=(), cards=(), suggestions=(), telemetry=None, profile=None,
-               eligible=None, exact_chips=False, resume=True, plain=False):
+               eligible=None, exact_chips=False, resume=True, plain=False, localised=False):
     """Stream a reply the code wrote itself (no model call), remember it, and finish the turn.
     plain=True: the text and chips exactly as given (the "busy" reply): no videos, offers or recap added.
+    localised=True: the text is already in the student's language (conduct.localised): not translated again.
     exact_chips=True: show these chips as given (at most 4), without adding the general
     "Fee & Scholarship" / "Why SRU" chips. Used when a reply asks one question (board, marks,
     programme...) and the chips are the answers to it."""
@@ -554,7 +555,8 @@ async def _say(text, message, session_id, conversation_id, used=(), cards=(), su
         text = text.rstrip() + "\n\n" + _FEE_CHART_OFFER
         suggestions, exact_chips = ["Yes, prepare my fee chart", "No, thanks"], True
     turn_lang = language_turn.current()
-    if turn_lang is not None and not turn_lang.is_english and text and _TURN_TRANSLATOR.get() is not None:
+    if turn_lang is not None and not turn_lang.is_english and text and not localised \
+            and _TURN_TRANSLATOR.get() is not None:
         try:   # docs/75: a reply the code wrote, in the student's language (numbers checked; English on any doubt)
             text = (await lingo_localize.localize([text], turn_lang.language, turn_lang.script,
                                                   _TURN_TRANSLATOR.get()))[0]
@@ -758,9 +760,9 @@ _SMALL_TALK_BRIEFS = {
                 "ONE short friendly sentence in their language and tone. If a step or topic is open (CONVERSATION "
                 "STATE), offer to carry it on in a few words; otherwise ask what they'd like to know. No facts, "
                 "figures, lists, rankings or admissions pitch, and never repeat an earlier answer.",
-    "who_are_you": "The student asks who or what you are. Say in one or two sentences that you are SRU Buddy, SR "
-                   "University's AI companion for admissions, campus life and student questions, and invite their "
-                   "question.",
+    "who_are_you": "The student asks who or what you are, or what you can do. Start with exactly this sentence: \""
+                   + conduct.IDENTITY_LINE + "\" Then, only if they asked what you can do, add one short sentence "
+                   "on what you help with (admissions, fees and scholarships, programmes, campus life). Nothing else.",
     "name_given": "The student has just told you their name. Greet them by first name once, in one sentence, and "
                   "continue: answer their earlier question if they asked one, otherwise ask what they'd like to know.",
     "ask_name_first": "The student asked a question as their first message, and their name is not known. Tell them "
@@ -777,8 +779,7 @@ _SMALL_TALK_FALLBACK = {
     "thanks": "You're welcome.",
     "reaction": "😊 What would you like to know next about SR University?",
     "bye": "Goodbye, and all the best with your admission.",
-    "who_are_you": "I'm SRU Buddy, SR University's AI admissions assistant: fees, scholarships, eligibility, campus "
-                   "life and callbacks.",
+    "who_are_you": conduct.IDENTITY_LINE,
     "name_given": "Nice to meet you, {name}. What would you like to know about SR University?",
     "ask_name_first": "I'll help you with that right away. May I know your name first?",
 }
@@ -2194,6 +2195,8 @@ async def run_agent(message: str, session_id: str, conversation_id=None, **kwarg
 
 
 _TURN_TRANSLATOR: contextvars.ContextVar = contextvars.ContextVar("sru_turn_translator", default=None)
+# docs/79: a calm-tone note for the model when a frustrated student used strong words beside a real concern.
+_TONE_NOTE: contextvars.ContextVar = contextvars.ContextVar("sru_turn_tone_note", default="")
 
 
 def _translator(client=None):
@@ -2319,6 +2322,7 @@ async def _run_turn(
     started = time.perf_counter()
     _TURN_STARTED.set(started)
     _TURN_TELEMETRY_RECORDED.set(False)
+    _TONE_NOTE.set("")
     message = _fix_typos((message or "").strip()[:config.AGENT_MAX_MESSAGE_CHARS])
     yield {"type": "start", "conversation_id": conversation_id}
     if not message:
@@ -2351,6 +2355,28 @@ async def _run_turn(
                 "history": copy.deepcopy(history), "lead_id": profile.get("last_lead_id")})
         except Exception:
             log.exception("turn snapshot skipped")
+    # docs/79: identity questions, abuse, vulgar off-topic questions and a student in crisis are answered here, before
+    # the contact gate and the model: no name, no promotion, no cards and no chips. A frustrated student with a real
+    # concern goes on with the strong words removed and a calm-tone note for the model.
+    verdict = conduct.classify(message) if source != "button" and not form else None
+    if verdict is not None and verdict.kind == "frustrated":
+        message = verdict.cleaned
+        _TONE_NOTE.set(conduct.FRUSTRATED_NOTE)
+    elif verdict is not None:
+        abusive = verdict.kind in ("abuse", "insult")
+        count = int(conv_state.get("abuse_count") or 0)
+        text = conduct.reply(verdict, abuse_count=count)
+        if abusive:
+            await memory.update_conversation_state(session_id, conversation_id, abuse_count=count + 1)
+        log.info("conduct=%s session=%s count=%s", verdict.kind, (session_id or "")[:8], count + int(abusive))
+        turn_lang = language_turn.current()
+        fixed = conduct.localised(text, turn_lang.language, turn_lang.script) if turn_lang is not None else None
+        async for ev in _say(fixed or text, message, session_id, conversation_id, plain=True, profile=profile,
+                             localised=bool(fixed),
+                             telemetry={"detected_intent": f"CONDUCT_{verdict.kind.upper()}",
+                                        "response_mode": "deterministic"}):
+            yield ev
+        return
     try:
         profile = await _sync_conversation_scope(message, session_id, conversation_id, profile, conv_state, source=source)
     except Exception:
@@ -4557,7 +4583,8 @@ async def _run_turn(
                     conv_state=conv_state,
                     profile=ctx["profile"],
                     target_capture_brief=target_capture_brief,
-                ),  # several questions / target capture / subtle hints / reply context
+                    tone_note=_TONE_NOTE.get() or None,
+                ),  # several questions / target capture / subtle hints / reply context / tone
                 focus_program=_focus_prog_name,
                 exemplar_block=exemplar_block or None,
                 reply_language=reply_lang,

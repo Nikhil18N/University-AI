@@ -847,15 +847,36 @@ def _atm(message: str) -> QuickAnswer | None:
                        ["Hostel life", "Campus facilities"])
 
 
+_RAGGING_VICTIM = re.compile(
+    r"\b(?:ragg\w*\s+(?:me|us|my|our)|(?:being|got|get|getting|was|were|am|are)\s+ragged|seniors?\s+(?:are|is|were|was)\s+"
+    r"ragg\w*|help\s+me|scared|afraid)\b", re.I)
+_RAGGING_REPORT = re.compile(r"\b(?:report\w*|complain\w*|what\s+(?:should|can|do)\s+i\s+do|whom\s+to\s+contact)\b", re.I)
+
+
 def _ragging(message: str) -> QuickAnswer | None:
     mail = _num(r"`([^`]+)`", " ".join(_lines("04_hostels_rules_and_discipline_code.md", "Anti-Ragging Helpline")[:1]))
     if not _lines("04_hostels_rules_and_discipline_code.md", "Ragging is a criminal"):
         return None
+    victim = bool(_RAGGING_VICTIM.search(message or ""))
+    if victim or _RAGGING_REPORT.search(message or ""):
+        # docs/79: a student reporting ragging gets support and the people to contact, not a policy statement
+        incharge = _num(r"Incharge:\s*([^\n]+?)\s*\.?\s*$",
+                        " ".join(_lines("04_hostels_rules_and_discipline_code.md", "Incharge:")[:1]))
+        dean = _num(r"`([^`]+)`", " ".join(_lines("01_campus_life_and_facilities.md", "Dean Student Affairs")[:1]))
+        lines = ["I'm sorry you're going through this. Ragging is a criminal offence, and you don't have to deal with "
+                 "it alone. Please report it:" if victim else "Ragging is a criminal offence. To report it:"]
+        if mail:
+            lines.append(f"- **SRU Anti-Ragging Cell:** {mail}" + (f" (in charge: {incharge})" if incharge else ""))
+        if dean:
+            lines.append(f"- **Dean, Student Affairs:** {dean}, or your hostel warden")
+        lines.append(f"- **National Anti-Ragging Helpline (UGC, toll-free, 24x7):** {config.ANTI_RAGGING_HELPLINE}")
+        lines.append(f"\nIf you are in danger right now, call **{config.EMERGENCY_NUMBER}**.")
+        return QuickAnswer("\n".join(lines), [])
     return QuickAnswer(
-        "No, SRU has **zero tolerance** for ragging. It's a criminal offence under Supreme Court and UGC rules, "
-        "and there's an Anti-Ragging Cell watching out for students" + (f": you can reach it anytime at {mail}." if mail
-                                                                        else ".") +
-        " You'll be in safe hands.", ["Hostel safety", "Hostel rules"])
+        "SRU has **zero tolerance** for ragging: it's a criminal offence under Supreme Court directives and UGC "
+        "regulations, with penalties up to rustication and police prosecution."
+        + (f" The Anti-Ragging Cell handles complaints at {mail}." if mail else ""),
+        ["Hostel safety", "Hostel rules"])
 
 
 def _library(message: str) -> QuickAnswer | None:

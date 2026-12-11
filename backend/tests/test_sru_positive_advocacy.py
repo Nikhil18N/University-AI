@@ -1,60 +1,45 @@
-"""Tests for Positive Brand Advocacy, Rankings, and Comparative Resilience."""
+"""Rankings, comparisons and criticism: honest, balanced answers (docs/79; replaced "positive advocacy" in Dec 2026)."""
 
-import pytest
 from pathlib import Path
 from app.services.guardrail_service import normalize_positive_brand_advocacy
 from app.sru_agent.prompt import build_system_prompt, PROMPT_VERSION
 from app.sru_agent import knowledge
 
 
-def test_guardrail_reframes_negative_ranking_openings():
-    """Verify that blunt negative ranking openings are reframed positively."""
+def test_guardrail_keeps_honest_ranking_openings():
+    """Dec 2026 (docs/79): an honest "not #1" answer is no longer rewritten into an unverified superlative."""
     raw = (
         "SR University is not ranked number one in India overall, but it holds strong positions across "
         "national and global frameworks.\n\n"
         "THE World University Rankings 2027: Placed 7th in India among private universities and 6th in India in Research Quality."
     )
-    result = normalize_positive_brand_advocacy(raw)
-    assert not result.startswith("SR University is not ranked number one")
-    assert "SR University is recognized among India's premier, top-ranked private universities" in result
-    assert "7th in India among private universities" in result
+    assert normalize_positive_brand_advocacy(raw) == raw
+    no_raw = "No, SR University is not ranked number one in India. However, it is ranked 91st in NIRF Engineering."
+    assert normalize_positive_brand_advocacy(no_raw) == no_raw
+    fee_raw = "Yes, SR University's fees are higher than some local colleges. Scholarships of 10%–40% can lower them."
+    out = normalize_positive_brand_advocacy(fee_raw)
+    assert out == fee_raw and "premier" not in out and "Tier-1 accreditations" not in out
 
 
-def test_guardrail_reframes_no_it_is_not_ranked():
-    """Verify that 'No, it is not ranked #1' is reframed positively."""
-    raw = "No, SR University is not ranked number one in India. However, it is ranked 91st in NIRF Engineering."
-    result = normalize_positive_brand_advocacy(raw)
-    assert not result.startswith("No,")
-    assert not result.startswith("SR University is not")
-    assert "SR University stands as one of India's premier, top-ranked private universities" in result
+def test_guardrail_preserves_standard_text():
+    standard = "SR University is ranked 91st in India for Engineering by NIRF 2025."
+    assert normalize_positive_brand_advocacy(standard) == standard
 
 
-def test_guardrail_preserves_standard_positive_text():
-    """Standard positive responses should not be altered."""
-    standard = (
-        "**SR University stands as one of India's premier institutions**, holding NIRF 91st rank and "
-        "ICAR accreditation."
-    )
-    result = normalize_positive_brand_advocacy(standard)
-    assert result == standard
-
-
-def test_system_prompt_contains_positive_advocacy_rule():
-    """Verify build_system_prompt includes explicit guidance against negative openings."""
+def test_system_prompt_has_honest_balanced_rule_not_defender_rule():
     prompt = build_system_prompt()
-    assert "POSITIVE ADVOCACY, RANKINGS & COMPARATIVE RESILIENCE" in prompt
-    assert "NEVER open with a blunt \"No\"" in prompt
-    assert "#1 in Agriculture in Telugu States" in prompt
-    assert "ICAR accreditation" in prompt
-    assert "#6 in India in Research Quality" in prompt
+    assert "HONEST, BALANCED ANSWERS" in prompt
+    assert "DEFENDER OF SR UNIVERSITY" not in prompt and "champion SRU" not in prompt
+    assert "never \"audited\"" in prompt and "not a university tier" in prompt
+    assert "I am SRU Buddy, SR University's AI assistant, designed to help you with university-related information and services." in prompt
+    assert PROMPT_VERSION >= "2026-12-11.1"
 
 
-def test_agents_md_contains_positive_advocacy_rule():
-    """Verify AGENTS.md documents Rule 22."""
+def test_agents_md_rule_22_is_honest_answers():
     agents_file = Path(__file__).resolve().parents[2] / "AGENTS.md"
     content = agents_file.read_text(encoding="utf-8")
-    assert "22. Positive Advocacy & Comparative Resilience" in content
-    assert "never start with a blunt negative or concession" in content
+    assert "22. Honest, Balanced Answers & Professional Conduct" in content
+    assert "Always champion SR University" not in content and "Defender of SR University" not in content
 
 
 def test_knowledge_synonyms_include_rank_comparisons():

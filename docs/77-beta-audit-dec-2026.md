@@ -103,18 +103,19 @@ found to over-count says so.
 | P0-2 | P0 | Management quota denied | this change |
 | P0-3 | P0 | Entrance test invented | this change (measure with the real model) |
 | P0-4 | P0 | Refund answer | this change (wording needs approval) |
-| P0-5 | P0 | Promotion in reply to abuse, reactions, greetings and unrelated questions | retrieval part in this change; prompt rule 4, `normalize_positive_brand_advocacy`, AGENTS.md rule 22: next change |
-| P0-6 | P0 | Unsupported placement claims ("audited", Microsoft / Amazon "on-campus") | next change |
-| P0-7 | P0 | Vulgar meanings explained, abuse not handled | next change |
-| P0-8 | P0 | Invalid names stored and used (server-side validation) | next change (on top of #107) |
+| P0-5 | P0 | Promotion in reply to abuse, reactions, greetings and unrelated questions | retrieval part in this change; prompt rule 4, `normalize_positive_brand_advocacy`, AGENTS.md rule 22: docs/79 |
+| P0-6 | P0 | Unsupported placement claims ("audited", Microsoft / Amazon "on-campus") | docs/79 |
+| P0-7 | P0 | Vulgar meanings explained, abuse not handled | docs/79 |
+| P0-8 | P0 | Invalid names stored and used (server-side validation) | abusive first message: docs/79; the rest: next change (on top of #107) |
 | P0-9 | P0 | Phone given at the contact gate turned into a callback | next change |
 | P0-10 | P0 | Roman Telugu "eee" locks the chat to B.Tech EEE | next change |
-| P0-11 | P0 | Identity line | next change |
+| P0-11 | P0 | Identity line | docs/79 |
 | P1-1 | P1 | Roman Hindi / script detection | later change |
 | P1-2 | P1 | "Couldn't verify" note after correct answers | later change |
 | P1-3 | P1 | Malformed citation markers | later change |
 | P1-4 | P1 | Repeated answers on a repeated question | later change |
 | P1-5 | P1 | Contact gate before the first answer (product decision, see docs/76) | needs a decision |
+| P1-6 | P1 | English answered in Roman Tamil: the Tamil marker list contains "than" (Tamil "thaan"), so "fees are higher than other colleges" is detected as Tamil (found while measuring docs/79) | later change (with P1-1) |
 | P2-1 | P2 | Long answers to short questions, unrequested callback offers | later change |
 | P2-2 | P2 | Chips and videos only when relevant (re-measure) | later change |
 | P3-1 | P3 | Knowledge metadata for every handbook section (category, effective date, approval status, superseded) | later change |

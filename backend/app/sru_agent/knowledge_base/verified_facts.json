@@ -1,5 +1,5 @@
 {
-  "version": "2027-28.3",
+  "version": "2027-28.4",
   "academic_year": "2027-28",
   "last_updated": "2026-12-11T10:00:00Z",
   "facts": [
@@ -163,12 +163,12 @@
       "fact_id": "fact.placements.packages_and_averages",
       "category": "placements",
       "academic_year": "2027-28",
-      "statement": "SR University maintains a 6 to 6.5 LPA average package across engineering disciplines, with top offers reaching ₹51 LPA (Microsoft, Batch 2025), ₹49.30 LPA (ServiceNow, Batch 2027), and ₹46.38 LPA (Amazon, Batch 2026).",
-      "source": "Center for Student Services and Placements (CSSP) Official Placement Audit 2025-2027",
-      "verification_status": "verified",
+      "statement": "As reported by SR University's Centre for Student Services and Placements (CSSP), the average package is 6 to 6.5 LPA across graduating engineering disciplines (6 LPA in the October 2026 admissions presentation, 6.5 LPA on the university website). The highest offers are ₹51 LPA (Microsoft, Batch 2025), ₹49.30 LPA (ServiceNow, Batch 2027) and ₹46.38 LPA (Amazon, Batch 2026), each listed by SRU as \"including internship\". SRU reports 1,300+ job offers (offers, not students placed) from 150+ recruiters. A median package, the number of students placed and an on-campus / off-campus split are not published.",
+      "source": "Career and placement policy handbook (05); official website facts (11); strengths handbook (12); October 2026 admissions presentation (10). Figures as reported by SR University, not independently audited.",
+      "verification_status": "university_reported",
       "valid_from": "2026-07-01",
       "valid_until": "2027-06-30",
-      "last_audited": "2026-11-22",
+      "last_audited": "2026-12-11",
       "metadata": {
         "average_lpa_min": 6.0,
         "average_lpa_max": 6.5,
@@ -190,7 +190,7 @@
             "batch": "2026"
           }
         ],
-        "short": "**Placements:** highest **₹51 LPA (Microsoft)** and **₹46.38 LPA (Amazon)**; 1,300+ offers from 150+ recruiters",
+        "short": "**Placements (as reported by SRU):** average **6 to 6.5 LPA**; highest **₹51 LPA (Microsoft)**; 1,300+ offers from 150+ recruiters",
         "tags": [
           "placement",
           "placements",
@@ -205,7 +205,12 @@
           "jobs"
         ],
         "aspect": "placements",
-        "priority": 9
+        "priority": 9,
+        "offers_not_students": true,
+        "median_published": false,
+        "students_placed_published": false,
+        "on_off_campus_split_published": false,
+        "top_offers_listed_including_internship": true
       }
     },
     {
