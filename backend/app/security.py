@@ -201,6 +201,45 @@ def require_session_id(session_id: str | None) -> str:
     return session_id  # type: ignore[return-value]
 
 
+# ------------------------------------------------------------------ response hardening ----
+
+# The API only returns data (JSON, the chat stream, ad images, CSV exports); nothing it sends is a page to run.
+API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+# The interactive API docs (development only) are real pages with scripts, so they keep the browser default.
+_DOCS_PATHS = ("/docs", "/redoc")
+# Data the student's browser reads with fetch(). No other site may load it as a script, image or style.
+_DATA_TYPES = ("application/json", "text/event-stream", "text/csv")
+
+
+def api_response_headers(path: str, content_type: str) -> list[tuple[str, str]]:
+    """Extra headers for one API response (security/SECURITY_REMAINING_RISKS.md R-05).
+
+    - Cache-Control: no-store, unless the route chose its own (ad images are cached for a year): profile,
+      language, recovery and conversation replies are personal, and no browser, proxy or CDN may keep a copy.
+    - Content-Security-Policy: nothing in an API reply may run, load or be framed, even if a reply is opened
+      directly in a tab or a stored text field were ever served as HTML.
+    - Cross-Origin-Resource-Policy: same-origin on data replies, so another site cannot pull them in with a
+      <script> or <img> tag. The chat page reads them with CORS-mode fetch, which this header does not affect.
+      Ad images stay loadable by the chat page on its own domain.
+    """
+    headers = [("Cache-Control", "no-store")]
+    if not path.startswith(_DOCS_PATHS):
+        headers.append(("Content-Security-Policy", API_CSP))
+    if content_type.startswith(_DATA_TYPES):
+        headers.append(("Cross-Origin-Resource-Policy", "same-origin"))
+    return headers
+
+
+# What a validation error may say about a refused request: where and why, never the value that was sent.
+_VALIDATION_FIELDS = ("type", "loc", "msg")
+
+
+def safe_validation_errors(errors) -> list[dict]:
+    """Pydantic errors without the submitted input or the rule's settings (a phone number, a name, a session id
+    or a pattern would otherwise come straight back in the 422 body)."""
+    return [{key: error[key] for key in _VALIDATION_FIELDS if key in error} for error in errors]
+
+
 # ------------------------------------------------------------------ AI usage limits ----
 
 from app.sru_agent import config as _agent_config

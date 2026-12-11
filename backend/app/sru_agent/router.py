@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,7 @@ from . import config, fees, memory
 from .agent import run_agent
 from app import security
 from app.security import SESSION_ID_PATTERN
+from app.api.v1.deps import get_session_id  # X-Session-Id header first, ?session_id= for older pages
 
 router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
 log = logging.getLogger("sru_agent")
@@ -401,7 +402,7 @@ class ProfileUpdate(BaseModel):
 
 
 @router.get("/profile")
-async def get_profile(session_id: str = Query(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)):
+async def get_profile(session_id: str = Depends(get_session_id)):
     """What the agent knows about this student (name, mobile number, course, marks).
     Settings > My details shows exactly this, so the chat and the settings cannot disagree."""
     return {"status": "ok", "profile": memory.public_profile(await memory.get_profile(session_id))}
@@ -431,7 +432,7 @@ async def update_profile(body: ProfileUpdate):
 
 
 @router.delete("/profile")
-async def forget_profile(session_id: str = Query(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)):
+async def forget_profile(session_id: str = Depends(get_session_id)):
     """Settings > Forget my details: the agent forgets this student. Saved callback / visit
     requests stay with the Admissions Office; say 'cancel my callback' in the chat to withdraw one.
     The language preferences are part of the profile, and their change history is deleted too (docs/75)."""
@@ -469,7 +470,7 @@ async def languages():
 
 @router.get("/language-preferences")
 async def get_language_preferences(
-        session_id: str = Query(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)):
+        session_id: str = Depends(get_session_id)):
     from . import language_turn
     return {"status": "ok", "preferences": language_turn.public(await memory.get_profile(session_id))}
 
@@ -550,7 +551,7 @@ async def fee_config():
 @router.get("/connect/{request_id}")
 async def counsellor_connect_status(
     request_id: str = Path(..., min_length=16, max_length=64, pattern=r"^[a-f0-9]+$"),
-    session_id: str = Query(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN),
+    session_id: str = Depends(get_session_id),
 ):
     """'Talk to a counsellor': the student's card polls this while it waits (v4.12.0). Only the student's own
     request; no full number."""
@@ -563,7 +564,7 @@ async def counsellor_connect_status(
 
 
 @router.get("/recovery-context", response_model=ConversationRecoveryContext)
-async def get_recovery_context(session_id: str = Query(..., min_length=16, max_length=64, pattern=SESSION_ID_PATTERN)):
+async def get_recovery_context(session_id: str = Depends(get_session_id)):
     """Retrieve structured recovery context for returning students."""
     from app.services import recovery_service
     return await recovery_service.get_recovery_context(session_id)
