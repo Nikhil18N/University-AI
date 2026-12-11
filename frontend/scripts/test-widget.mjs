@@ -223,7 +223,7 @@ function findIframe(node) {
   }
   return null;
 }
-const RENDER_HOST = "https://university-ai-companion.onrender.com";
+const RENDER_HOST = "https://srubuddy.onrender.com";
 const moved = mountWidget({}, { src: `${RENDER_HOST}/widget.js` });
 moved.win.SRUBuddy.open();
 const movedFrame = findIframe(moved.host);
