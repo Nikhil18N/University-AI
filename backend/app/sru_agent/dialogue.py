@@ -416,10 +416,13 @@ def _named(key: str) -> str:
     return p
 
 
-def _ask_aspect(key: str, state: dict, lead: str = "Sure! ") -> dict:
+def _ask_aspect(key: str, state: dict, lead: str = "Sure! ", overview: bool = False) -> dict:
+    """What to explore about one programme. With ``overview`` (or an "about" question) its key facts from the fee
+    circular come first: a programme picked from the programme list gets them whether it was tapped or typed."""
+    state.pop("catalogue", None)
     state.update(step="program_aspect", intent="explore", program=key)
     p = _named(key)
-    if _ABOUT_Q.search(_MESSAGE.get() or "") and program_overview(key):
+    if (overview or _ABOUT_Q.search(_MESSAGE.get() or "")) and program_overview(key):
         text = (program_overview(key) + f"\n\nWhat would you like to explore about {p} next: eligibility, fees, "
                                          f"curriculum, placements, faculty or labs?")
         return _ask(text, ["Eligibility", "Fees", "Placements", "Curriculum"], state)
@@ -874,10 +877,19 @@ def _explore_level_reply(level: str, state: dict) -> dict:
     text = (f"Here are SR University's **{word} programmes** for {card.get('academic_year') or 'the coming year'}, "
             "grouped by area. Tap one to see its eligibility, fees, curriculum and placements.")
     clean_state = {k: v for k, v in state.items() if k not in ("step", "intent", "topic", "goal")}
-    clean_state["level"] = card["level"]
+    # The list asks "which programme?": the student's next reply picks one, tapped or typed ("Cse").
+    clean_state.update(catalogue_state(card["level"]))
     # No "View PG / UG programmes" chip under the card: the card's own switch does that, and a second copy of it
     # below the card is the back-and-forth students complained about (Dec 2026).
     return _ask(text, ["Check my eligibility"], clean_state, cards=[card])
+
+
+def catalogue_state(level: str) -> dict:
+    """The dialogue state after the programme list (the programme_catalogue card) is shown, by this module or by the
+    model's show_programmes tool. The list asked "which programme?", so a reply that names one is read as a pick from
+    it - typed "Cse" gets the same answer as tapping B.Tech CSE, not an admissions push (Dec 2026 widget chat). The
+    question waits for the next reply only: a model-first turn about something else closes it (agent.py)."""
+    return {"level": level, "step": "program", "intent": "explore", "catalogue": True}
 
 
 # ------------------------------------------------------------------------------------------- decide()
@@ -972,9 +984,13 @@ def _decide(message: str, conv_state: dict, profile: dict, name: str | None = No
             if program_now:
                 goal = state.get("goal") or _goal_in(message)
                 if goal:
+                    state.pop("catalogue", None)
                     return _goal_reply(goal, program_now, message, state, profile)
                 if state.get("intent") == "join":
                     return _ask_goal(program_now, state)
+                if state.get("catalogue"):
+                    # picked from the programme list: its key facts, then what to explore next
+                    return _ask_aspect(program_now, state, lead="", overview=True)
                 return _ask_aspect(program_now, state, lead="Got it. ")
             if _generic_btech(message):
                 return _ask_branch(state.get("intent") or "join", state)

@@ -42,6 +42,9 @@ def _seen_video(v: dict, shown: set, topics: list, video_service) -> bool:
     return v.get("id") in shown or any(video_service._same_category(v.get("category") or "", t) for t in topics)
 
 
+_MONEY_TOPICS = {"fee", "fee_personal", "scholarship", "concessions", "eligibility", "transport"}
+
+
 async def _with_topic_videos(message: str, text: str, cards: list, session_id: str, conversation_id) -> list:
     """Attach up to 2 official SRU videos for informational topics, once per topic per chat. Video cards added by
     another path keep to the same rule unless the student asked for videos: never a video or a video topic the
@@ -92,6 +95,10 @@ async def _with_topic_videos(message: str, text: str, cards: list, session_id: s
         return cards
     state = await memory.get_conversation_state(session_id, conversation_id)
     if state.get("fee_intake", {}) and (state.get("fee_intake") or {}).get("waiting_for") not in (None, "done"):
+        return cards
+    if state.get("active_topic") in _MONEY_TOPICS and not explicit:
+        # the conversation is about fees / scholarships / eligibility: "sorry I meant BBA" changes the programme of
+        # that question; programme videos under the answer are not what was asked (Dec 2026)
         return cards
     topics = list(state.get("video_topics") or [])
     shown = set(state.get("videos_shown") or [])

@@ -206,7 +206,8 @@ def test_a_video_shown_before_is_not_shown_again():
 
 # ---- understanding the student ----------------------------------------------------------------------------------
 @pytest.mark.parametrize("message,captures", [
-    ("Tell me about the MBA programme", False), ("what is MBA?", False), ("MBA", True),
+    ("Tell me about the MBA programme", False), ("what is MBA?", False),
+    ("MBA", False),                  # a bare name from a student exploring: tell them about it, no admissions push
 ])
 def test_a_question_about_a_programme_is_not_choosing_it(message, captures):
     prog = fees.find_program("MBA")

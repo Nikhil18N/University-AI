@@ -202,12 +202,46 @@ def _overlaps(chip: str, message: str) -> bool:
     return sum(1 for w in words if w in msg) / len(words) >= 0.5
 
 
+# Parts of a programme's name that are not a programme by themselves ("B.Tech", "Hons", "& Engineering").
+_PROGRAMME_WORDS = (r"b\.?tech|m\.?tech|b\.?sc|m\.?sc|b\.?e|hons\.?|\(hons\.?\)|ug|pg|engineering|science|"
+                    r"computer|&|and|with|specialisation|specialization|cse|ece|eee|aiml|ai|ml|ds")
+_PROGRAMME_FOLLOW_UP_TOPICS = {"fee", "fee_personal", "scholarship", "eligibility", "concessions", "placements",
+                               "faculty", "hostel", "transport"}
+# Words a reply can carry around a programme name without asking anything new ("sorry, I meant BBA").
+_FOLLOW_UP_FILLER = {"sorry", "i", "meant", "mean", "for", "what", "about", "how", "and", "ok", "okay", "oh", "actually",
+                     "no", "not", "the", "a", "in", "of", "its", "it's", "is", "then", "instead", "please", "pls",
+                     "plz", "one", "course", "programme", "program", "degree", "branch", "also", "same", "sir", "madam"}
+
+
+def _only_names_a_programme(message: str) -> bool:
+    """True when the message names a programme and says nothing else of its own: a reply that changes the programme
+    of the question already being discussed, not a new question about the programme."""
+    from . import fees
+    msg = (message or "").strip()
+    if not msg or len(msg.split()) > 6 or not fees.find_program(msg):
+        return False
+    rest = []
+    for tok in re.findall(r"[a-z0-9.&'+]+", msg.lower()):
+        tok = tok.strip(".")
+        if not tok or tok in _FOLLOW_UP_FILLER:
+            continue
+        if re.fullmatch(_PROGRAMME_WORDS, tok, re.IGNORECASE) or fees.find_program(tok):
+            continue
+        rest.append(tok)
+    return not rest
+
+
 def topic_of(message: str, tools_used: list | None = None, active_topic: str | None = None) -> str:
     for t in tools_used or []:
         name = t.get("name") if isinstance(t, dict) else t
         if name in _TOOL_TOPIC and (not isinstance(t, dict) or t.get("status") in ("ok", "saved", "calculated")):
             return _TOOL_TOPIC[name]
     low = (message or "").lower()
+    if active_topic in _PROGRAMME_FOLLOW_UP_TOPICS and _only_names_a_programme(message):
+        # "sorry I meant BBA" / "for agriculture" / "what about MBA?" during a fee (or placements...) question
+        # changes the programme, not the question: the topic stays (Dec 2026: they were read as "programs" and got
+        # programme videos under a fee answer)
+        return active_topic
     if active_topic == "hostel" and re.search(r"\b(?:fee|fees|cost|how\s+much|charge|charges|rent|annual\s+fee)\b", low):
         if not re.search(r"\b(?:b\.?tech|m\.?tech|bba|mba|bca|mca|b\.?sc|course|branch|engineering|tuition)\b", low):
             return "hostel"

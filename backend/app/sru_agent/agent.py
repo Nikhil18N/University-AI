@@ -1899,12 +1899,11 @@ def _is_target_capture_turn(
     msg = (message or "").strip()
     if _NARROW_NON_TARGET_RE.search(msg):
         return False
-    if st.get("admission_intent") or _has_admission_intent(msg):
-        return True
-    # A crisp direct programme selection ("btech civil", "MBA", "B.Tech CSE AIML") also captures as target; a
-    # question about a programme ("Tell me about the MBA programme", "what is BBA?") does not: the student is
-    # exploring, not choosing (Dec 2026: it got Apply / WhatsApp cards and "Apply for MBA" chips).
-    return len(msg.split()) <= 6 and not _PROGRAMME_QUESTION_RE.search(msg)
+    # Only a student who said they want to join is choosing a programme to apply for. A bare programme name
+    # ("Cse", "MBA") from a student who is exploring means "tell me about it": answered about the programme,
+    # never "Secure your seat" with Apply / WhatsApp cards (Dec 2026 widget chat: "Cse" typed after the programme
+    # list got the admissions push; tapping the same programme did not).
+    return bool(st.get("admission_intent") or _has_admission_intent(msg))
 
 
 async def _sync_conversation_scope(
@@ -2702,9 +2701,11 @@ async def _run_turn(
         # The student asked something new instead of answering the bot's last question: that question is not
         # waiting any more (a fee evaluation in progress stays, with its "continue" chip).
         stale = {}
-        if (conv_state.get("dialogue") or {}).get("step") in ("topic_aspect", "program_aspect"):
-            # a "which aspect?" question; the admission journey's steps (programme, board, marks...) are kept
-            stale["dialogue"] = {k: v for k, v in (conv_state.get("dialogue") or {}).items() if k != "step"}
+        open_dlg = conv_state.get("dialogue") or {}
+        if open_dlg.get("step") in ("topic_aspect", "program_aspect") or open_dlg.get("catalogue"):
+            # a "which aspect?" question, or the programme list's "which programme?"; the admission journey's steps
+            # (programme, board, marks...) are kept
+            stale["dialogue"] = {k: v for k, v in open_dlg.items() if k not in ("step", "catalogue")}
         if conv_state.get("offer"):
             stale["offer"] = None
         if stale:
@@ -4761,6 +4762,12 @@ async def _run_turn(
                     cards[:] = [c for c in cards if c.get("type") not in ("programme_catalogue", "counsellor_choice",
                                                                          "programs_offered")]
                     cards.append(card)
+                    if card.get("type") == "programme_catalogue":
+                        # the list asks "which programme?" exactly as the Explore Programmes buttons do: the next
+                        # reply naming one ("Cse") is a pick from it, answered like a tap
+                        kept = {k: v for k, v in (conv_state.get("dialogue") or {}).items() if k == "asked_topics"}
+                        await set_state(dialogue={**kept, **dialogue.catalogue_state(card.get("level") or "ug")},
+                                        active_level=card.get("level"))
                 yield {"type": "tool", "name": call.name, "status": "done",
                        "result_status": result.get("status"),
                        "result": result if is_card_ready else None}

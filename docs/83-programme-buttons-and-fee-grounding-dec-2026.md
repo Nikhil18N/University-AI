@@ -33,6 +33,25 @@ Source: a real beta chat (stored only outside the repository; no student data he
 - The model gets the same card through the `show_programmes` tool (level from the tool argument, the message or the
   conversation; with no level it shows the UG / PG choice). The prompt says: show the buttons, never type the list.
 
+## A programme picked from the list, typed or tapped (production widget check, Dec 2026)
+In the widget, typing "Cse" under the UG list answered "Secure your seat for B.Tech CSE…" with Apply / WhatsApp
+cards and asked for marks; tapping the same programme did not. Two causes, both about reading the student:
+
+| Cause | Now |
+|---|---|
+| Nothing recorded that the list had asked "which programme?", so a typed reply went to the model as a new message | Showing the list (dialogue or `show_programmes`) saves `dialogue.catalogue_state(level)`: `step: "program"`, `intent: "explore"`, `catalogue: true`. A reply naming a programme answers that step (`_answers_open_step`), typed or tapped, and gets the programme's key facts from the fee circular (`program_overview`: specialisations, duration, eligibility, tuition, merit scholarship) and "What would you like to explore about … next?". A reply with a goal ("cse eligibility") answers that goal. The question waits for the next reply only: a model-first turn about something else closes it. |
+| `_is_target_capture_turn` read any short programme name ("Cse", "MBA") as choosing it to apply | Only a student who said they want to join (`admission_intent`, `_ADMISSION_INTENT_RE`) is choosing. A bare name from a student who is exploring means "tell me about it". |
+
+Two follow-ups of the same idea, found by the scenario harness (`evals/agentic`):
+- `followups.topic_of`: a reply that only names a programme ("sorry I meant BBA", "for agriculture", "what about
+  MBA?") during a fee, scholarship, eligibility, placements, faculty, hostel or transport question keeps that topic
+  (`_only_names_a_programme`); "Tell me about BBA" or "is BBA good" is still a programme question.
+- `flow_helpers._with_topic_videos`: no topic videos while the conversation is about fees, scholarships,
+  concessions, eligibility or transport, unless the student asks for videos.
+
+Tests: `tests/test_programme_list_pick.py` (typed and tapped picks, a pick with a goal, the question closing, the
+list shown by the model, admission intent, topic follow-ups), `tests/test_agentic_relevance.py`.
+
 ## A programme the student did not choose is never used (fee and eligibility)
 - `tools._program_grounded`: a programme the model passes to `calculate_fee` or `check_eligibility` is used only when
   the student named it (this message or an earlier one, including a button tap) or it is the programme this
@@ -59,4 +78,4 @@ Source: a real beta chat (stored only outside the repository; no student data he
   CSE on its own (one hostel card, no CSE card, the tool answers `component_only`).
 - `backend/tests/test_v419_tool_arg_grounding.py`: an unnamed `program_interest` is not saved.
 
-Prompt version 2026-12-11.2. App version 4.20.1-beta.1.
+Prompt version 2026-12-11.3 (target capture only on a stated wish to join). App version 4.20.1-beta.1.
