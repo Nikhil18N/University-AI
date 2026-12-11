@@ -32,7 +32,7 @@ except ImportError:
     genai = None
     types = None
 
-from . import affordability, ai_guard, config, details_forms, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, hostel, intents, knowledge, memory, responses, tools
+from . import affordability, ai_guard, config, details_forms, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fee_parts, fees, followups, hostel, intents, knowledge, memory, responses, tools
 from app.services import card_service, video_service
 from .lingo import localize as lingo_localize, normalize as lingo_normalize
 from . import campus_life, citations, conduct, language, names, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
@@ -936,9 +936,12 @@ async def _run_action(name: str, args: dict, ctx: dict, used: list, cards: list)
     return result
 
 
-def _tool_events(name: str, result: dict):
+def _tool_events(name: str, result: dict, show_card: bool = True):
+    """The tool's running / done events. The done event carries the result only when the chat should show it as a
+    card (the chat turns it into one); show_card=False for a fee asked in part (Dec 2026)."""
     label = tools.TOOLS[name][1] if name in tools.TOOLS else "Working"
-    card_ready = name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") and not result.get("already_saved")
+    card_ready = show_card and name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") \
+        and not result.get("already_saved")
     return [{"type": "tool", "name": name, "status": "running", "label": label},
             {"type": "tool", "name": name, "status": "done", "result_status": result.get("status"),
              "result": result if card_ready else None}]
@@ -1386,6 +1389,8 @@ def _starts_fee_evaluation(message: str, conv_state: dict) -> bool:
         return False   # "fees for all branches", "BBA and MBA fees": show the fees, don't start the steps
     if affordability.is_affordability_query(text):
         return False   # "I can't afford the fee": the affordability answer, not the evaluation steps again
+    if fee_parts.part_asked(text):
+        return False   # "what is the tuition fee?": that part is answered, not the whole evaluation (Dec 2026)
     if _DISCOUNT_ASK.search(text) and (fee_plan.infer_concession(text) or fee_plan.concessions_for_group(text)):
         return False   # "my brother studies at SRU, any discount?": that concession is the answer (v4.15.0)
     intake = conv_state.get("fee_intake") or {}
@@ -4429,6 +4434,8 @@ async def _run_turn(
     # Speculative 1-round tool execution: when a named-programme fee or faculty query is unambiguous,
     # pre-run the tool concurrently with retrieval so Gemini can answer in 1 round instead of 2.
     prefetched_fee = None
+    # Dec 2026: one part of the fee asked ("the tuition fee", "hostel fee"): that part only, no full fee card
+    fee_part = fee_parts.part_asked(message)
     speculative_single_round = False
     is_compare_q = bool(re.search(r"\b(?:vs\.?|v/s|versus|compare|comparison|difference\s+between|which\s+is\s+better)\b", message or "", re.I))
     if intake_decision and intake_decision["action"] == "calculate":
@@ -4495,6 +4502,8 @@ async def _run_turn(
         if details.get("no_entrance"):
             fee_note += "\nThe student has no JEE Main / EAPCET score."
         fee_note += (f"\nOfficial fee & scholarship calculator to mention: {fee_intake.FEE_PORTAL_URL}")
+        if fee_part:
+            fee_note += "\n" + fee_parts.scope_note(fee_part)
     prefetched_faculty = None
     if fac_result and fac_result.get("status") == "ok":
         prefetched_faculty = fac_result
@@ -4746,7 +4755,9 @@ async def _run_turn(
                     )
                 )
                 is_card_ready = (call.name in CARD_TOOLS and result.get("status") in ("calculated", "saved", "ok") and not result.get("already_saved")
-                                 and not is_bus_only_q)
+                                 and not is_bus_only_q and not (call.name == "calculate_fee" and fee_part))
+                if call.name == "calculate_fee" and fee_part and result.get("status") == "ok":
+                    result = {**result, "answer_scope": fee_parts.scope_note(fee_part)}
                 if call.name == "calculate_fee":
                     prefetched_fee = None  # the model asked for its own calculation: show that one
                     cards[:] = [c for c in cards if c.get("type") != "calculate_fee"]
@@ -4911,8 +4922,9 @@ async def _run_turn(
 
     if prefetched_fee:  # the model answered from the calculation the code had already done
         used.append({"name": "calculate_fee", "status": "ok", "is_action": False})
-        cards.append({"type": "calculate_fee", "data": prefetched_fee})
-        for ev in _tool_events("calculate_fee", prefetched_fee):
+        if not fee_part:   # one part asked: the answer gives that part; the full fee card is not added
+            cards.append({"type": "calculate_fee", "data": prefetched_fee})
+        for ev in _tool_events("calculate_fee", prefetched_fee, show_card=not fee_part):
             yield ev
 
     if prefetched_faculty:  # the model answered from the faculty profiles the code had found
