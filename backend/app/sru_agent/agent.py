@@ -32,7 +32,7 @@ except ImportError:
     genai = None
     types = None
 
-from . import affordability, ai_guard, config, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, hostel, intents, knowledge, memory, responses, tools
+from . import affordability, ai_guard, config, details_forms, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fees, followups, hostel, intents, knowledge, memory, responses, tools
 from app.services import card_service, video_service
 from .lingo import localize as lingo_localize, normalize as lingo_normalize
 from . import campus_life, citations, conduct, language, names, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
@@ -293,8 +293,9 @@ async def _counsellor_connect(message, session_id, conversation_id, profile, ctx
     name = str(profile.get("name") or "").strip()
     if not phone or len(name) < 2:
         await memory.update_conversation_state(session_id, conversation_id, pending_action="callback", pending_turns=0)
-        async for ev in _say("Sure! To connect you with a counsellor, please send your full name and 10-digit mobile "
-                             "number.", message, session_id, conversation_id, resume=False):
+        async for ev in _say("Sure! To connect you with a counsellor, please fill in your full name and 10-digit mobile "
+                             "number in the form below.", message, session_id, conversation_id, resume=False,
+                             cards=[details_forms.contact_form_card(profile, reason="callback")]):
             yield ev
         return
     masked = "******" + phone[-4:]
@@ -2464,6 +2465,11 @@ async def _run_turn(
             ctx["profile"] = profile
             natural_name = _natural_first_name(profile, history)
             message = gate_pending
+        elif existing_name and existing_phone and gate_pending:
+            # The details arrived through the contact form and the question came again with them (or the student
+            # asked something new): it is answered now, so a later "hi" does not repeat the old question.
+            conv_state["gate_pending"] = None
+            await memory.update_conversation_state(session_id, conversation_id, gate_pending=None)
         elif not (existing_name and existing_phone):
             if not only_details:
                 conv_state["gate_pending"] = message
@@ -2471,20 +2477,13 @@ async def _run_turn(
             # Remembered so the number given next is read as the answer to THIS question, not as a callback
             # request (docs/80, P0-9), and so a bare name sent next counts as the name.
             await memory.update_conversation_state(session_id, conversation_id, gate_asked=True)
-            bad_digits = len(re.sub(r"\D", "", bad_phone or ""))
-            if bad_phone and not existing_phone:
-                reply = (f"That number has {bad_digits} digits, so it doesn't look like a mobile number. "
-                         f"Please send your 10-digit mobile number"
-                         + (" and your full name." if not existing_name else ".")
-                         + (" I'll answer your question right after." if conv_state.get("gate_pending") else ""))
-            elif not existing_name and not existing_phone:
-                reply = ("Before I can help, please share your full name and 10-digit mobile number, and I'll take it "
-                         "from there.")
-            elif not existing_name:
-                reply = "May I have your full name first? Then I'll take care of that right away."
-            else:
-                reply = "May I have your 10-digit mobile number first? Then I'll take care of that right away."
-            async for ev in _say(reply, message, session_id, conversation_id, plain=True):
+            # Dec 2026: asked in the contact form, never in text. A browser that already holds the details sends
+            # them again by itself and repeats the question once (docs/85).
+            bad_digits = len(re.sub(r"\D", "", bad_phone or "")) if bad_phone and not existing_phone else 0
+            reply = details_forms.contact_gate_text(profile, bad_digits=bad_digits,
+                                                    pending=bool(conv_state.get("gate_pending")))
+            async for ev in _say(reply, message, session_id, conversation_id, plain=True,
+                                 cards=[details_forms.contact_form_card(profile)]):
                 yield ev
             return
 
@@ -4952,9 +4951,10 @@ async def _run_turn(
                      + f" on your number ending in {digits[-4:]}? Reply yes to confirm.")
         else:
             final = ("I have not saved anything yet. To ask the admissions team to call you about a "
-                     + ("campus visit, please send your full name and 10-digit mobile number. I can't book or confirm "
-                        "a visit myself."
-                        if is_visit else "callback, please send your full name and 10-digit mobile number."))
+                     + ("campus visit, please fill in your full name and 10-digit mobile number in the form below. "
+                        "I can't book or confirm a visit myself."
+                        if is_visit else "callback, please fill in your full name and 10-digit mobile number in the "
+                        "form below."))
     if saved_now:
         await clear_pending()
 
@@ -5073,6 +5073,12 @@ async def _run_turn(
             isinstance(c, dict) and c.get("type") == "get_contact_and_apply_links" for c in cards
         ):
             cards.append(provisional_contact_card)
+        # Dec 2026: a reply that asks for the name, number, board, marks or rank gets the form for it (details
+        # are entered in forms, never typed); only what is still unknown in this conversation is asked.
+        intake_now = (conv_state or {}).get("fee_intake") or {}
+        known_now = {**(ctx.get("profile") or profile or {}),
+                     **{k: intake_now[k] for k in fee_intake._ACADEMIC_FIELDS if intake_now.get(k) is not None}}
+        cards[:] = details_forms.forms_for_reply(final, cards, known_now)
     except Exception as card_err:
         log.warning("Could not generate contextual cards for agent: %s", card_err)
 

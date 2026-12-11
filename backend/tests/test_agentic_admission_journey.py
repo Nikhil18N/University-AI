@@ -252,15 +252,10 @@ async def test_17_18_19_scholarship_after_eligibility_reuses_everything():
     await _through_eligibility(s)
     done = await s.say("I want to know about the scholarship")
     text = done["answer"]
-    assert "Let's work out your scholarship for **B.Tech CSE**" in text
-    assert "Noted: 671/1000 (67.1%), MPC" in text                       # reused, not asked again
+    # Dec 2026: 671/1000 + MPC already say TS / AP Intermediate, completed: nothing is asked again
     assert "Which programme" not in text and "Which branch" not in text
-    assert _card(done, "counsellor_board_selection")                    # only the missing steps
-    # Only the missing details: board typed -> status only
-    nxt = await s.say("Telangana Intermediate (TSBIE)")
-    assert _card(nxt, "counsellor_stage_selection") and "marks" not in nxt["answer"].lower()
-    result = await s.say("Completed Intermediate (Passed out)")
-    assert "**15% scholarship**" in result["answer"]                     # 67.1% State Board slab
+    assert not _card(done, "counsellor_board_selection") and not _card(done, "counsellor_stage_selection")
+    assert "**15% scholarship**" in text                                 # 67.1% State Board slab
     assert s.model.calls == 0
 
 

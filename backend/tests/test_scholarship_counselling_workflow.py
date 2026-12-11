@@ -34,27 +34,43 @@ def test_counsellor_nothing_known_asks_one_step_at_a_time():
     assert res["cards"][0]["step_label"] == "Step 1 of 4" and res["cards"][0]["program"] == "btech_cse"
 
 
-def test_counsellor_reuses_marks_and_group_asks_only_the_missing_fields():
-    """After an eligibility check (marks + MPC known), only board and status are asked, one at a time."""
+def test_counsellor_reuses_marks_and_group_asks_nothing_the_marks_already_answer():
+    """Dec 2026: after an eligibility check (670/1000 + MPC known), the board and status are not asked: out of
+    1000 is a final TS / AP Intermediate score, so the scholarship is calculated straight away."""
     profile = {"raw_marks": 670.0, "max_marks": 1000.0, "percent": 67.0, "stream": "MPC", "program_interest": "btech_cse"}
     res = fee_intake.decide("I want to know about the scholarship for B.Tech CSE", profile=profile, intake={})
-    assert res["state"]["waiting_for"] == "board"
-    assert "Noted: 670/1000 (67%), MPC" in res["text"]
-    nxt = fee_intake.decide("Telangana Intermediate (TSBIE)", profile=profile, intake=res["state"])
-    assert nxt["state"]["waiting_for"] == "stage"
-    assert [c["type"] for c in nxt["cards"]] == ["counsellor_stage_selection"]
-    assert "marks" not in nxt["text"].lower()          # marks are not asked again
-    done = fee_intake.decide("Completed Intermediate (Passed out)", profile=profile, intake=nxt["state"])
-    assert done["action"] == "calculate" and done["args"]["percent"] == 67.0
+    assert res["action"] == "calculate" and res["args"]["percent"] == 67.0
+    assert res["state"]["board_key"] == "ts_state_board" and res["state"]["academic_stage"] == "completed"
+    assert res["state"]["board_label"] == "Telangana / AP State Board"
 
 
-def test_counsellor_only_board_missing_asks_board_alone():
-    profile = {"raw_marks": 900.0, "max_marks": 1000.0, "percent": 90.0, "academic_stage": "completed",
-               "stage_label": "Completed Intermediate (Passed out)"}
+def test_counsellor_marks_out_of_1000_never_ask_board_or_status():
+    profile = {"raw_marks": 900.0, "max_marks": 1000.0, "percent": 90.0}
+    res = fee_intake.decide("Calculate my scholarship for B.Tech CSE", profile=profile, intake={})
+    assert res["state"]["waiting_for"] == "stream"          # only the 10+2 group is left (B.Tech needs MPC)
+    assert [c["type"] for c in res["cards"]] == ["counsellor_choice"]
+    assert "which board" not in res["text"].lower() and "intermediate right now" not in res["text"].lower()
+    assert "Noted: 900/1000 (90%), Telangana / AP State Board" in res["text"]   # what it used, said once
+    assert "Step 4 of 4" in res["text"]
+
+
+def test_counsellor_first_year_marks_out_of_470_are_read_as_still_studying():
+    profile = {"raw_marks": 430.0, "max_marks": 470.0, "percent": 91.49, "stream": "MPC"}
+    res = fee_intake.decide("Calculate my scholarship for B.Tech CSE", profile=profile, intake={})
+    assert res["action"] == "calculate"
+    assert res["state"]["academic_stage"] == "2nd_year" and res["state"]["is_projected"] is True
+
+
+def test_counsellor_percentage_only_asks_board_alone():
+    """A percentage does not say which board (CBSE and state-board slabs differ): the board is asked once,
+    the status is not (a final percentage means Intermediate is completed)."""
+    profile = {"percent": 90.0, "stream": "MPC"}
     res = fee_intake.decide("Calculate my scholarship for B.Tech CSE", profile=profile, intake={})
     assert res["state"]["waiting_for"] == "board"
     assert [c["type"] for c in res["cards"]] == ["counsellor_board_selection"]
     assert "which board did you study under?" in res["text"]
+    done = fee_intake.decide("CBSE", profile=profile, intake=res["state"])
+    assert done["action"] == "calculate"
 
 
 def _marks_step(stage_text):

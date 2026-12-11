@@ -189,6 +189,35 @@ def get_max_marks(board_key: str | None, stage_key: str | None) -> int:
     return 100
 
 
+def infer_from_marks(known: dict) -> dict:
+    """The board and study stage that marks already given settle, so neither is asked after the marks (one
+    rule for every academic step, Dec 2026: "I have already entered marks, why ask if I completed 12th?").
+
+    Out of 1000: TS / AP Intermediate, completed. Out of 470: TS / AP Intermediate, still studying (1st-year
+    marks). Out of 45: IB. Any other final score means Intermediate is completed; a percentage alone does not
+    say which board (CBSE/ICSE and state boards have different scholarship slabs), so the board can still be
+    asked once."""
+    if known.get("percent") is None and known.get("raw_marks") is None:
+        return {}
+    try:
+        total = float(known.get("max_marks")) if known.get("max_marks") else None
+    except (TypeError, ValueError):
+        total = None
+    out: dict = {}
+    if not known.get("board"):
+        if total in (1000.0, 470.0):
+            out.update(board="state_board", board_key="ts_state_board", board_label="Telangana / AP State Board")
+        elif total == 45.0:
+            out.update(board="ib", board_key="ib", board_label="International Baccalaureate (IB)")
+    if not known.get("academic_stage"):
+        if total == 470.0:
+            out.update(academic_stage="2nd_year", stage_label="Intermediate 2nd Year (12th)", is_projected=True)
+        else:
+            out.update(academic_stage="completed", stage_label="Completed Intermediate (Passed out)",
+                       is_projected=False)
+    return out
+
+
 def get_marks_acknowledgment(
     score_str: str,
     percent: float,
@@ -1149,6 +1178,7 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
                 known["stage_label"] = "Completed Intermediate (Passed out)"
                 known["is_projected"] = False
 
+        known.update(infer_from_marks(known))
         has_board = bool(known.get("board"))
         has_stage = bool(known.get("academic_stage"))
         has_marks = bool(known.get("percent") is not None or known.get("raw_marks") is not None)
@@ -1261,7 +1291,8 @@ def _decide(message: str, profile: dict, intake: dict | None, first_name: str | 
         todo = missing + (["stream"] if needs_stream else [])
         if todo:
             step = todo[0]
-            n_total, n_now = len(sequence), sequence.index(step) + 1
+            # progress counts what is already known (marks given first: the board is "Step 3 of 4", not 1)
+            n_total, n_now = len(sequence), len(sequence) - len(todo) + 1
             step_label = f"Step {n_now} of {n_total}"
             opener = (f"Sure{name_bit}! Let's work out your scholarship for **{short}**. " if first_turn else "")
             if first_turn and have:

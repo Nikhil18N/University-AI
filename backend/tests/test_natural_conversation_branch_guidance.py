@@ -124,8 +124,9 @@ async def test_context_preservation_followup_scholarship():
     ans3 = done3["answer"]
     cards3 = done3.get("cards", [])
 
-    # Next step asks for academic stage, not marks
-    assert any(c.get("type") == "counsellor_stage_selection" for c in cards3) or "academic status" in ans3.lower()
+    # Dec 2026: 850 out of 1000 is a final TS/AP score, so the stage is not asked; only the 10+2 group is left
+    assert not any(c.get("type") == "counsellor_stage_selection" for c in cards3)
+    assert "which group did you take" in ans3.lower()
     assert "how many marks" not in ans3.lower()
 
 

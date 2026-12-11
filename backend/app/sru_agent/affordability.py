@@ -17,7 +17,7 @@ When a student mentions financial difficulty or high fees (e.g. "i can't afford 
 from __future__ import annotations
 
 import re
-from app.services.card_service import build_counsellor_level_card
+from app.services.card_service import build_counsellor_level_card, build_counsellor_marks_card
 from typing import Any
 
 from . import config, fees
@@ -138,8 +138,26 @@ def match_special_concession(message: str) -> dict | None:
     return best
 
 
+def _marks_form(prog_key: str | None) -> dict:
+    """The marks form for this step: marks are entered in the form, never asked for in text (Dec 2026)."""
+    card = build_counsellor_marks_card(max_marks=100, step_label="Step 1 of 2: Your marks",
+                                       title="What did you score in Intermediate / 10+2?",
+                                       subtitle="Enter your marks and the total they are out of (for example "
+                                                "870 out of 1000), or your percentage.")
+    card["max_marks"] = None   # any total: the student picks 1000, 470, 100...
+    if prog_key:
+        card["program"] = prog_key
+    return card
+
+
 def _extract_percent(message: str) -> float | None:
     """Extracts a percentage or score out of 1000 from message."""
+    frac = re.search(r"(\d{1,4}(?:\.\d+)?)\s*(?:/|out\s+of)\s*(\d{2,4})", (message or "").lower())
+    if frac:   # "430 out of 470" (the marks form), "870/1000"
+        got, total = float(frac.group(1)), float(frac.group(2))
+        if 0 < got <= total:
+            pct = round(got / total * 100, 2)
+            return pct if 35 <= pct <= 100 else None
     m = re.search(r"(\d{2,3}(?:\.\d+)?)\s*(?:%|percent|marks|\/1000)?", message.lower())
     if m:
         val = float(m.group(1))
@@ -235,12 +253,11 @@ def process_affordability_flow(
             f"{greeting_lead} At SR University, no deserving student is held back by financial constraints. "
             f"We offer generous merit scholarships (up to 40% tuition fee waiver) along with {_concession_count()} special-category "
             f"concessions, and fees are paid semester by semester.\n\n"
-            f"**Step 1 of 2: Academic Programme & Marks**\n"
-            f"Please select or tell me:\n"
-            f"1. Which **course / programme** are you planning to study (e.g. B.Tech CSE, BBA, BCA, MBA)?\n"
-            f"2. What are your **10+2 marks (%)** or entrance rank (JEE / EAPCET)?"
+            + ("**Step 1 of 2:** please enter your Intermediate / 10+2 marks in the form below."
+               if prog_key else "**Step 1 of 2:** which programme are you planning to study? Pick it below.")
         )
-        chips = ["B.Tech CSE", "B.Tech AI & Robotics", "B.Tech ECE", "BBA", "B.Sc Agriculture"] if level != "pg" else ["MBA", "MCA", "M.Tech"]
+        chips = [] if prog_key else (["B.Tech CSE", "B.Tech AI & Robotics", "B.Tech ECE", "BBA", "B.Sc Agriculture"]
+                                     if level != "pg" else ["MBA", "MCA", "M.Tech"])
 
         new_affordability = {
             "step": "awaiting_academics",
@@ -249,8 +266,8 @@ def process_affordability_flow(
         }
         return {
             "text": reply_text,
-            # v4.13.0: the programme's step card (the older consolidated form is no longer shown)
-            "cards": [] if prog_key else [build_counsellor_level_card(step_label="Preferred Programme")],
+            # one question at a time, answered in a form (Dec 2026): the programme first, then the marks
+            "cards": [_marks_form(prog_key)] if prog_key else [build_counsellor_level_card(step_label="Preferred Programme")],
             "suggestions": chips,
             "new_state": {**conv_state, "affordability_flow": new_affordability},
         }
@@ -270,10 +287,10 @@ def process_affordability_flow(
             # Re-prompt for marks
             prog_name = p_dict.get("name", detected_prog)
             text = (
-                f"Got it for **{prog_name}**! What are your Intermediate / 10+2 marks (%) or entrance rank?\n\n"
-                f"This will allow me to apply your merit scholarship (up to 40% waiver) before we check special concessions."
+                f"Got it for **{prog_name}**! Please enter your Intermediate / 10+2 marks in the form below, so I can "
+                f"apply your merit scholarship (up to 40% waiver) before we check special concessions."
             )
-            chips = ["90% marks", "85% marks", "80% marks", "75% marks", "EAPCET rank 15000"]
+            chips = []
             new_affordability = {
                 "step": "awaiting_academics",
                 "program": detected_prog,
@@ -281,7 +298,7 @@ def process_affordability_flow(
             }
             return {
                 "text": text,
-                "cards": [],
+                "cards": [_marks_form(detected_prog)],
                 "suggestions": chips,
                 "new_state": {**conv_state, "affordability_flow": new_affordability},
             }

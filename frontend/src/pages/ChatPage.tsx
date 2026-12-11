@@ -14,7 +14,7 @@ import {
 } from "../utils/messageActions";
 import { CalculatorIcon } from "../components/Icons";
 import { getSessionId, startFreshSession } from "../hooks/useSession";
-import { applyServerProfile, cleanPhone, forgetStudentDetails, keepContactOnly, readStudentDetails, syncStudentDetails } from "../utils/studentProfile";
+import { applyServerProfile, cleanPhone, forgetStudentDetails, keepContactOnly, readStudentDetails, saveStudentDetails, syncStudentDetails } from "../utils/studentProfile";
 import { deduplicateCards } from "../components/Cards";
 import type { AcademicFormPayload } from "../components/Cards";
 import { WELCOME_QUICK_ACTIONS } from "../data/welcomeQuickActions";
@@ -336,6 +336,8 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   const pendingSourceRef = useRef<"typed" | "button">("typed");
   // v4.17.1: a held question's reply target and the id of its message already on screen (contact form first)
   const pendingActionRef = useRef<MessageAction>({});
+  // docs/85: the question already sent again once after this browser re-saved its contact details (never twice)
+  const contactResentRef = useRef<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<{ id: string; preview: ReplyPreview } | null>(null);
   const [highlightMsgId, setHighlightMsgId] = useState<string | null>(null);
   // v4.17.1: after an edit, the button choices the student made after the edited message, replayed in order while
@@ -1009,6 +1011,34 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     await executeSendMessage(trimmed, false, form, source, action);
   }
 
+  /**
+   * docs/85: the server asked for the name and number (a contact_details_form card): details are entered in the
+   * contact form, never typed in the chat. When this browser already holds them (the server lost them, e.g. an
+   * earlier save failed), they are saved again and the question is sent again once, with no form at all.
+   */
+  function handleContactFormRequest(question: string, source: "typed" | "button", gateMsgId: string) {
+    const local = readStudentDetails();
+    const showForm = () => {
+      contactResentRef.current = null;
+      setPendingQuestion(question);
+      pendingQuestionRef.current = question;
+      pendingSourceRef.current = source;
+      pendingActionRef.current = {};
+      setShowInlineLeadForm(true);
+    };
+    if (!local?.name?.trim() || !cleanPhone(local.phone || "") || contactResentRef.current === question) {
+      showForm();
+      return;
+    }
+    contactResentRef.current = question;
+    saveStudentDetails(sessionIdRef.current, { name: local.name, phone: local.phone })
+      .then(() => {
+        setMessages((prev) => prev.filter((m) => m.id !== gateMsgId));
+        window.setTimeout(() => void executeSendMessage(question, true, undefined, source), 0);
+      })
+      .catch(() => showForm());
+  }
+
   async function executeSendMessage(
     text: string,
     skipAppendUserMsg = false,
@@ -1251,6 +1281,13 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 : m
             )
           );
+        }
+
+        // docs/85: name and number are asked with the contact form (or re-saved from this browser), never typed
+        if (finalCards.some((c: { type?: string }) => c?.type === "contact_details_form")) {
+          handleContactFormRequest(text, source, data.message_id || assistantMsgId);
+        } else {
+          contactResentRef.current = null;
         }
       },
       onError: (err) => {
