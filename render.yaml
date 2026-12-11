@@ -3,14 +3,13 @@
 # Only the frontend is described here. The backend (university-ai-luwe) was created in the Render dashboard and
 # stays managed there; a Blueprint never changes a service it does not list.
 #
-# First use: Render dashboard > New > Blueprint > this repository. Render asks for each value marked "sync: false":
-# copy them from the Vercel project (Settings > Environment Variables) so both sites build the same app.
-# Then add the new site's address to the backend's CORS_ORIGINS (docs/81, step 3).
+# The site exists: "srubuddy" (https://srubuddy.onrender.com), created on 11 Dec 2026 with these settings through the
+# Render API (docs/81). Do not apply this file as a new Blueprint: Render would create a second site. Change the live
+# site in the Render dashboard and keep this file the same, so the header test still compares the real settings.
 services:
   - type: web
     runtime: static
-    # The site's address is https://<name>.onrender.com when the name is free; Render shows the real one.
-    name: university-ai-companion
+    name: srubuddy
     rootDir: frontend
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
