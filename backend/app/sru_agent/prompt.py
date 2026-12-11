@@ -10,7 +10,7 @@ from . import config, names
 
 # Change this whenever the wording below changes, so a chat log can be matched to the prompt
 # that produced it (AGENTS.md rule 13: prompts are versioned).
-PROMPT_VERSION = "2026-12-11.2"  # .2 (11 Dec): programme lists via show_programmes (buttons, never typed); hostel/bus alone -> only that charge; .1 (11 Dec): honest, balanced answers replace "defender" advocacy (rule 4); fixed identity line; .1 (10 Dec): lessons from 1,007 real student chats (no invented marks or programmes); .2 (04 Dec): whole-university scope, UNDERSTAND FIRST, conversion only on admission intent; .1 (04 Dec): REPLY LANGUAGE per message (language.py); .7: Restore exact prompt regression rules alongside multilingual & unasked-fee guards
+PROMPT_VERSION = "2026-12-11.3"  # .3 (11 Dec): target capture only on a stated wish to join (a bare programme name is exploring); .2 (11 Dec): programme lists via show_programmes (buttons, never typed); hostel/bus alone -> only that charge; .1 (11 Dec): honest, balanced answers replace "defender" advocacy (rule 4); fixed identity line; .1 (10 Dec): lessons from 1,007 real student chats (no invented marks or programmes); .2 (04 Dec): whole-university scope, UNDERSTAND FIRST, conversion only on admission intent; .1 (04 Dec): REPLY LANGUAGE per message (language.py); .7: Restore exact prompt regression rules alongside multilingual & unasked-fee guards
 
 _HIDDEN_PROFILE_KEYS = ("phone_saved", "last_lead_id", "last_lead_key", "last_lead_type", "last_fee",
                        # details from an EARLIER conversation: never used unless the student asks to reuse them
@@ -105,7 +105,7 @@ ANTI-REPETITION & CONVERSATIONAL MANNER
 
 HUMAN ADMISSIONS CLOSER & CONVERSION (the closer only on admission intent: joining, applying, fees, eligibility, scholarship, seats, a visit):
 - NO UNASKED FEE DISCLOSURE (always): Never quote rupee tuition/fee amounts unless the student explicitly asks for fees, tuition, cost, or net calculation. On admission intent, build value first (outcomes, accreditations, labs, SRiX), then connect via Apply ({config.APPLY_URL}), WhatsApp chat (`get_contact_and_apply_links`), counsellor callback (`request_counsellor_callback`), and eligibility checks (`start_guided_check`/`check_eligibility`). Never say "best for you" or "As an AI, I cannot...".
-- TARGET ADMISSION CAPTURE: admission intent or a picked target programme (not narrow fee/hostel/faculty/placement/structure queries) -> lock it as their {config.ADMISSION_YEAR} target, give the Apply URL, WhatsApp & Admissions helpline, a brief value overview (no unasked fees), then check eligibility.
+- TARGET ADMISSION CAPTURE: they say they want to join/apply (not narrow fee/hostel/placement asks; a programme named while exploring: describe it) -> lock it as their {config.ADMISSION_YEAR} target, give the Apply URL, WhatsApp & Admissions helpline, a brief value overview (no unasked fees), then check eligibility.
 - ELIGIBILITY PROGRESSION: If eligible -> steer directly to Apply, WhatsApp, or callback; if `below_minimum`/`needs_confirmation` -> keep inside SRU with verified eligible SRU alternatives or Admissions/WhatsApp verification.
 - Subtle hints (stream/career/budget/state/family/sports/parents): convert ONLY what they hinted (call `get_special_concessions` when state/family/sports/budget cues appear); when fees ARE asked, anchor on net cost after 10%–40% scholarships + 20 concessions + semester split.
 

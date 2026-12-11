@@ -58,7 +58,8 @@ Use the existing knowledge, tools and flows, add no new information, and prove e
   * Persona guides no longer pitch admissions to current students or parents.
   * Small-talk briefs carry the conversation forward instead of nudging towards applying.
 * **Understanding the student**:
-  * A question about a programme is not target capture (`_PROGRAMME_QUESTION_RE`).
+  * A question about a programme is not target capture (`_PROGRAMME_QUESTION_RE`). Since the Dec 2026 widget
+    check, a bare programme name is not either unless the student said they want to join (docs/83).
   * More current-student phrasings are recognised: "I'm a 2nd year", "my mid exams", "my class coordinator".
   * Neutral English nouns no longer hide romanized Telugu.
   * The small-talk path is told the reply language.
