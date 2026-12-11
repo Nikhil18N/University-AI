@@ -411,11 +411,37 @@ def _attach_ignored(result: dict, ctx: dict) -> dict:
     return result
 
 
-def _resolve_context_program(args: dict, ctx: dict) -> tuple[str, str | None]:
-    """Resolve programme strictly from explicit tool arg, or safely from matching-level context."""
+def _program_grounded(key: str | None, ctx: dict) -> bool:
+    """True when the student chose this programme: named it in a message (or tapped its button), or it is the
+    programme this conversation / their saved details are already about.
+
+    Dec 2026 (real chat): "Hostel fees" made the model pass B.Tech CSE, which the student never mentioned. The CSE
+    fee card was shown next to the hostel table and CSE was saved as their programme, so later steps said "your
+    B.Tech CSE scholarship". A programme the model assumes is never used (the same rule as scores, P0-2)."""
+    if not key:
+        return True        # an unknown name is handled by the calculator (it asks which programme)
+    st = ctx.get("conv_state") or {}
+    p = ctx.get("profile") or {}
+    chosen = {fees.find_program(str(v)) for v in (st.get("active_program"), p.get("program_interest")) if v}
+    if key in chosen:
+        return True
+    said = [ctx.get("message") or ""] + [h.get("text", "") for h in (ctx.get("history") or [])
+                                         if h.get("role") == "user"]
+    return any(fees.find_program(t) == key for t in said if t)
+
+
+def _resolve_context_program(args: dict, ctx: dict, *, ground: bool = True) -> tuple[str, str | None]:
+    """Resolve programme strictly from explicit tool arg, or safely from matching-level context.
+    With ground=True (fee and eligibility: they show a card and save the programme), an explicit programme the
+    student never chose is dropped (see _program_grounded); course information may be looked up for any programme."""
     explicit = args.get("program")
     if explicit:
-        return explicit, fees.find_program(str(explicit))
+        key = fees.find_program(str(explicit))
+        if not ground or _program_grounded(key, ctx):
+            return explicit, key
+        _note_dropped(ctx, "fee_or_eligibility", "program", explicit)
+        ctx["program_not_chosen"] = True
+        args = {k: v for k, v in args.items() if k != "program"}
     p = ctx.get("profile") or {}
     st = ctx.get("conv_state") or {}
     active_level = st.get("active_level") or fees.said_study_level(ctx.get("message") or "")
@@ -445,11 +471,41 @@ def _level_unknown_program_result(ctx: dict) -> dict | None:
     }
 
 
+_COMPONENT_Q = re.compile(r"\b(?:hostel|hostal|mess|room|bus|transport)\b", re.I)
+
+
+def _component_only_result(args: dict, ctx: dict) -> dict | None:
+    """Hostel or bus charges asked on their own, with no programme chosen: those charges only, from the fee data
+    (no programme card, no assumed programme, never an invented room price)."""
+    if not (args.get("hostel") not in (None, "", "none") or args.get("transport")
+            or _COMPONENT_Q.search(ctx.get("message") or "")):
+        return None
+    d = fees.load_data()
+    hostel = d.get("hostel") or {}
+    elec = d["charges"]["electricity_deposit"]
+    return {
+        "status": "component_only",
+        "academic_year": d.get("academic_year"),
+        "hostel_per_year_with_meals": {fees.HOSTEL_LABELS[k]: fees.inr(v) for k, v in fees.hostel_per_year().items()},
+        "hostel_status": "Hostel room fees are not on the fee circular; the Admissions Office confirms them.",
+        "hostel_electricity_deposit_one_time": {"Non-AC": fees.inr(elec["non_ac"]), "AC": fees.inr(elec["ac"])},
+        "hostel_includes": hostel.get("includes"),
+        "bus_per_year": fees.inr(fees.charge_amount("bus")),
+        "note": "The student has not chosen a programme. Answer ONLY the charge they asked about (hostel or bus), "
+                "quoting these figures exactly; do not state any tuition or programme fee and do not assume a "
+                "programme. Offer to add it to a programme's fee if they tell you which programme.",
+    }
+
+
 async def tool_calculate_fee(args, ctx):
     p = ctx.get("profile") or {}
     st = ctx.get("conv_state") or {}
     prog_arg, prog_key = _resolve_context_program(args, ctx)
-    if not prog_key and not args.get("program"):
+    ctx.pop("program_not_chosen", None)
+    if not prog_key and not prog_arg:
+        component = _component_only_result(args, ctx)
+        if component:
+            return component
         scoped = _level_unknown_program_result(ctx)
         if scoped:
             return scoped
@@ -532,7 +588,8 @@ async def tool_check_eligibility(args, ctx):
     p = ctx.get("profile") or {}
     st = ctx.get("conv_state") or {}
     prog_arg, prog_key = _resolve_context_program(args, ctx)
-    if not prog_key and not args.get("program"):
+    ctx.pop("program_not_chosen", None)
+    if not prog_key and not prog_arg:
         scoped = _level_unknown_program_result(ctx)
         if scoped:
             return scoped
@@ -640,7 +697,7 @@ def _strip_unasked_fees(data: dict, ctx: dict | None, *, include_fees: bool = Fa
 
 
 async def tool_get_program_info(args, ctx):
-    prog_arg, prog_key = _resolve_context_program(args, ctx)
+    prog_arg, prog_key = _resolve_context_program(args, ctx, ground=False)
     if not prog_key and not args.get("program"):
         scoped = _level_unknown_program_result(ctx)
         if scoped:
@@ -698,6 +755,29 @@ async def tool_list_programs(args, ctx):
     return _strip_unasked_fees(fees.list_programs(level=level), ctx)
 
 
+async def tool_show_programmes(args, ctx):
+    """The student wants to see which programmes SRU offers: show them as a tappable card (the same card as the
+    Explore Programmes buttons), grouped by area of study. With no study level known, the UG / PG choice first."""
+    from app.services import card_service
+    ctx = ctx if isinstance(ctx, dict) else {}
+    st = ctx.get("conv_state") or {}
+    level = (args or {}).get("level")
+    if level not in ("ug", "pg"):
+        level = fees.said_study_level(ctx.get("message") or "") or st.get("active_level")
+    if level not in ("ug", "pg"):
+        ctx["programme_card"] = card_service.build_explore_level_card()
+        return {"status": "ask_level",
+                "note": "The student now sees two buttons: Undergraduate (UG) and Postgraduate (PG). In one short "
+                        "sentence, ask which level they are looking for. Do not list programmes."}
+    card = card_service.build_programme_catalogue_card(level)
+    ctx["programme_card"] = card
+    return {"status": "ok", "level": level, "academic_year": card.get("academic_year"),
+            "programme_count": card["count"], "areas": [g["label"] for g in card["groups"]],
+            "note": "The student now sees every programme of this level as tappable buttons grouped by these areas. "
+                    "Reply in one or two warm sentences that introduce the list (you may name the areas) and invite "
+                    "them to tap one. Do not list the programmes again and do not mention fees."}
+
+
 async def tool_search_university_info(args, ctx):
     if _knowledge_search is None:
         return {"status": "not_wired", "note": "Knowledge search is not connected yet. "
@@ -749,6 +829,14 @@ async def tool_remember_student_details(args, ctx):
                 {"percent": args.get("degree_percent")}, ctx, "remember_student_details", program_key=target_prog
             )["percent"]
             args["degree_percent"] = deg_ok if deg_ok == args.get("degree_percent") else None
+    if in_chat and args.get("program_interest") and not _program_grounded(
+            fees.find_program(str(args["program_interest"])), ctx):
+        # Dec 2026: a programme the student never named or chose is not saved either (it would make later fee
+        # steps say "your B.Tech CSE scholarship" to a student who never picked CSE)
+        _note_dropped(ctx, "remember_student_details", "program_interest", args["program_interest"])
+        ctx.setdefault("ignored_values", []).append("program_interest")
+        args["program_interest"] = None
+        target_prog = fees.find_program(str((ctx.get("profile") or {}).get("program_interest") or ""))
     name = (args.get("name") or "").strip()
     if in_chat and name and not all(part.lower() in said_lower for part in name.split()[:2]):
         _note_dropped(ctx, "remember_student_details", "name", name)
@@ -1171,6 +1259,15 @@ TOOLS = {
                        "asks about undergraduate or postgraduate programmes, or when they have not chosen a course.",
         "parameters_json_schema": _obj({"level": {"type": "string", "enum": ["ug", "pg"],
                                                   "description": "Optional study level filter: 'ug' or 'pg'."}})}),
+    "show_programmes": (tool_show_programmes, "Showing the programmes", {
+        "description": "Shows the student SR University's programmes of one study level as tappable buttons grouped by "
+                       "area. Call when the student wants to see, browse or explore which programmes or courses are "
+                       "offered (e.g. 'show me UG courses', 'what postgraduate programmes do you have', 'I want "
+                       "undergraduate courses'). Not for one named programme (get_program_info), a comparison "
+                       "(compare_programs) or a fee (calculate_fee).",
+        "parameters_json_schema": _obj({"level": {"type": "string", "enum": ["ug", "pg"],
+                                                  "description": "'ug' or 'pg' when the student said or implied it; "
+                                                                 "leave out when they did not."}})}),
     "search_university_info": (tool_search_university_info, "Searching university information", {
         "description": "Searches official SRU documents for anything that is NOT a fee calculation: "
                        "hostel rules, placements, documents, dates, transport, accreditation, refund policy, campus "
@@ -1382,6 +1479,7 @@ def select_tools_for_message(
     if _RE_VIDEO.search(text):
         add("get_university_videos")
     if _RE_PROGS.search(text):
+        add("show_programmes")      # "show me UG courses": the same programme buttons as Explore Programmes
         add("list_programs")
         add("get_program_info")
     elif _RE_DOMAIN_HINT.search(text):

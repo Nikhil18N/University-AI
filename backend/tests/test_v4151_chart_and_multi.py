@@ -166,40 +166,93 @@ def test_why_sru_videos_are_not_programme_specific():
     assert video_service.get_keyword_videos("why choose agriculture at sru", limit=2)[0]["category"] == "School of Agriculture"
 
 
-async def test_programme_overview_asks_ug_or_pg_and_lists_pdf_courses(model):
+async def test_programme_overview_asks_ug_or_pg_then_shows_tappable_programmes(model):
+    """Explore programmes: UG/PG buttons first, then one card of tappable programme buttons per level (Dec 2026:
+    the list came back as bullet text and the UG/PG chips looped). Names come from the fee data, never fees."""
+    from app.sru_agent import dialogue, fees, quick_facts
+
     out1 = await _chat(["Explore programs offered at SR University"])
     assert out1[0]["cards"] and out1[0]["cards"][0]["type"] == "counsellor_choice"
     labels = [opt["label"] for opt in out1[0]["cards"][0]["options"]]
     assert labels == ["Undergraduate (UG)", "Postgraduate (PG)"]
 
-    from app.sru_agent import dialogue, quick_facts
+    def catalogue(done):
+        cards = _cards(done, "programme_catalogue")
+        assert len(cards) == 1, done.get("cards")
+        return cards[0]
+
+    def names(card):
+        return [p["name"] for g in card["groups"] for p in g["programs"]]
 
     out_ug = await _chat(["Explore programs offered at SR University", "Undergraduate (UG)"])
+    ug = catalogue(out_ug[-1])
+    assert ug["level"] == "ug" and ug["count"] == len(names(ug)) >= 15
+    assert "B.Tech International Engineering Programme (IEP)" in names(ug)
+    assert "B.Sc in Hospitality and Event Management" in names(ug)
+    assert "B.Des (Design)" in names(ug)
+    assert not any(n.startswith(("M.Tech", "MBA", "MCA", "M.Sc")) for n in names(ug))
+    assert ug["switch"]["message"] == "View PG programmes"
+    # The reply text is a short lead-in: the programmes are buttons, never typed out as bullets
     ug_text = out_ug[-1]["answer"]
-    assert "Undergraduate (UG) Programmes" in ug_text
-    assert "BTech CSE (AIML, Data Science, Cyber Security, Robotics and Automation, Quantum AI)" in ug_text
-    assert "B.Tech IEP" in ug_text
-    assert "BSc in Hospitality and Event Management" in ug_text
-    assert "B.Des (Design)" in ug_text
-    assert "₹" not in ug_text
-    assert "MTech" not in ug_text
+    assert "undergraduate programmes" in ug_text and "•" not in ug_text and "₹" not in ug_text
+    assert "B.Tech Civil Engineering" not in ug_text
 
     out_pg = await _chat(["Explore programs offered at SR University", "Postgraduate (PG)"])
-    pg_text = out_pg[-1]["answer"]
-    assert "Postgraduate (PG) Programmes" in pg_text
-    assert "MBA (Finance, Operations, HR, Business Analytics, Marketing)" in pg_text
-    assert "MCA" in pg_text
-    assert "MTech (" in pg_text
-    assert "MSc (" in pg_text
-    assert "MBA in Agri Business Management" in pg_text
-    assert "₹" not in pg_text
-    assert "BTech" not in pg_text
+    pg = catalogue(out_pg[-1])
+    assert pg["level"] == "pg"
+    assert "MCA" in names(pg) and "MBA in Agri Business Management" in names(pg)
+    assert any(n.startswith("M.Tech (") for n in names(pg)) and any(n.startswith("M.Sc (") for n in names(pg))
+    assert not any(n.startswith(("B.Tech", "BBA", "BCA", "B.Sc")) for n in names(pg))
+    assert pg["switch"]["message"] == "View UG programmes"
 
-    # Switching directly via chip also works without restarting
+    # Every button sends a name the bot resolves back to that exact programme
+    for card in (ug, pg):
+        for g in card["groups"]:
+            for p in g["programs"]:
+                assert fees.find_program(p["name"]) == p["key"], p
+    # No fees anywhere in the card
+    assert "₹" not in str(ug) and "₹" not in str(pg)
+
+    # Switching directly via the chip also works without restarting
     switch = dialogue.decide("View PG programmes", {"dialogue": {}}, {})
-    assert switch and "MBA in Agri Business Management" in switch["text"] and "₹" not in switch["text"]
+    assert switch and any(c.get("type") == "programme_catalogue" and c["level"] == "pg" for c in switch["cards"])
 
     assert quick_facts.answer("courses for bipc students").text.startswith("With **BiPC**")
+
+
+async def test_ug_pg_switch_does_not_loop_or_repeat(model):
+    """UG -> PG -> UG -> PG: each tap shows that level's card again, never "As I shared just above"."""
+    out = await _chat(["Explore programmes", "Undergraduate (UG)", "View PG programmes", "View UG programmes",
+                       "View PG programmes"])
+    levels = [c["level"] for done in out[1:] for c in _cards(done, "programme_catalogue")]
+    assert levels == ["ug", "pg", "ug", "pg"]
+    for done in out[1:]:
+        assert "shared just above" not in done["answer"] and "same as my answer" not in done["answer"]
+
+
+@pytest.mark.parametrize("message,level", [
+    ("Explore UG programmes", "ug"), ("Explore PG programs", "pg"), ("explore undergraduate programmes", "ug"),
+    ("Explore postgraduate courses", "pg"),
+])
+def test_explore_with_a_level_goes_straight_to_that_card(message, level):
+    from app.sru_agent import dialogue
+    out = dialogue.decide(message, {"dialogue": {}}, {})
+    assert out and [c["level"] for c in out["cards"] if c.get("type") == "programme_catalogue"] == [level]
+
+
+async def test_show_programmes_tool_returns_a_card_and_never_a_typed_list():
+    from app.sru_agent import tools
+    ctx = {"session_id": "t-show-progs", "message": "show me the PG courses", "conv_state": {}}
+    res = await tools.tool_show_programmes({}, ctx)
+    assert res["status"] == "ok" and res["level"] == "pg" and res["programme_count"] >= 4
+    assert ctx["programme_card"]["type"] == "programme_catalogue" and ctx["programme_card"]["level"] == "pg"
+    assert "₹" not in str(res)
+
+    ctx = {"session_id": "t-show-progs", "message": "what courses do you have", "conv_state": {}}
+    res = await tools.tool_show_programmes({}, ctx)
+    assert res["status"] == "ask_level" and ctx["programme_card"]["type"] == "counsellor_choice"
+
+    assert "show_programmes" in tools.select_tools_for_message("which programmes are offered at SRU")
 
 
 @pytest.mark.parametrize("question,expected", [

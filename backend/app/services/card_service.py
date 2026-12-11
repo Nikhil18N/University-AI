@@ -1438,6 +1438,75 @@ def build_specialisation_card(program_key: str, step_label: str = "Choose a Spec
     }
 
 
+# Areas of study for the programme catalogue card. Every programme comes from the fee circular data (fees.json); an
+# area only groups them. A programme the circular adds later and no area names is still shown, under "More programmes".
+_CATALOGUE_AREAS = {
+    "ug": (
+        ("Engineering (B.Tech)", lambda k: k.startswith("btech_")),
+        ("Computing & Sciences", lambda k: k in ("bca", "bsc_cs", "bsc_maths_ai", "bsc_physics", "bsc_chemistry")),
+        ("Agriculture", lambda k: k == "bsc_agri"),
+        ("Business, Hospitality & Commerce", lambda k: k in ("bba", "bba_specialised", "bsc_hospitality", "bcom")),
+        ("Design", lambda k: k == "bdes"),
+    ),
+    "pg": (
+        ("Engineering & Technology", lambda k: k == "mtech"),
+        ("Computer Applications", lambda k: k == "mca"),
+        ("Management", lambda k: k in ("mba", "mba_agri")),
+        ("Sciences & Agriculture", lambda k: k == "msc"),
+    ),
+}
+LEVEL_VIEW_MESSAGE = {"ug": "View UG programmes", "pg": "View PG programmes"}
+
+
+def build_explore_level_card() -> dict:
+    """Explore Programmes, first question: Undergraduate or Postgraduate (the click sends the option's label)."""
+    return {
+        "type": "counsellor_choice",
+        "step_label": "Explore Programmes",
+        "title": "Which study level are you looking for?",
+        "subtitle": "Choose Undergraduate (UG) or Postgraduate (PG) to view the programmes offered at SR University.",
+        "options": [
+            {"key": "ug", "label": LEVEL_UG_LABEL,
+             "desc": "After 10+2 / Intermediate: Engineering, Computing, Agriculture, Business, Design & Sciences"},
+            {"key": "pg", "label": LEVEL_PG_LABEL,
+             "desc": "After graduation: Engineering, Computer Applications, Management & Sciences"},
+        ],
+    }
+
+
+def build_programme_catalogue_card(level: str) -> dict:
+    """Every SR University programme of one study level (UG or PG) as buttons, grouped by area of study.
+
+    A tap sends the programme's official name, which the chat answers with that programme's next step (eligibility,
+    fees, curriculum, placements). ``switch`` shows the other level. No fees: the student asked what is offered."""
+    level = "pg" if level == "pg" else "ug"
+    f = _fees()
+    data = f.load_data()
+    keys = [k for k, p in data["programs"].items() if p.get("level", "ug") == level]
+    groups, used = [], set()
+    for label, belongs in _CATALOGUE_AREAS[level]:
+        mine = [k for k in keys if belongs(k)]
+        if mine:
+            used.update(mine)
+            groups.append({"label": label, "programs": [{"key": k, "name": data["programs"][k]["name"]} for k in mine]})
+    rest = [k for k in keys if k not in used]
+    if rest:
+        groups.append({"label": "More programmes",
+                       "programs": [{"key": k, "name": data["programs"][k]["name"]} for k in rest]})
+    other = "pg" if level == "ug" else "ug"
+    return {
+        "type": "programme_catalogue",
+        "level": level,
+        "academic_year": data.get("academic_year"),
+        "title": "Undergraduate (UG) programmes" if level == "ug" else "Postgraduate (PG) programmes",
+        "subtitle": "Tap a programme to see its eligibility, fees, curriculum and placements.",
+        "count": len(keys),
+        "groups": groups,
+        "switch": {"level": other, "label": "Postgraduate (PG)" if other == "pg" else "Undergraduate (UG)",
+                   "message": LEVEL_VIEW_MESSAGE[other]},
+    }
+
+
 def build_counsellor_program_card(selected_program: str | None = None, step_label: str = "Step 1: Preferred Programme",
                                   level: str | None = None) -> dict:
     """Programme selection card. With `level` ("ug" / "pg") only that level's programmes are listed."""
