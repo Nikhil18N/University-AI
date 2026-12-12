@@ -442,7 +442,7 @@ async def update_profile(body: ProfileUpdate):
 
 @router.delete("/profile")
 async def forget_profile(session_id: str = Depends(get_session_id)):
-    """Settings > Forget my details: the agent forgets this student. Saved callback / visit
+    """The 'Not {name}?' link on the welcome-back card: the agent forgets this student. Saved callback / visit
     requests stay with the Admissions Office; say 'cancel my callback' in the chat to withdraw one.
     The language preferences are part of the profile, and their change history is deleted too (docs/75)."""
     await memory.clear_profile(session_id)

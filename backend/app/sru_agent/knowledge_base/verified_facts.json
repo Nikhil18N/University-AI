@@ -1,7 +1,7 @@
 {
-  "version": "2027-28.4",
+  "version": "2027-28.5",
   "academic_year": "2027-28",
-  "last_updated": "2026-12-11T10:00:00Z",
+  "last_updated": "2026-12-12T11:00:00Z",
   "facts": [
     {
       "fact_id": "fact.rankings.the_2027_research",
@@ -38,16 +38,16 @@
       "fact_id": "fact.rankings.icar_accreditation",
       "category": "rankings",
       "academic_year": "2027-28",
-      "statement": "SR University is the 1st private university across the Telugu States (Telangana and Andhra Pradesh) to earn coveted ICAR accreditation for its School of Agricultural Sciences.",
-      "source": "Indian Council of Agricultural Research (ICAR) Accreditation Order",
+      "statement": "SR University's School of Agriculture and its B.Sc. (Hons.) Agriculture programme are accredited by the Indian Council of Agricultural Research (ICAR). SR University is the 1st private university in Telangana and Andhra Pradesh to achieve ICAR accreditation at both the school and the programme level. The accreditation was granted by ICAR's National Agricultural Education Accreditation Board (NAEAB) and is valid for five years from 16 March 2026. It is an accreditation, not a ranking.",
+      "source": "ICAR National Agricultural Education Accreditation Board (NAEAB), as reported by Telangana Today, Deccan Chronicle and The Hindu (2026)",
       "verification_status": "verified",
-      "valid_from": "2024-01-01",
-      "valid_until": "2029-12-31",
-      "last_audited": "2026-11-22",
+      "valid_from": "2026-03-16",
+      "valid_until": "2031-03-15",
+      "last_audited": "2026-12-12",
       "metadata": {
         "scope": "Telangana & Andhra Pradesh",
-        "field": "Agricultural Sciences",
-        "short": "**ICAR accredited** School of Agriculture — the **first private university in Telangana and Andhra Pradesh** to achieve it",
+        "field": "Agriculture",
+        "short": "**ICAR accredited** School of Agriculture and B.Sc. (Hons.) Agriculture — the **first private university in Telangana and Andhra Pradesh** with ICAR accreditation at both levels",
         "tags": [
           "icar",
           "agriculture",
@@ -55,10 +55,19 @@
           "accredited",
           "first",
           "telugu",
-          "agri"
+          "agri",
+          "naeab",
+          "bsc",
+          "validity"
         ],
         "aspect": "accreditation",
-        "priority": 8
+        "priority": 8,
+        "granted_by": "National Agricultural Education Accreditation Board (NAEAB), ICAR",
+        "accredited": [
+          "School of Agriculture",
+          "B.Sc. (Hons.) Agriculture"
+        ],
+        "announced": "2026-04-14 (university announcement, as reported by The Hindu)"
       }
     },
     {

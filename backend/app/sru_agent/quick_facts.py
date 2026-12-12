@@ -80,8 +80,9 @@ def _backlogs(message: str) -> QuickAnswer:
 def _naac(message: str) -> QuickAnswer:
     return QuickAnswer(
         "The accreditations in the verified facts I use are: **NBA Tier-I** for the B.Tech programmes (CSE, ECE, "
-        "EEE, ME, CE), **ICAR** accreditation for the School of Agriculture (the first private university in "
-        "Telangana and Andhra Pradesh to get it) and **UGC 2(f)** recognition under the TS Private Universities "
+        "EEE, ME, CE), **ICAR** accreditation for the School of Agriculture and its B.Sc. (Hons.) Agriculture "
+        "programme (the first private university in Telangana and Andhra Pradesh to get it at both levels) and "
+        "**UGC 2(f)** recognition under the TS Private Universities "
         "Act 2018, with **NIRF 91st in Engineering**.\n\n"
         f"For SRU's current NAAC grade, please check with the Admissions Office ({_phone()}).",
         ["Rankings", "Why choose SRU?", "Talk to a counsellor"])
