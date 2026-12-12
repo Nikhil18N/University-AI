@@ -68,7 +68,10 @@ async def _conv_lock(key: str):
     _conv_lock_users[key] = _conv_lock_users.get(key, 0) + 1
     try:
         async with lock:
-            yield
+            # and across server instances when there are several (docs/91): two quick messages of one conversation
+            # can reach different instances, and each turn reads and writes the conversation's state
+            async with memory.shared_lock(f"conv:{key}"):
+                yield
     finally:
         left = _conv_lock_users.get(key, 1) - 1
         if left > 0:
@@ -263,7 +266,8 @@ async def agent_stream(req: AgentRequest, request: Request = None):
                 pass  # Fall back to req.conversation_id
 
         lock_key = conv_id or req.session_id
-        async with _conv_lock(lock_key):
+        # several instances: one turn of a conversation at a time everywhere, each key read from Redis once (docs/91)
+        async with _conv_lock(lock_key), memory.turn_reads():
             if await _client_disconnected(request):
                 return
 

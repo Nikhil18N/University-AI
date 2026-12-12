@@ -192,7 +192,10 @@ async def lifespan(fastapi_app: FastAPI):
         r = getattr(fastapi_app.state, "redis", None)
         if r is not None:
             try:
-                acquired = await r.set("sru:startup_seed_lock", "1", nx=True, ex=300)
+                # one seeding per machine: workers on one machine share its search index, but every instance has
+                # its own index, so one instance must not skip seeding because another seeded its own (docs/91)
+                import socket
+                acquired = await r.set(f"sru:startup_seed_lock:{socket.gethostname()}", "1", nx=True, ex=300)
                 if not acquired:
                     logger.info("Another worker holds startup_seed_lock; skipping duplicate vector seeding.")
                     return
