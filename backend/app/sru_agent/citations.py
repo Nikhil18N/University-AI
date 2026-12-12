@@ -31,11 +31,16 @@ CITE_RULE = ("Each passage has an id. After a sentence that uses a passage, add 
 INSUFFICIENT_NOTE = ("I couldn't verify this in SR University's official sources, so please confirm it with the "
                      "Admissions Office (833 100 3030).")
 
-_ID = r"P[0-9a-f]{4}"
+# Dec 2026 (11 Dec chat export): students saw "[Pa4253]" (the model copies the "a" of the example id "Pa3f1" in
+# CITE_RULE onto a real id such as "P4253"), "[fee_policy_2027_28.json]" (the fee data file) and tool names such as
+# "[find_faculty]" or "[need_marks]". All of these are ids too: never shown, never a source on their own.
+_ID = r"P[0-9a-f]{4,6}"
 _FACT_ID = r"fact(?:\.[a-z0-9_]+)+"
-_FILE_REF = r"[a-z0-9][a-z0-9_.-]*\.md"
-_ANY_ID = rf"(?:{_ID}|{_FACT_ID}|{_FILE_REF})"
-_ANY_MARKER = re.compile(rf"[ \t]?\[(?:source:\s*)?({_ANY_ID}(?:\s*[,;|]\s*(?:source:\s*)?{_ANY_ID})*)\]",
+_FILE_REF = r"[a-z0-9][a-z0-9_.-]*\.(?:md|json|txt|csv|ya?ml|docx?|pdf)"
+_TOOL_REF = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+"          # a tool or status name: snake_case with at least one "_"
+_ANY_ID = rf"(?:{_ID}|{_FACT_ID}|{_FILE_REF}|{_TOOL_REF})"
+# "(?!\()": the text of a markdown link ("[apply_online](https://...)") is never a marker.
+_ANY_MARKER = re.compile(rf"[ \t]?\[(?:source:\s*)?({_ANY_ID}(?:\s*[,;|]\s*(?:source:\s*)?{_ANY_ID})*)\](?!\()",
                          re.IGNORECASE)
 _MARKER = _ANY_MARKER
 # What may follow an unfinished "[" at the end of the live text ("[P3f", "[fact.rank", "[12_strengths_fa",
@@ -248,8 +253,11 @@ def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> 
     contradicted: list[tuple[str, str, str]] = []
     supported = 0
     for sentence, ids in parts:
-        if ids:
-            pool = [c for i in ids for c in by_id.get(i, [])]
+        # an id the model mistyped ("Pa4253" for "P4253") still names its passage; a tool name or a data file
+        # names none, and the sentence is then matched like a sentence without an id
+        named = [c for i in ids for c in (by_id.get(i) or by_id.get(_untyped(i), []))]
+        if named:
+            pool = named
         elif _latin(sentence):
             pool = [c for c in candidates if len(_words(sentence) & _words(c.get("text", ""))) >= 3]
         else:
@@ -264,7 +272,7 @@ def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> 
             else:
                 misses.append((sentence[:120], cand.get("passage_id", ""), why))
         rejected.extend(misses)
-        if ids and pool and not hit:
+        if named and not hit:
             # the model named a source for this sentence and none of the named sources supports it
             contradicted.extend(m for m in misses if m[2] in _CONTRADICTIONS)
         supported += int(hit)
@@ -279,6 +287,11 @@ def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> 
             break
     return {"answer": strip_markers(answer_with_markers).strip(), "sources": sources, "supported": supported,
             "rejected": rejected, "marked": marked, "contradicted": contradicted}
+
+
+def _untyped(i: str) -> str:
+    """"pa4253" -> "p4253": the model sometimes copies the "a" of the example id "Pa3f1" onto a real id."""
+    return "p" + i[2:] if len(i) == 6 and i.startswith("pa") else i
 
 
 _CONTRADICTIONS = ("the source says the opposite", "amount/date/time not in the source", "different day")

@@ -84,6 +84,39 @@ def test_ids_are_never_shown_while_streaming():
     assert citations.strip_markers(f"Open [{LIB_ID}] daily [{LIB_ID}, {FEE_ID}].") == "Open daily."
 
 
+@pytest.mark.parametrize("raw,shown", [
+    # seen by students in the 11 Dec 2026 chat export
+    ("Annual tuition is ₹3,40,000 [fee_policy_2027_28.json].", "Annual tuition is ₹3,40,000."),
+    ("4-sharing, Non-AC | ₹1,15,000 | ₹5,000 [Pa4253] |", "4-sharing, Non-AC | ₹1,15,000 | ₹5,000 |"),
+    ("All rooms include 4 daily meals [Pa4253, Pa835d].", "All rooms include 4 daily meals."),
+    ("The department is led by the Dean [find_faculty] and the HoD [find_faculty].",
+     "The department is led by the Dean and the HoD."),
+    ("Please share your marks [need_marks].", "Please share your marks."),
+    ("45% is below the 55% minimum [check_eligibility].", "45% is below the 55% minimum."),
+    ("Ranked #6 [fact.rankings.the_2027_research, 12_strengths_faculty_and_visits_nov2026.md].", "Ranked #6."),
+])
+def test_source_tags_and_tool_names_are_never_shown(raw, shown):
+    assert citations.strip_markers(raw) == shown
+
+
+@pytest.mark.parametrize("text", [
+    "[Apply Online](https://apply.sru.edu.in) or [apply_online](https://apply.sru.edu.in)",
+    "Visit [sru.edu.in] today",
+    "> [!NOTE]\n> Fees are per year.",
+    "See the [Admissions page] and [Profile] for [ Resistor ] details, page [P12].",
+])
+def test_links_and_ordinary_brackets_stay(text):
+    assert citations.strip_markers(text) == text
+
+
+def test_a_mistyped_id_still_names_its_passage_and_a_tool_name_falls_back_to_matching():
+    typo = "Pa" + LIB_ID[1:]                         # "P3f1c" written as "Pa3f1c"
+    sel = _sel(f"The library closes at 6 PM on Sunday evenings [{typo}].")
+    assert [s["title"] for s in sel["sources"]] == [LIB_TITLE] and "[" not in sel["answer"]
+    sel = _sel("On Sunday evenings the library closes at 6 PM [find_faculty].")
+    assert [s["title"] for s in sel["sources"]] == [LIB_TITLE] and sel["answer"].endswith("6 PM.")
+
+
 # ---- through the agent: generation -> final answer -> done event --------------------------------------------------
 class FakeModel:
     def __init__(self, reply):
