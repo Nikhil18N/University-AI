@@ -140,7 +140,7 @@ here. Nothing on Render / Vercel / the database could be checked (no access), so
 | SEC-19 | Low | **CI workflow** has no `permissions:` block (inherits the repository default token scope) | `keep-backend-awake.yml` | n/a |
 | SEC-20 | Low | **API docs and debug:** `/docs`, `/openapi.json` exposed while `APP_DEBUG` is true; HSTS only when debug is off | `main.py` | NOT VERIFIED |
 | SEC-21 | Info | **Logging / retention:** no documented log retention, no security event log, no incident procedure. CERT-In expects ICT logs kept for a rolling 180 days (a copy in India) and incidents reported within 6 hours | — | BLOCKED (institutional) |
-| SEC-22 | Info | **DPDP:** no privacy notice text, retention schedule or erasure path beyond "Forget my details" (profile only). DPDP Rules 2025 core duties (notice, security safeguards, breach intimation, retention) commence on about 13-14 May 2027 (18 months after notification). Consent managers: about 13-14 November 2026 | — | BLOCKED (legal) |
+| SEC-22 | Info | **DPDP:** no privacy notice text, retention schedule or erasure path beyond "Forget my details" (profile only; since Dec 2026 the "Not {name}?" link on the welcome-back card). DPDP Rules 2025 core duties (notice, security safeguards, breach intimation, retention) commence on about 13-14 May 2027 (18 months after notification). Consent managers: about 13-14 November 2026 | — | BLOCKED (legal) |
 
 ### Controls that are already in place (verified in code)
 

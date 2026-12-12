@@ -39,8 +39,8 @@ This is a legal decision for the university (R-11).
 |---|---|---|
 | Data minimisation | Full mobile not sent to the model; not echoed by tools; not written to application logs; API keys and session IDs truncated in logs | PASS (code) |
 | Purpose-limited contact | Callback / visit requests need explicit consent in the chat (`consent=true`); "don't call me" cancels; the lead form is separate | PASS (code), wording NOT VERIFIED by legal |
-| Erasure | "Forget my details" (`DELETE /api/v1/agent/profile`) clears the profile; chats can be deleted by the student. Leads stay with the Admissions Office | PARTIAL: no erasure for leads; no request workflow |
-| Access / correction | Settings > My details shows and edits name, mobile, programme | PARTIAL |
+| Erasure | "Not {name}?" on the welcome-back card (`DELETE /api/v1/agent/profile`) clears the profile and starts a new chat; chats can be deleted by the student. Leads stay with the Admissions Office. The "My details" pop-up was removed in Dec 2026 (students mistook its profile button for a sign-in) | PARTIAL: no erasure for leads; no request workflow; a student who is not shown the welcome-back card has no button for it |
+| Access / correction | The student tells the chat a new name or number, which replaces the saved one; "What is my number?" answers with the last four digits | PARTIAL: no screen that shows all saved details |
 | Security safeguards | This hardening (access control, limits, logging hygiene, encryption in transit via HTTPS / HSTS) | PARTIAL: encryption at rest and backups are provider settings, NOT VERIFIED |
 | Notice | No privacy notice text in the app | FAIL / BLOCKED (legal text needed) |
 | Retention | No retention schedule; data kept indefinitely | FAIL / BLOCKED (policy decision) |
@@ -63,7 +63,7 @@ This is a legal decision for the university (R-11).
 ## 5. Browser storage
 
 `localStorage` keeps the session ID and, for convenience, the name and mobile number (`sru_student_lead`).
-The server copy is authoritative; "Forget my details" clears both. On shared computers, anyone using the same
+The server copy is authoritative; "Not {name}?" on the welcome-back card clears both. On shared computers, anyone using the same
 browser profile can see them. Removing the local copy would not help on its own, because the session ID in the
-same storage opens the server profile. Mitigation: privacy notice advice and the "Forget my details" control.
+same storage opens the server profile. Mitigation: privacy notice advice and the "Not {name}?" control.
 Accepted as a residual risk (R-06).

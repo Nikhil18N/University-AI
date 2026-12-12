@@ -70,7 +70,7 @@
   background: rgba(59, 130, 246, 0.12);
 }
 
-/* ---- Pop-ups (verification, My details): brand blue, not purple ----------------------- */
+/* ---- Pop-ups (verification): brand blue, not purple ------------------------------------ */
 .lead-icon-badge,
 [data-theme="light"] .lead-icon-badge {
   background: var(--primary-light, var(--o-tint, #e8f1fb));

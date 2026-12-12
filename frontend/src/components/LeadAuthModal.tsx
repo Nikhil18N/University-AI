@@ -62,7 +62,7 @@ export default function LeadAuthModal({
     setIsSubmitting(true);
 
     try {
-      // One place for the student's details: this browser, the chat agent and "My details".
+      // One place for the student's details: this browser and the chat agent.
       await saveStudentDetails(getSessionId(), { name: cleanName, phone: phone.trim() });
 
       const activeConv = safeSession.getItem("sru_active_conv_id");
@@ -164,7 +164,7 @@ export default function LeadAuthModal({
             </button>
             <p className="lead-optional-note">
               By saving, you agree that the SR University admissions team may call or message you about admissions.
-              You can change or remove your details any time under My details.
+              To change your details later, just tell SRU Buddy in the chat.
             </p>
           </div>
         </form>
