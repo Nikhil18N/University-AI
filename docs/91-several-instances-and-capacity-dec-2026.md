@@ -51,8 +51,8 @@ The staging backend runs `alembic upgrade head` before each deploy (Render pre-d
 tried on staging before production. It has the production settings that are not secret, `APP_ENV=staging`, a
 2,000-turn daily budget, 10 model turns at once and CORS for the staging site only.
 
-It has no secrets yet, so its first deploy fails and it stays down until the owner adds, in Render → University-AI-staging
-→ Environment:
+It has no secrets yet: its first deploy built and then stopped at the migration (no database), and the service is
+**suspended** (not billed) until the owner adds, in Render → University-AI-staging → Environment:
 
 | Variable | What to use |
 |---|---|
@@ -61,7 +61,8 @@ It has no secrets yet, so its first deploy fails and it stays down until the own
 | `GEMINI_API_KEYS` | a key from a separate Google Cloud project if possible, so staging tests do not use the production quota |
 | `ADMIN_API_KEY` | a new long random value (24+ characters), different from production |
 
-Then Manual Deploy → "Deploy latest commit". Staging is billed while it runs; suspend it in Render when not in use.
+Then "Resume service" and Manual Deploy → "Deploy latest commit". Staging is billed while it runs; suspend it in
+Render when not in use.
 
 ## What was unsafe with several instances, and the fix
 
