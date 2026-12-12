@@ -636,6 +636,13 @@ html[data-surface="widget"] .sru-widget-voice-btn:hover:not(:disabled) {
   color: #194F90;
 }
 
+/* listening: red stop button, so it is clear a tap ends voice typing */
+html[data-surface="widget"] .sru-widget-voice-btn.listening,
+html[data-surface="widget"] .sru-widget-voice-btn.listening:hover:not(:disabled) {
+  background-color: #FEE2E2;
+  color: #DC2626;
+}
+
 html[data-surface="widget"] .sru-widget-send-btn:not(:disabled) {
   background: #194F90;
   color: #FFFFFF;

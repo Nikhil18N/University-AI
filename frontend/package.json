@@ -1,7 +1,7 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "4.20.8-beta.1",
+  "version": "4.20.9-beta.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,8 @@
     "test:widget": "node scripts/test-widget.mjs",
     "test:stream": "node scripts/test-stream-watchdog.mjs",
     "test:revoked": "node scripts/test-revoked-session.mjs",
-    "test": "npm run test:calc && npm run test:effects && npm run test:widget && npm run test:stream && npm run test:revoked",
+    "test:voice": "node scripts/test-voice.mjs",
+    "test": "npm run test:calc && npm run test:effects && npm run test:widget && npm run test:stream && npm run test:revoked && npm run test:voice",
     "test:e2e": "playwright test",
     "test:release": "playwright test -c playwright.release.config.ts"
   },

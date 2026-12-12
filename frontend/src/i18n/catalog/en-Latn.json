@@ -67,5 +67,15 @@
   "home_away.action.community.title": "Find Your Community",
   "home_away.action.community.description": "Clubs, campus life, events and support",
   "home_away.action.journey.title": "Plan Your Journey",
-  "home_away.action.journey.description": "Location, travel, arrival and hostel joining"
+  "home_away.action.journey.description": "Location, travel, arrival and hostel joining",
+  "voice.start": "Voice typing",
+  "voice.stop": "Stop voice typing",
+  "voice.speak_now": "Speak now…",
+  "voice.listening": "Listening… tap stop when you're done",
+  "voice.no_speech": "I didn't hear anything. Tap the mic and speak again.",
+  "voice.blocked": "The microphone is blocked. Allow it for this site in your browser settings, then tap the mic again.",
+  "voice.no_mic": "No microphone was found. Check your mic, or type your question.",
+  "voice.network": "Voice typing needs an internet connection. Please type your question.",
+  "voice.failed": "Voice typing stopped. Tap the mic to try again.",
+  "voice.english_only": "Voice typing in your language isn't available in this browser, so I'm listening in English."
 }

@@ -268,9 +268,6 @@
   }
 }
 
-.chat-input-disclaimer {
-  font-size: 11px;
-}
 
 /* ---- v3.0.0: faculty profiles and campus visit contacts ---- */
 .faculty-card-agent .faculty-summary {
@@ -420,9 +417,6 @@
 .chat-page--widget .minimal-starters-grid {
   grid-template-columns: 1fr;
   gap: 8px;
-}
-.chat-page--widget .chat-input-disclaimer {
-  font-size: 11px;
 }
 
 /* iOS Safari zooms the whole page into any text field under 16px when it is focused, and does not zoom back out.
