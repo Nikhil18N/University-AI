@@ -6,7 +6,7 @@ import MarkdownContent from "./MarkdownContent";
 import { copyCleanText } from "../utils/cleanCopy";
 import { renderUniIcon } from "./Icons";
 import { sanitizeHelplineNumbers } from "../utils/sanitizeNumbers";
-import { FEE_CARD_TYPES } from "../utils/messageActions";
+import { FEE_CARD_TYPES, WELCOME_MESSAGE_ID } from "../utils/messageActions";
 import type { ReplyPreview } from "../utils/messageActions";
 import "./MessageBubble.css";
 
@@ -351,8 +351,9 @@ function MessageBubble({
           </div>
         )}
 
-        {/* Action Buttons (Copy + Feedback) - at the very bottom of the whole response */}
-        {role === "assistant" && content && content.trim().length > 0 && !isStreaming && (
+        {/* Action Buttons (Copy + Feedback) - at the very bottom of the whole response.
+            Not on the fixed welcome greeting: it is not an answer, so there is nothing to copy or rate. */}
+        {role === "assistant" && messageId !== WELCOME_MESSAGE_ID && content && content.trim().length > 0 && !isStreaming && (
           <div className="message-bottom-bar">
             <div className="minimal-action-bar">
               <button

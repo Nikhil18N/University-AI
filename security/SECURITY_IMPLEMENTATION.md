@@ -60,7 +60,7 @@ and to tests in `SECURITY_TEST_RESULTS.md`.
 | Change | Who | Note |
 |---|---|---|
 | "What is my number?" answers from the profile (no AI) | Students | Same information, now deterministic |
-| The AI says "the number ending 1234 is saved" instead of the full number | Students | Full number still in My details |
+| The AI says "the number ending 1234 is saved" instead of the full number | Students | The full number is kept in the profile (no screen shows it since the My details pop-up was removed in Dec 2026) |
 | "Copy chat link" in the admin page copies a link without the key | Staff | The link opens for staff signed in to the admin panel in that browser |
 | Admin panel locked (503) on a production server that still uses the placeholder key | Staff | Intended; set a strong `ADMIN_API_KEY` (see `DEPLOYMENT_SECURITY.md`) |
 | A site other than sru.edu.in can no longer frame the chat | Website team | Embedding on sru.edu.in and its subdomains is unchanged |

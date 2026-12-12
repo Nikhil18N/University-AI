@@ -3,7 +3,7 @@
  *
  * Before this file there were three separate copies that could disagree: what the chat agent
  * remembered on the server, `sru_student_lead` in this browser, and the forms that wrote to
- * only one of them. So a new number given in the chat never reached "My details".
+ * only one of them. So a new number given in the chat never reached the contact form.
  *
  * Now every writer goes through saveStudentDetails() and every reader through
  * readStudentDetails(); the server copy (GET/PUT /api/v1/agent/profile) is the one that wins,
@@ -121,7 +121,6 @@ export async function saveStudentDetails(
   return readStudentDetails() || { name, phone: phone || "" };
 }
 
-/** "Forget my details": remove them from this browser and from the chat agent's memory. */
 /**
  * "Start afresh": keep only the contact details this browser needs for the contact form, and drop the
  * conversation details (programme, open request) so nothing from the old chat reaches the new one.
@@ -138,6 +137,7 @@ export function keepContactOnly(): void {
   window.dispatchEvent(new CustomEvent(PROFILE_EVENT));
 }
 
+/** "Not me?": remove the details from this browser and from the chat agent's memory. */
 export async function forgetStudentDetails(sessionId: string): Promise<void> {
   profileSyncs.delete(sessionId);
   writeLocal(null);

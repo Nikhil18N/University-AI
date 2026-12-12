@@ -11,6 +11,7 @@ import {
   replyPreviewFor,
   type LaterChoice,
   type ReplyPreview,
+  WELCOME_MESSAGE_ID,
 } from "../utils/messageActions";
 import { CalculatorIcon } from "../components/Icons";
 import { getSessionId, startFreshSession } from "../hooks/useSession";
@@ -41,7 +42,6 @@ import { safeLocal, safeSession } from "../utils/safeStorage";
 
 const ScholarshipCalculatorModal = lazy(() => import("../components/ScholarshipCalculatorModal"));
 const LeadAuthModal = lazy(() => import("../components/LeadAuthModal"));
-const SettingsModal = lazy(() => import("../components/SettingsModal"));
 
 interface Props {
   onOpenAdmin?: () => void;
@@ -118,7 +118,7 @@ const WELCOME_QUICK_ACTIONS_CARD = {
 
 export function getInitialWelcomeMessage(_seed: string = ""): MessageData {
   return {
-    id: "welcome-sru-buddy",
+    id: WELCOME_MESSAGE_ID,
     role: "assistant",
     content: LOCKED_WELCOME_CONTENT,
     created_at: new Date().toISOString(),
@@ -312,7 +312,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   // Modals
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [showLeadAuthModal, setShowLeadAuthModal] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const [pendingAuthMessage, setPendingAuthMessage] = useState<string | null>(null);
 
   // Voice recognition
@@ -660,10 +659,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     if (!isWidget || window.parent === window) return;
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (showSettings) {
-        setShowSettings(false);
-        return;
-      }
       if (showLeadAuthModal) {
         setShowLeadAuthModal(false);
         return;
@@ -676,7 +671,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     };
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [isWidget, showSettings, showLeadAuthModal, isCalculatorOpen]);
+  }, [isWidget, showLeadAuthModal, isCalculatorOpen]);
 
   // Phone keyboard open (the input has focus on a touch screen): the footer gets compact, and the page that
   // embeds the widget is told so it can fit the panel to the space above the keyboard (public/widget.js).
@@ -1491,17 +1486,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               </button>
               <button
                 className="sru-widget-hdr-btn"
-                onClick={() => setShowSettings(true)}
-                title="Student Profile & Settings"
-                aria-label="Student Profile & Settings"
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-              </button>
-              <button
-                className="sru-widget-hdr-btn"
                 onClick={() => setIsCalculatorOpen(true)}
                 title="Fee Calculator"
                 aria-label="Fee Calculator"
@@ -1580,7 +1564,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               >
                 <MessageBubble
                   role={msg.role}
-                  content={msg.id === "welcome-sru-buddy" ? t("welcome.text") : msg.content}
+                  content={msg.id === WELCOME_MESSAGE_ID ? t("welcome.text") : msg.content}
                   cards={msg.cards}
                   sources={msg.sources}
                   suggestions={msg.suggestions}
@@ -1794,14 +1778,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   executeSendMessage(nextMsg);
                 }
               }}
-            />
-          )}
-
-          {showSettings && (
-            <SettingsModal
-              isOpen
-              onClose={() => setShowSettings(false)}
-              sessionId={sessionId}
             />
           )}
         </Suspense>
@@ -2032,17 +2008,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
               </button>
               <button
                 className="sru-widget-hdr-btn"
-                onClick={() => setShowSettings(true)}
-                title="Student Profile & Settings"
-                aria-label="Student Profile & Settings"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
-              </button>
-              <button
-                className="sru-widget-hdr-btn"
                 onClick={() => setIsCalculatorOpen(true)}
                 title="Fee Calculator"
                 aria-label="Fee Calculator"
@@ -2154,7 +2119,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                   >
                     <MessageBubble
                       role={msg.role}
-                      content={msg.id === "welcome-sru-buddy" ? t("welcome.text") : msg.content}
+                      content={msg.id === WELCOME_MESSAGE_ID ? t("welcome.text") : msg.content}
                       cards={msg.cards}
                       sources={msg.sources}
                       suggestions={msg.suggestions}
@@ -2360,14 +2325,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 executeSendMessage(nextMsg);
               }
             }}
-          />
-        )}
-
-        {showSettings && (
-          <SettingsModal
-            isOpen
-            onClose={() => setShowSettings(false)}
-            sessionId={sessionId}
           />
         )}
       </Suspense>
