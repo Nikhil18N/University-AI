@@ -17,7 +17,7 @@ item is **BLOCKED** until someone with dashboard access does it and records the 
 | `REDIS_URL` | A Redis with a password, TLS (`rediss://`), not publicly reachable | Rate-limit counters shared across instances |
 | `DATABASE_URL` | Neon URL with `sslmode=require`; a role with only the privileges the app needs (no superuser) | Least privilege |
 | `GEMINI_API_KEYS` | Keys restricted to the Generative Language API, with a quota / budget alert | Denial of wallet |
-| AI limits | Defaults are fine to start; tune `AI_IP_DAILY_LIMIT` (chat turns) and `LEAD_IP_DAILY_LIMIT` (lead form, default 60) if colleges share one IP | |
+| AI limits | Defaults are fine to start; tune `AI_IP_RATE_LIMIT_PER_MIN` / `AI_IP_DAILY_LIMIT` (chat turns), `AI_DAILY_TURN_BUDGET` (whole server), `LEAD_IP_RATE_LIMIT_PER_MIN` (lead form per minute, default 30) and `LEAD_IP_DAILY_LIMIT` (lead form per day, default 60) if colleges share one IP. For a campus event with many students on one Wi-Fi, raise them for the day and lower them afterwards | |
 
 **Verify the client IP setting once deployed (no secrets involved):**
 

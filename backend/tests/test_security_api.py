@@ -386,3 +386,32 @@ def test_public_lead_form_has_a_daily_cap_per_network(monkeypatch, api):
     res = api.post("/api/v1/leads", json={"name": "Ananya Rao", "phone": "9123456799"},
                    headers={"X-Forwarded-For": "198.51.100.9"})
     assert res.status_code == 201 and lead_route.LEAD_DAILY_MESSAGE
+
+
+def test_lead_per_minute_limit_comes_from_settings(monkeypatch, api):
+    """12 Dec (1,000-student campus test on one Wi-Fi): the per-minute lead limit per network is a setting
+    (LEAD_IP_RATE_LIMIT_PER_MIN), so it can be raised for a test day without a code change; 0 keeps the default."""
+    from app.api.v1 import lead as lead_route
+    from app.services import lead_service
+    from app.sru_agent import memory
+
+    limits = []
+
+    async def record_limit(_key, limit=None):
+        limits.append(limit)
+        return True
+
+    async def fake_create(_db, data):
+        from datetime import datetime, timezone
+        import uuid
+        return {"id": uuid.uuid4(), "status": "new", "created_at": datetime.now(timezone.utc), "name": data.name,
+                "phone": data.phone, "source": data.source}
+
+    monkeypatch.setattr(lead_service, "create_lead", fake_create)
+    monkeypatch.setattr(memory, "allow_request", record_limit)
+    monkeypatch.setattr(settings, "LEAD_IP_DAILY_LIMIT", 0)
+    monkeypatch.setattr(settings, "LEAD_IP_RATE_LIMIT_PER_MIN", 300)
+    assert api.post("/api/v1/leads", json={"name": "Ananya Rao", "phone": "9123456700"}).status_code == 201
+    monkeypatch.setattr(settings, "LEAD_IP_RATE_LIMIT_PER_MIN", 0)
+    assert api.post("/api/v1/leads", json={"name": "Ananya Rao", "phone": "9123456701"}).status_code == 201
+    assert limits == [300, lead_route.LEADS_PER_MINUTE]

@@ -96,7 +96,9 @@ async def test_guided_response_generation_why_choose_sru():
     # Must NOT start with a negative or concession (Rule 22)
     assert not answer.startswith("No,")
     assert not answer.startswith("SR University is not")
-    assert "SR University stands among India's premier" in answer or "premier" in answer
+    # AGENTS.md rule 22 (Dec 2026, docs/79): verified rankings in their own wording, no unsourced "premier"
+    assert "premier" not in answer.lower() and "top-ranked" not in answer.lower()
+    assert "SR University's standing" in answer
     assert "#6 in India in Research Quality" in answer
     assert "ICAR accreditation" in answer
     assert "₹51 LPA" in answer
