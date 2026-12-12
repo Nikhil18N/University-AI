@@ -32,6 +32,8 @@ import { playChime, triggerConfetti, isEligibleResponse, claimEligibilityCelebra
 import BetaBadge from "../components/BetaBadge";
 import "./ChatPage.css";
 import { languageByCode, shortLanguageLabel, useI18n } from "../i18n";
+import { useVoiceTyping } from "../hooks/useVoiceTyping";
+import { VoiceTypingButton, VoiceTypingStatus } from "../components/VoiceTypingButton";
 import { useLanguage } from "../hooks/useLanguage";
 import {
   GlobeIcon,
@@ -314,10 +316,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   const [showLeadAuthModal, setShowLeadAuthModal] = useState(false);
   const [pendingAuthMessage, setPendingAuthMessage] = useState<string | null>(null);
 
-  // Voice recognition
-  const [listening, setListening] = useState(false);
-  const recognitionRef = useRef<any>(null);
-
   const messagesAreaRef = useRef<HTMLDivElement>(null);
   const cancelStreamRef = useRef<(() => void) | null>(null);
 
@@ -364,6 +362,26 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
   useEffect(() => { isReplayingRef.current = isReplaying; }, [isReplaying]);
   useEffect(() => { dockQueryRef.current = dockQuery; }, [dockQuery]);
   useEffect(() => { widgetInputRef.current = widgetInput; }, [widgetInput]);
+
+  // Voice typing (Dec 2026, src/utils/voiceTyping.ts): adds what the student says after the text already in the
+  // box, shows the words while they speak, stops on a tap or when they stop talking, in their chat language.
+  const voice = useVoiceTyping({
+    getText: () => widgetInputRef.current,
+    setText: (value) => {
+      widgetInputRef.current = value;
+      setWidgetInput(value);
+    },
+    languageCode: lang.turn?.language || lang.prefs.preferred_language,
+    onEnd: () => {
+      // put the cursor at the end on computers; on phones that would pop the keyboard over the chat
+      if (!window.matchMedia?.("(pointer: fine)").matches) return;
+      const box = widgetTextareaRef.current || portalTextareaRef.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    },
+  });
+  const listening = voice.listening;
 
   const recordUserActivity = () => {
     try {
@@ -865,45 +883,6 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     }
   }, [messages, showInlineLeadForm]);
 
-  // Voice typing toggle
-  const toggleVoice = () => {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-
-    const w = window as any;
-    const SpeechRecognition = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      alert("Voice typing is not supported by your browser. Please try Chrome or Edge.");
-      return;
-    }
-
-    try {
-      const rec = new SpeechRecognition();
-      rec.lang = "en-IN";
-      rec.interimResults = true;
-      rec.continuous = false;
-
-      rec.onresult = (e: any) => {
-        const transcript = Array.from(e.results)
-          .map((r: any) => r[0]?.transcript || "")
-          .join("");
-        setWidgetInput(transcript);
-      };
-
-      rec.onend = () => setListening(false);
-      rec.onerror = () => setListening(false);
-
-      rec.start();
-      recognitionRef.current = rec;
-      setListening(true);
-    } catch {
-      setListening(false);
-    }
-  };
-
   async function handleSendMessage(
     text: string,
     form?: AcademicFormPayload,
@@ -1377,6 +1356,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
     e.preventDefault();
     const input = widgetInput.trim();
     if (!input || isLoading || showInlineLeadForm) return;
+    voice.cancel(); // a late voice result must not refill the box after sending
     const replyTo = replyTarget?.id;
     setReplyTarget(null);
     handleSendMessage(input, undefined, "typed", replyTo ? { replyTo } : {});
@@ -1663,6 +1643,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 onCancel={() => setReplyTarget(null)}
               />
             )}
+            {!showInlineLeadForm && <VoiceTypingStatus listening={listening} error={voice.error} />}
             <form className="sru-widget-input-row" onSubmit={handleWidgetSubmit}>
               <textarea
                 ref={widgetTextareaRef}
@@ -1670,9 +1651,11 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 placeholder={
                   showInlineLeadForm
                     ? "Share your name & number above to chat"
-                    : replyTarget
-                      ? t("chat.reply_placeholder")
-                      : t("chat.placeholder")
+                    : listening
+                      ? t("voice.speak_now")
+                      : replyTarget
+                        ? t("chat.reply_placeholder")
+                        : t("chat.placeholder")
                 }
                 rows={1}
                 value={widgetInput}
@@ -1681,6 +1664,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 onFocus={handleInputFocus}
                 onBlur={handleInputBlur}
                 onChange={(e) => {
+                  voice.cancel(); // typing takes over from voice typing
                   setWidgetInput(e.target.value);
                   adjustTextareaHeight(e.target);
                 }}
@@ -1692,22 +1676,9 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                 }}
               />
 
-              <button
-                type="button"
-                className={`sru-widget-voice-btn ${listening ? "listening" : ""}`}
-                onClick={toggleVoice}
-                disabled={showInlineLeadForm}
-                title={listening ? "Stop voice recording" : "Voice Typing"}
-                aria-label={listening ? "Stop voice recording" : "Start voice typing"}
-                aria-pressed={listening}
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                  <line x1="12" y1="19" x2="12" y2="23" />
-                  <line x1="8" y1="23" x2="16" y2="23" />
-                </svg>
-              </button>
+              {voice.supported && (
+                <VoiceTypingButton listening={listening} disabled={showInlineLeadForm || isLoading} onToggle={voice.toggle} />
+              )}
 
               <button
                 type="submit"
@@ -2217,6 +2188,7 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                     onCancel={() => setReplyTarget(null)}
                   />
                 )}
+                {!showInlineLeadForm && <VoiceTypingStatus listening={listening} error={voice.error} />}
                 <form className="sru-widget-input-row" onSubmit={handleWidgetSubmit}>
                   <textarea
                     ref={portalTextareaRef}
@@ -2224,15 +2196,18 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                     placeholder={
                       showInlineLeadForm
                         ? "Share your name & number above to chat"
-                        : replyTarget
-                      ? t("chat.reply_placeholder")
-                      : t("chat.placeholder")
+                        : listening
+                      ? t("voice.speak_now")
+                      : replyTarget
+                        ? t("chat.reply_placeholder")
+                        : t("chat.placeholder")
                     }
                     rows={1}
                     value={widgetInput}
                     disabled={showInlineLeadForm || isLoading}
                     aria-label="Ask SRU Buddy"
                     onChange={(e) => {
+                      voice.cancel(); // typing takes over from voice typing
                       setWidgetInput(e.target.value);
                       adjustTextareaHeight(e.target);
                     }}
@@ -2244,22 +2219,9 @@ export default function ChatPage({ onOpenAdmin, variant = "full" }: Props) {
                     }}
                   />
 
-                  <button
-                    type="button"
-                    className={`sru-widget-voice-btn ${listening ? "listening" : ""}`}
-                    onClick={toggleVoice}
-                    disabled={showInlineLeadForm}
-                    title={listening ? "Stop voice recording" : "Voice Typing"}
-                    aria-label={listening ? "Stop voice recording" : "Start voice typing"}
-                    aria-pressed={listening}
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
-                      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                      <line x1="12" y1="19" x2="12" y2="23" />
-                      <line x1="8" y1="23" x2="16" y2="23" />
-                    </svg>
-                  </button>
+                  {voice.supported && (
+                    <VoiceTypingButton listening={listening} disabled={showInlineLeadForm || isLoading} onToggle={voice.toggle} />
+                  )}
 
                   <button
                     type="submit"
