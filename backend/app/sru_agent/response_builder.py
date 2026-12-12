@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import ai_guard, compound, config, fee_journey, fee_plan, fees, followups
+from . import ai_guard, card_budget, compound, config, fee_journey, fee_plan, fees, followups
 
 _CHIP_STOP = {
     "would", "like", "know", "more", "about", "want", "your", "this", "that", "with", "have", "tell",
@@ -539,6 +539,7 @@ def _done(
     raw_suggestions = list(suggestions or [])
     suggestions = _chips_for(answer, suggestions, options)
     fee_plan.apply_card_settings(cards)
+    cards = card_budget.trim(cards, answer if isinstance(answer, str) else None)   # one small card per reply (docs/88)
     d = {
         "type": "done",
         "conversation_id": conversation_id,
