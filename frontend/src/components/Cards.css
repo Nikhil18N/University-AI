@@ -4920,7 +4920,36 @@
   font-size: 0.82rem;
   font-weight: 650;
   line-height: 1.25;
-  overflow-wrap: anywhere;
+  /* v4.20.7: wrap between words only ("Special Consideratio/n" on 360px phones); a word too long for the tile
+     is hyphenated by the browser instead of being cut at a random letter */
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: auto;
+}
+
+/* Phones up to 400px: a little less padding and a smaller icon, so the longest title word fits on one line */
+@media (max-width: 400px) {
+  .welcome-actions-grid .welcome-action-tile {
+    gap: 8px;
+    padding: 9px 8px;
+  }
+
+  .welcome-actions-grid .welcome-action-tile .welcome-action-icon-box {
+    width: 26px;
+    height: 26px;
+    flex: 0 0 26px;
+    border-radius: 7px;
+  }
+
+  .welcome-actions-grid .welcome-action-tile .welcome-action-icon-box svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .welcome-actions-grid .welcome-action-tile .welcome-action-title {
+    font-size: 0.8rem;
+    letter-spacing: -0.005em;
+  }
 }
 
 .welcome-actions-grid .welcome-action-tile .welcome-action-badge {

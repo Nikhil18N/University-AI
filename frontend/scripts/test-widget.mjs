@@ -95,6 +95,9 @@ function mountWidget(attrs = {}, { innerWidth = 390, src = "https://university-a
     postMessage: (data, origin) => posted.push({ data, origin }),
   };
 
+  const viewportMetaEl = makeElement("meta");
+  viewportMetaEl.setAttribute("name", "viewport");
+  viewportMetaEl.setAttribute("content", "width=device-width, initial-scale=1");
   const doc = {
     currentScript: scriptEl,
     documentElement: htmlEl,
@@ -105,6 +108,7 @@ function mountWidget(attrs = {}, { innerWidth = 390, src = "https://university-a
       return el;
     },
     getElementsByTagName: () => [scriptEl],
+    querySelector: (sel) => (sel === 'meta[name="viewport"]' ? viewportMetaEl : null),
     addEventListener: (ev, fn) => {
       if (!docListeners.has(ev)) docListeners.set(ev, []);
       docListeners.get(ev).push(fn);
@@ -278,5 +282,36 @@ kb.win.SRUBuddy.close();
 ok(kbPanel.style.getPropertyValue("bottom") === "", "Closing the chat clears the fitted size");
 await new Promise((r) => setTimeout(r, 800)); // let the remaining settle timers run against the closed panel
 ok(kbPanel.style.getPropertyValue("height") === "", "Settle timers after closing leave the panel alone");
+
+// v4.20.7 (Brave on Android, 12 Dec): a strip of the page still showed between the chat and the keyboard.
+// (1) While the chat is open on a phone the page asks Chromium browsers to shrink above the keyboard
+// (interactive-widget=resizes-content) and gets its own viewport setting back on close.
+const vp = mountWidget();
+const vpMeta = vp.win.document.querySelector('meta[name="viewport"]');
+vp.win.SRUBuddy.open();
+ok(/interactive-widget=resizes-content/.test(vpMeta.getAttribute("content")), "Open on a phone: the keyboard resizes the page");
+ok(vpMeta.getAttribute("content").startsWith("width=device-width, initial-scale=1"), "…keeping the page's own viewport setting");
+vp.win.SRUBuddy.close();
+ok(vpMeta.getAttribute("content") === "width=device-width, initial-scale=1", "Close: the page's viewport setting is restored exactly");
+// (2) When the page already ends where the visible area ends, the panel fills the page and the browser places its
+// edges, even if visualViewport reports the space a toolbar short (Brave).
+vp.win.innerHeight = 360;
+vp.win.visualViewport.height = 304;
+vp.win.visualViewport.offsetTop = 0;
+vp.win.SRUBuddy.open();
+const vpPanel = findByClass(vp.host, "panel")[0];
+ok(vpPanel.style.getPropertyValue("top") === "0px" && vpPanel.style.getPropertyValue("bottom") === "0px",
+  "Page already ends at the keyboard: the panel fills it from top to bottom");
+ok(vpPanel.style.getPropertyValue("height") === "auto", "…with no height taken from a short visualViewport");
+// …but with the keyboard over the page (Chrome's default), the panel still fits the visible area above it
+vp.win.innerHeight = 760;
+vp.emitVV("resize");
+ok(vpPanel.style.getPropertyValue("height") === "304px", "Keyboard over the page: the panel fits the visible area");
+vp.win.SRUBuddy.close();
+// (3) A white sheet sits behind the open chat on phones, so the page can never show around it
+const vpStyle = vp.host.children.find((c) => c.tagName === "STYLE").textContent;
+ok(findByClass(vp.host, "backdrop").length === 1, "A backdrop element exists behind the panel");
+ok(/\.open-mobile \.backdrop\{display:block;position:fixed[^}]*background:#fff/.test(vpStyle), "…shown in white on phones while the chat is open");
+ok(/\.backdrop\{display:none\}/.test(vpStyle), "…and hidden otherwise");
 
 console.log(`widget: all ${passed} checks passed.`);

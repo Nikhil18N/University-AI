@@ -140,6 +140,7 @@
     ".greet button:hover{background:#F1F3F6;color:#0F0F11}.greet button:focus-visible{outline:2px solid #297DE5;outline-offset:1px}" +
     ".panel{position:fixed;bottom:calc(" + bottom + " + 74px);" + side + ":" + edge + ";width:420px;max-width:calc(100vw - 32px);height:min(720px,calc(100dvh - 110px));" +
     "background:#fff;border:1px solid #E4E6EB;border-radius:12px;overflow:hidden;box-shadow:0 16px 40px rgba(15,15,17,.16);display:none;z-index:2147483001}" +
+    ".backdrop{display:none}" +
     ".panel.open{display:block;animation:sruIn .18s ease-out}.panel iframe{width:100%;height:100%;border:0;display:block;background:#fff}" +
     "@keyframes sruIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}" +
     "@media (max-width:768px){" +
@@ -152,7 +153,10 @@
     // Phones: the greeting introduces the bubble once; a permanent label would cover the page.
     ".tooltip{display:none}" +
     ".greet{bottom:calc(max(16px,env(safe-area-inset-bottom,16px)) + 70px);" + side + ":max(16px,env(safe-area-inset-" + side + ",16px))}" +
-    ".open-mobile .launcher-cluster,.open-mobile .greet{display:none!important}}" +
+    ".open-mobile .launcher-cluster,.open-mobile .greet{display:none!important}" +
+    // v4.20.7: a white sheet behind the open chat, larger than the screen, so the page can never show around the
+    // chat (some browsers, e.g. Brave on Android, report the space above the keyboard a little short).
+    ".open-mobile .backdrop{display:block;position:fixed;left:0;right:0;top:-50vh;bottom:-50vh;background:#fff;z-index:2147483000}}" +
     "@media (prefers-reduced-motion:reduce){.launcher .dot,.register-btn{transition:none;animation:none}.panel.open,.greet{animation:none}}";
 
   var style = document.createElement("style");
@@ -201,6 +205,11 @@
   cluster.appendChild(regBtn);
   cluster.appendChild(launcher);
   wrap.appendChild(cluster);
+
+  var backdrop = document.createElement("div");
+  backdrop.className = "backdrop";
+  backdrop.setAttribute("aria-hidden", "true");
+  wrap.appendChild(backdrop);
 
   var panel = document.createElement("div");
   panel.className = "panel";
@@ -297,20 +306,58 @@
   // Phones: the panel covers exactly the visible part of the page (the visual viewport), so with the keyboard
   // open it ends right above the keyboard and none of the page shows below it. Top and height are set together
   // and bottom is released, so the browser never stretches or clips the panel.
+  //
+  // v4.20.7: when the page itself already ends at the keyboard (the keyboard resized the page, or there is no
+  // keyboard), the panel simply fills the page from top to bottom and the browser places its edges. Some browsers
+  // (Brave on Android) report the visual viewport about one toolbar short, which left a strip of the page between
+  // the chat and the keyboard; the browser's own layout has no such error.
   function syncPanelVV() {
     if (isOpen && window.innerWidth <= 768) {
       lockScroll();
-      if (window.visualViewport) {
-        var vvHeight = Math.round(window.visualViewport.height);
-        var vvTop = Math.round(window.visualViewport.offsetTop || 0);
-        panel.style.setProperty("top", vvTop + "px", "important");
-        panel.style.setProperty("bottom", "auto", "important");
-        panel.style.setProperty("height", vvHeight + "px", "important");
+      setResizesContent(true);
+      var vv = window.visualViewport;
+      if (vv) {
+        var vvHeight = Math.round(vv.height);
+        var vvTop = Math.max(0, Math.round(vv.offsetTop || 0));
+        var pageHeight = window.innerHeight;
+        if (vvTop <= 1 && pageHeight >= vvHeight && pageHeight - vvHeight <= 80) {
+          panel.style.setProperty("top", "0px", "important");
+          panel.style.setProperty("bottom", "0px", "important");
+          panel.style.setProperty("height", "auto", "important");
+        } else {
+          panel.style.setProperty("top", vvTop + "px", "important");
+          panel.style.setProperty("bottom", "auto", "important");
+          panel.style.setProperty("height", vvHeight + "px", "important");
+        }
       }
     } else {
       clearPanelVV();
       unlockScroll();
+      setResizesContent(false);
     }
+  }
+
+  // v4.20.7: while the chat is open on a phone, ask Chromium browsers (Chrome, Brave, Edge, Samsung Internet) to
+  // shrink the page above the keyboard ("interactive-widget=resizes-content"), the layout chat apps use, so the chat
+  // ends exactly at the keyboard. The page's own viewport setting is restored when the chat closes. Other browsers
+  // ignore the key; the visual viewport sizing above still covers them.
+  var viewportMeta = null;
+  var viewportBefore = null;
+  function setResizesContent(on) {
+    try {
+      if (on) {
+        if (viewportBefore !== null) return;
+        viewportMeta = document.querySelector('meta[name="viewport"]');
+        if (!viewportMeta) return;
+        var content = viewportMeta.getAttribute("content") || "";
+        if (/interactive-widget/i.test(content)) return;
+        viewportBefore = content;
+        viewportMeta.setAttribute("content", (content ? content + ", " : "") + "interactive-widget=resizes-content");
+      } else if (viewportBefore !== null) {
+        if (viewportMeta) viewportMeta.setAttribute("content", viewportBefore);
+        viewportBefore = null;
+      }
+    } catch (_e) { void _e; }
   }
 
   // The keyboard opens and closes with an animation, and some phones report its final size late (or only once
@@ -350,6 +397,7 @@
     launcher.classList.remove("is-open");
     clearPanelVV();
     unlockScroll();
+    setResizesContent(false);
     launcher.setAttribute("aria-expanded", "false");
     launcher.setAttribute("aria-label", "Open SRU Buddy, the SR University admissions assistant");
     launcher.focus();
