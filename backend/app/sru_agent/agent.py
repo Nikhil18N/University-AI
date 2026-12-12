@@ -35,7 +35,7 @@ except ImportError:
 from . import affordability, ai_guard, config, details_forms, dialogue, eligibility, journey, faculty, fee_flow, fee_intake, fee_parts, fees, followups, hostel, intents, knowledge, memory, responses, tools
 from app.services import card_service, video_service
 from .lingo import localize as lingo_localize, normalize as lingo_normalize
-from . import campus_life, citations, conduct, language, names, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner
+from . import campus_life, citations, conduct, language, names, language_turn, compound, library, fact_service, fee_coordinator, fee_journey, fee_plan, llm_loop, observability, policy_engine, policy_models, policy_service, postprocess, semantic_router, structured_flows, suggestion_policy, tool_runner, understanding
 from .llm_loop import (
     GeminiAgentProvider,
     ModelUnavailable,
@@ -2252,6 +2252,52 @@ def _translator(client=None):
         resp = await _generate(contents, cfg, link)
         return getattr(resp, "text", None)
     return call
+
+
+def _understander(client=None):
+    """The understanding call (docs/90): one small structured-output call that plans the reply, or None without a
+    usable model. Like the translator, only the real model is used; a scripted test client is never asked."""
+    # gated on a usable key only, not on the "AI answers" setting (that one decides who writes the fixed replies;
+    # the model-first answer this plan is for is written by the model either way). While any key is resting after a
+    # rate limit the plan is skipped: the quota goes to answers first.
+    if (not config.AGENT_UNDERSTANDING or client is not None or get_client is not _DEFAULT_GET_CLIENT
+            or _ring.size() == 0 or _ring.under_pressure()):
+        return None
+
+    async def call(instructions: str, payload: str) -> str | None:
+        link = {"fixed": None, "key": _ring.next_key(), "models": [config.AGENT_UNDERSTAND_MODEL],
+                "model_idx": 0, "error_kind": None, "thinking": True, "thinking_level": "MINIMAL",
+                "deadline": time.monotonic() + config.AGENT_UNDERSTAND_TIMEOUT}
+        if not link["key"]:
+            return None
+        cfg = types.GenerateContentConfig(system_instruction=instructions, temperature=0.0, max_output_tokens=400,
+                                          response_mime_type="application/json",
+                                          response_json_schema=understanding.SCHEMA)
+        contents = [types.Content(role="user", parts=[types.Part.from_text(text=payload)])]
+        resp = await _generate(contents, cfg, link)
+        return getattr(resp, "text", None)
+    return call
+
+
+async def _understanding_note(task, telemetry=None) -> str | None:
+    """The finished understanding plan as a prompt note (docs/90), or None. How the message was read (shape, number
+    of asks, clarify, end) and how long the answer waited for the plan go on the turn's telemetry; no text."""
+    if task is None:
+        return None
+    waited = time.perf_counter()
+    try:
+        plan = await task
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("understanding skipped")
+        plan = None
+    if telemetry is not None:
+        telemetry.understanding = (
+            {"shape": plan.shape, "asks": len(plan.asks), "clarify": bool(plan.clarify), "end_with": plan.end_with}
+            if plan is not None else {"skipped": True})
+        telemetry.understanding["wait_ms"] = round((time.perf_counter() - waited) * 1000, 1)
+    return understanding.render(plan)
 
 
 def _language_meta(res) -> dict | None:
@@ -4482,6 +4528,16 @@ async def _run_turn(
     async def _empty_passages():
         return ""
 
+    # docs/90: read the turn before answering it. The understanding call runs beside the look-ups below, so the plan
+    # is usually ready when they are; it is skipped while a callback / visit step is open (code leads those).
+    understand_call = None if (pending or action_note or target_capture_brief) else _understander(client)
+    understand_task = (
+        asyncio.create_task(understanding.understand(
+            message, history, call=understand_call, profile=ctx.get("profile"), conv_state=conv_state,
+            replying_to=(reply_context or {}).get("text"), timeout=config.AGENT_UNDERSTAND_TIMEOUT))
+        if understand_call else None
+    )
+
     fee_result, fac_result, passages = await asyncio.gather(
         _run_spec_fee(),
         _run_spec_faculty(),
@@ -4529,6 +4585,8 @@ async def _run_turn(
     if faq_key:
         cached_faq = await memory.get_faq_cache(faq_key)
         if cached_faq and cached_faq.get("answer"):
+            if understand_task is not None:
+                understand_task.cancel()
             async for ev in _say(
                 cached_faq["answer"],
                 message,
@@ -4628,6 +4686,7 @@ async def _run_turn(
             )
             else None
         )
+        understanding_note = await _understanding_note(understand_task, turn_telemetry)
         for round_no in range(config.AGENT_MAX_TOOL_ROUNDS + 1):
             last_round = round_no == config.AGENT_MAX_TOOL_ROUNDS
             prompt_kwargs = dict(
@@ -4643,7 +4702,8 @@ async def _run_turn(
                     profile=ctx["profile"],
                     target_capture_brief=target_capture_brief,
                     tone_note=_TONE_NOTE.get() or None,
-                ),  # several questions / target capture / subtle hints / reply context / tone
+                    understanding_note=understanding_note,
+                ),  # the plan / several questions / target capture / subtle hints / reply context / tone
                 focus_program=_focus_prog_name,
                 exemplar_block=exemplar_block or None,
                 reply_language=reply_lang,
@@ -5001,7 +5061,7 @@ async def _run_turn(
     # Dec 2026 audit (finding 8): cite only passages that support the claims; say so when none does
     try:
         cite = answer_citations(marked_model_text if (model_text and final == model_text) else final,
-                                turn_evidence, passages)
+                                turn_evidence, passages, said=message)
     except Exception:
         log.exception("source references skipped")
         cite = {"sources": [], "rejected": [], "had_passages": False}

@@ -372,9 +372,10 @@ def _reply_brief(
     profile: dict | None = None,
     target_capture_brief: str | None = None,
     tone_note: str | None = None,
+    understanding_note: str | None = None,
 ) -> str | None:
-    """Build prompt notes for language matching, unasked-fee protection, target capture, comparison, compound queries,
-    hints, reply context and the tone note (conduct.FRUSTRATED_NOTE)."""
+    """Build prompt notes: the understanding plan (docs/90) first, then unasked-fee protection, target capture,
+    comparison, compound queries, hints, reply context and the tone note (conduct.FRUSTRATED_NOTE)."""
     from . import tools
 
     from .lingo.normalize import understood
@@ -385,13 +386,13 @@ def _reply_brief(
         if (ask_fee or target_capture_brief or comp_brief)
         else (
             "NO UNASKED FEE DISCLOSURE (MANDATORY): The student did NOT ask for fees, tuition, or costs. "
-            "Do NOT mention, remind, or quote ANY tuition/semester/annual fee rupee amounts (even from chat history or documents). "
-            "Highlight value, skills, labs, outcomes, and guide toward eligibility/application/WhatsApp connect."
+            "Do NOT mention, remind, or quote ANY tuition/semester/annual fee rupee amounts (even from chat history or documents)."
         )
     )
     notes = [
         n for n in [
             # the reply language is the REPLY LANGUAGE line (lingo.instruct), given once per prompt (docs/75)
+            understanding_note,
             tone_note,
             no_fee_rule,
             target_capture_brief,
@@ -506,13 +507,14 @@ def _source_candidates(evidence: list, passages: str = "") -> list[dict]:
     return cands
 
 
-def answer_citations(answer: str, evidence: list, passages: str = "") -> dict:
+def answer_citations(answer: str, evidence: list, passages: str = "", said: str = "") -> dict:
     """The sources the answer's claims are supported by (citations.select): ids the model put after its sentences
-    are followed and checked; sentences without an id are matched and checked the same way."""
+    are followed and checked; sentences without an id are matched and checked the same way. said: the student's
+    message, whose own numbers (their marks, their rank) need no source."""
     from . import citations
 
     cands = _source_candidates(evidence, passages)
-    sel = citations.select(answer or "", cands)
+    sel = citations.select(answer or "", cands, said=said)
     sel["had_passages"] = any(not c["document_id"].startswith("fee-policy") for c in cands)
     return sel
 

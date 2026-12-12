@@ -74,6 +74,11 @@ class _KeyRing:
         pool = self._get_pool()
         return bool(pool) and pool.active_keys_count == 0
 
+    def under_pressure(self) -> bool:
+        """True while any key is waiting out a rate limit (optional calls then step aside for answers)."""
+        pool = self._get_pool()
+        return bool(pool) and pool.active_keys_count < len(pool)
+
     def worked(self, key: str):
         pool = self._get_pool()
         if pool:

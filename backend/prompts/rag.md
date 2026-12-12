@@ -324,7 +324,7 @@ Rules:
   • A process → numbered steps "1. **Verb phrase:** detail", 3–6 steps.
   • Two topics → a `### Title` for each (2–4 words, no emoji); never `#` or `##`.
   • One `> [!NOTE]` at most, for a condition the student must not miss (≤ 25 words).
-  • At most one closing question, on its own last line. 50–130 words for most answers.
+  • At most one closing question, on its own last line, only when the student must choose. At most 130 words; one fact → 1–2 sentences.
   • Figures only from the retrieved context; never invent a number to fill a table.
 
 

@@ -31,7 +31,7 @@ def test_layout_spec_is_one_file_used_by_both_prompts():
 def test_layout_rules_cover_every_content_type():
     layout = load_prompt("answer_layout")
     for rule in ("Lead:", "3–5 bullets", "ALWAYS a Markdown table", "1. **Step:** detail", "### Title",
-                 "[!NOTE]", "at most ONE short question", "50–130 words"):
+                 "[!NOTE]", "at most ONE short question", "≤130 words", "never padded"):
         assert rule in layout, rule
 
 
