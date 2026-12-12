@@ -463,16 +463,8 @@ PLACEMENT_EXCELLENCE_CARD = {
             "package": "51 LPA",
             "stipend": "₹1.25L / month",
             "batch": "Batch 2025",
+            "year": "2024",
             "badge_color": "#10b981",
-        },
-        {
-            "name": "Mohammed Akramuddin",
-            "role": "Associate Software Engineer",
-            "company": "ServiceNow",
-            "package": "49.30 LPA",
-            "stipend": "₹0.80L / month",
-            "batch": "Batch 2027",
-            "badge_color": "#6366f1",
         },
         {
             "name": "Kencha Bhavana",
@@ -481,7 +473,18 @@ PLACEMENT_EXCELLENCE_CARD = {
             "package": "46.38 LPA",
             "stipend": "₹1.10L / month",
             "batch": "Batch 2026",
+            "year": "2025",
             "badge_color": "#0284c7",
+        },
+        {
+            "name": "Mohammed Akramuddin",
+            "role": "Associate Software Engineer",
+            "company": "ServiceNow",
+            "package": "49.30 LPA",
+            "stipend": "₹0.80L / month",
+            "batch": "Batch 2027",
+            "year": "2026",
+            "badge_color": "#6366f1",
         },
     ],
     "stats": [
@@ -562,7 +565,7 @@ PROGRAMS_OFFERED_CARD = {
             "name": "School of Engineering",
             "short_name": "Engineering",
             "icon": "⚙️",
-            "highlight": "Tier-1 NBA Accredited B.Tech Programs with Smart Robotics & EV Testing Labs",
+            "highlight": "NBA Tier-I accredited B.Tech CSE, ECE, EEE, ME and CE, with Smart Robotics & EV Testing Labs",
             "programs": [
                 {
                     "level": "Undergraduate (UG)",

@@ -107,7 +107,7 @@ SCHOOLS_DATA = [
         "display_name": "School of Engineering",
         "short_name": "School of Engineering",
         "icon": "⚙️",
-        "highlight": "Tier-1 NBA Accredited B.Tech Programs with Smart Robotics & EV Labs",
+        "highlight": "NBA Tier-I accredited B.Tech CSE, ECE, EEE, ME and CE, with Smart Robotics & EV Labs",
         "keywords": ["engineering", "ece", "eee", "mech", "mechanical", "civil", "electronics", "electrical", "iep"],
         "programs": {
             "ug": [

@@ -77,9 +77,9 @@ Campus life stays vibrant through an active blend of learning, sports, and cultu
 SR University's Career Guidance Cell helps students identify their interests, passions, and core strengths. Through industry-oriented training, technical skill development, mock assessments, and practical capstone projects, students prepare for top-tier careers.
 
 * **Highest Placement Packages (Three Consecutive Batches)**:
-  - **2025 Batch**: **51 LPA** achieved at **Microsoft**.
-  - **2026 Batch**: **46.38 LPA** secured at **Amazon**.
-  - **2027 Batch**: **49.3 LPA** achieved at **ServiceNow**.
+  - **2024 (2025 Batch)**: **51 LPA** achieved at **Microsoft**.
+  - **2025 (2026 Batch)**: **46.38 LPA** secured at **Amazon**.
+  - **2026 (2027 Batch)**: **49.30 LPA** achieved at **ServiceNow**.
 * **Marquee Global Recruiters**:
   - Microsoft, Amazon, ServiceNow, Salesforce, PayPal, JPMorgan Chase, Cisco, Accenture, Cognizant, and Flipkart.
 * **Total Recruitment Offers**:

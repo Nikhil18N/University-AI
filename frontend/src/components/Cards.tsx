@@ -470,6 +470,7 @@ export function PlacementHighlightsCard({ card }: CardProps) {
       package: "51 LPA",
       stipend: "₹1.25L / month",
       batch: "Batch 2025",
+      year: "2024",
       badge_color: "#10b981",
     },
     {
@@ -479,6 +480,7 @@ export function PlacementHighlightsCard({ card }: CardProps) {
       package: "46.38 LPA",
       stipend: "₹1.10L / month",
       batch: "Batch 2026",
+      year: "2025",
       badge_color: "#0284c7",
     },
     {
@@ -488,6 +490,7 @@ export function PlacementHighlightsCard({ card }: CardProps) {
       package: "49.30 LPA",
       stipend: "₹0.80L / month",
       batch: "Batch 2027",
+      year: "2026",
       badge_color: "#6366f1",
     },
   ];
@@ -552,7 +555,7 @@ export function PlacementHighlightsCard({ card }: CardProps) {
         {superstars.map((star: any, idx: number) => (
           <div key={idx} className="superstar-card">
             <div className="superstar-top">
-              <span className="superstar-batch-tag">{star.batch}</span>
+              <span className="superstar-batch-tag">{star.year ? `${star.year} · ${star.batch}` : star.batch}</span>
               <span className="superstar-package-pill">{star.package}</span>
             </div>
             <h5 className="superstar-name">{star.name}</h5>

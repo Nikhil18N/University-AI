@@ -374,8 +374,9 @@ def evaluate(state: dict, profile: dict) -> dict | None:
     if concs:
         rows.append({"item": f"Special consideration: {cons['category']}", "amount": "− " + cons["amount"],
                      "kind": "pending", "status": "pending"})
-    notes = {"enrollment_fee": "one time", "other_fee": "per year", "exam_fee": "Year 1 only",
-             "hostel": "includes meals", "electricity_deposit": "one time", "bus": "optional"}
+    notes = {"enrollment_fee": "one time", "other_fee": "per year", "exam_fee": "every semester",
+             "hostel_registration_fee": "one time", "electricity_deposit": "one time",
+             "caution_deposit": "one time, refundable", "bus": "optional"}
     for item in base["semester_1"]["items"] + base["semester_2"]["items"]:
         if item["kind"] != "tuition":
             rows.append({"item": item["item"], "amount": item["amount"], "kind": "fee", "note": notes.get(item["key"])})

@@ -19,14 +19,19 @@ def test_programmes_not_on_the_fee_card_are_said_plainly(question, named):
 
 def test_fee_increase_quotes_the_fee_circular():
     a = quick_facts.answer("will the fee increase every year")
-    assert a and "Yearly increase in tuition fee applies annually irrespective of scholarship status" in a.text
+    assert a and "Tuition fees are subject to an annual increase, irrespective of the scholarship awarded." in a.text
 
 
-@pytest.mark.parametrize("question", ["can i pay in instalments", "is there an education loan"])
-def test_unprinted_payment_rules_go_to_the_admissions_office(question):
-    a = quick_facts.answer(question)
+def test_unprinted_payment_rules_go_to_the_admissions_office():
+    a = quick_facts.answer("can i pay in instalments")
     assert a and ("isn't printed" in a.text.lower() or "not on the" in a.text.lower())
     assert "833 100 3030" in a.text
+
+
+@pytest.mark.parametrize("question", ["is there an education loan", "bank loan available?", "loan facility"])
+def test_education_loans_go_to_the_model_with_the_pm_vidyalaxmi_fact(question):
+    # 12 Dec 2026: loans are answered from the PM-Vidyalaxmi verified fact, not a canned "not on the fee card"
+    assert quick_facts.answer(question) is None
 
 
 def test_hostel_is_separate_from_tuition_with_card_prices():

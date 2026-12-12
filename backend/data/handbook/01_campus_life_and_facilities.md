@@ -22,7 +22,7 @@
   - World-class faculty holding **doctoral and postdoctoral qualifications from prestigious institutions in India and abroad**, including **IITs, NITs, and leading international universities**.
 * **National & Global Rankings & Recognition Excellence**:
   - **NIRF (National Institutional Ranking Framework) 2025**: Holds the **91st rank in NIRF for the Engineering category** (improved from 98th to 91st, securing top 100 ranks every year since 2021); ranked in the **101–150 band in the University category**.
-  - **NBA Tier-1 Accreditation**: **All B.Tech programs hold Tier-1 accreditation** from the National Board of Accreditation (NBA).
+  - **NBA Tier-I Accreditation**: **B.Tech CSE, ECE, EEE, ME and CE hold Tier-I accreditation** from the National Board of Accreditation (NBA); it is a programme accreditation, not a university tier.
   - **ICAR Accreditation**: The School of Agriculture received prestigious **ICAR accreditation**, making SR University the **first private university in the Telugu States** to achieve it.
   - **QS Asia University Rankings 2027**: Debuts in the **701–710 Rank Band globally in Asia** and ranked **19th among Private Universities in India**.
   - **THE (Times Higher Education) World University Rankings 2027**: Placed in the **801–1000 band globally**, ranked **7th in India** among private universities, and **6th in India in Research Quality**.

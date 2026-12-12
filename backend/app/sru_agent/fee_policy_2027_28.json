@@ -712,7 +712,7 @@
     }
   },
   "schedule": {
-    "_note": "Configurable assumptions for what the circular does not state. Change them here only after the Admissions / Accounts office confirms; the calculator and every flow follow automatically.",
+    "_note": "Configurable assumptions for what the fee card does not state. Change them here only after the Admissions / Accounts office confirms; the calculator and every flow follow automatically.",
     "semesters_per_year": 2,
     "scholarship_continues_every_year": true,
     "increment_rule": "flat_after_scholarship",
@@ -849,7 +849,7 @@
     "PG minimum (50% in the qualifying degree) is subject to confirmation.",
     "The fee card lists no application form fee and no Ph.D. fee; the Admissions Office confirms them."
   ],
-  "jee_gap_note": "The circular lists 90–94.5 percentile for 30% and 95+ for 40%; a JEE percentile between 94.5 and 95 is not covered, so no scholarship is applied for it and the Admissions Office confirms.",
+  "jee_gap_note": "The fee card lists 90–94.5 percentile for 30% and 95+ for 40%; a JEE percentile between 94.5 and 95 is not covered, so no scholarship is applied for it and the Admissions Office confirms.",
   "transport_note": "Transportation fee ₹30,000 a year as printed on the fee card (varies depending on distance); it is optional and added only when you choose the university bus.",
   "rankings_source": "Rankings and accreditations as printed on the official 2027-28 fee card.",
   "rankings": [

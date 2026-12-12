@@ -64,8 +64,8 @@ def _synthesize_guided_response(
             "• 🌾 **Pioneering ICAR Accreditation**: The **1st private university in the Telugu States** (Telangana and Andhra Pradesh) "
             "with ICAR accreditation for both its School of Agriculture and its B.Sc. (Hons.) Agriculture programme.\n"
             "• ⚙️ **Engineering Excellence**: **91st in India** by NIRF 2025 (ranked in the Top 100 for 4 consecutive years) with **NBA Tier-I** accreditation for eligible B.Tech programmes.\n"
-            "• 💼 **Proven Placements**: 100% placement assistance with a **6 to 6.5 LPA average package** and highest offers reaching **₹51 LPA** (Microsoft), "
-            "**₹49.30 LPA** (ServiceNow), and **₹46.38 LPA** (Amazon).\n"
+            "• 💼 **Proven Placements**: 100% placement assistance with a **6 to 6.5 LPA average package** and the highest package **₹51 LPA** (Microsoft) in 2024, "
+            "**₹46.38 LPA** (Amazon) in 2025 and **₹49.30 LPA** (ServiceNow) in 2026.\n"
             "• 🚀 **Startups**: **171+ startups** incubated at DST-backed **SRiX incubator** with ₹76+ Cr in funding.\n\n"
             "Which engineering or management program are you looking to explore?"
         )
@@ -76,7 +76,7 @@ def _synthesize_guided_response(
             "At **SR University**, we provide **100% placement assistance** and structured career readiness training for all eligible graduates.\n\n"
             "While final job offers depend on student interview performance, coding proficiency, and academic standing, SRU delivers comprehensive support:\n\n"
             "• 💼 **Recruitment Drives**: 150+ recruiters (including Microsoft, Amazon and ServiceNow) and 1,300+ job offers (university-reported).\n"
-            "• 📊 **Competitive Packages**: **6 to 6.5 LPA** average salary, with highest offers reaching **₹51 LPA**, **₹49.30 LPA**, and **₹46.38 LPA**.\n"
+            "• 📊 **Competitive Packages**: **6 to 6.5 LPA** average salary, with highest offers reaching **₹51 LPA** (2024), **₹46.38 LPA** (2025) and **₹49.30 LPA** (2026).\n"
             "• 🚀 **Entrepreneurship at SRiX**: Prototyping labs and venture funding for student founders.\n\n"
             "Would you like placement stats for a specific engineering branch?"
         )

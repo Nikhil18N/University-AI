@@ -1210,7 +1210,7 @@ SR University is a multidisciplinary, research-driven institution in Warangal, T
 
 • **Top Private University of Telangana & AP** (SRU's own description): the first private university in Telangana and AP with **ICAR accreditation** for agricultural programmes.
 • **Rankings & Accreditations**: **91st in NIRF Engineering** (top 100 for 4 consecutive years), **NBA Tier-I accreditation** for eligible B.Tech programmes (a programme accreditation), **NAAC 'A' Grade**, and **7th among private universities in India** (6th in Research Quality) by Times Higher Education (THE).
-• **Placements (university-reported)**: highest packages of **₹51 LPA (Microsoft)**, **₹49.3 LPA (ServiceNow)** and **₹46.38 LPA (Amazon)**, an average package of 6 to 6.5 LPA, over 1,300 job offers and 250+ recruiters, with placement training for every student. Offers depend on each student's interviews.
+• **Placements (university-reported)**: highest packages of **₹51 LPA (Microsoft, 2024)**, **₹46.38 LPA (Amazon, 2025)** and **₹49.30 LPA (ServiceNow, 2026)**, an average package of 6 to 6.5 LPA, over 1,300 job offers and 250+ recruiters, with placement training for every student. Offers depend on each student's interviews.
 • **Global Collaborations**: Tie-ups with **80+ universities** across the US, UK, Australia and Europe for student exchange, semester abroad, and 2+2 dual-degree international pathways.
 • **Next-Gen Living & Learning Campus**: A vibrant **170-acre green campus** featuring 15+ advanced research centers, DST-backed **SRiX Technology Business Incubator** (171+ startups, ₹76+ Cr funding), a 4,000-seat mega central dining complex, and modern 24/7 secured hostels."""
 
@@ -1220,7 +1220,7 @@ What SR University offers, in verified facts:
 
 • **Top Private University of Telangana & AP** (SRU's own description): one of India's youngest universities with national and global rankings, and the first private university in Telangana and AP with ICAR accreditation.
 • **Rankings & Recognition**: **NIRF 91st in Engineering** (in the top 100 for 4 consecutive years), **NBA Tier-I** accredited B.Tech programmes, **NAAC 'A' grade**, and **7th among private Indian universities** by Times Higher Education.
-• **Placements (university-reported)**: highest packages of **₹51 LPA (Microsoft)**, **₹49.3 LPA (ServiceNow)** and **₹46.38 LPA (Amazon)**, with placement training and 3,500+ internships. Offers depend on each student's interviews.
+• **Placements (university-reported)**: highest packages of **₹51 LPA (Microsoft, 2024)**, **₹46.38 LPA (Amazon, 2025)** and **₹49.30 LPA (ServiceNow, 2026)**, with placement training and 3,500+ internships. Offers depend on each student's interviews.
 • **Global Collaborations**: Tie-ups with **80+ international universities** allowing students to study abroad, pursue joint research, or complete international engineering dual degrees.
 • **Next-Gen Living & Learning Campus**: A **170-acre campus** with modern AC/Non-AC hostels, 4,000-seat central dining hall, DST-funded **SRiX Startup Incubator** (₹76+ Cr raised), and flexible choice-based credit learning (FFCS)."""
 
@@ -1887,7 +1887,8 @@ def _programme_fit_note(message: str, named_prog: str | None) -> str | None:
 
 
 def _has_admission_intent(message: str) -> bool:
-    return bool(_ADMISSION_INTENT_RE.search(message or ""))
+    # "Will you recommend me to join SRU?" is a student still deciding: answered, not given the Apply card.
+    return bool(_ADMISSION_INTENT_RE.search(message or "")) and not fact_service.is_join_decision(message)
 
 
 def _is_target_capture_turn(
@@ -2718,7 +2719,7 @@ async def _run_turn(
                 "tool": "compare_programs",
                 "result": {
                     "status": "ok",
-                    "source": "SR University Curricula, Labs & Fee Circular (2027-28)",
+                    "source": "SR University Curricula, Labs & Fee Card (2027-28)",
                     "comparison": [
                         comparisons.comparison_profile(comp_pair[0]),
                         comparisons.comparison_profile(comp_pair[1]),
@@ -2766,14 +2767,19 @@ async def _run_turn(
             picked = []
             seen_fact_ids = set()
             for sq in sub_qs[:4]:
-                for f in fact_service.retrieve(sq, k=3, exclude=shown_facts):
+                for f in fact_service.retrieve(lingo_normalize.understood(sq), k=3, exclude=shown_facts):
                     fid = getattr(f, "id", None) or str(f)
                     if fid not in seen_fact_ids:
                         seen_fact_ids.add(fid)
                         picked.append(f)
             picked = picked[:8]
         else:
-            picked = fact_service.retrieve(message, k=6, exclude=shown_facts)
+            # with the English gloss: "I car gurinchi" finds the ICAR fact, "Bsc agreeculter" the agriculture ones
+            picked = fact_service.retrieve(
+                lingo_normalize.understood(message), k=6, exclude=shown_facts,
+                # "Should I join SRU?": the record a decision rests on, not transport or entrance routes
+                aspects=(["placements", "rankings", "accreditation", "scholarships"]
+                         if fact_service.is_join_decision(message) else None))
         facts_note = fact_service.format_facts_for_prompt(picked) if picked else None
         lib_note = library.attach(message, cards, f"{session_id}:{conversation_id or ''}")   # v4.19.3
         if lib_note:
@@ -2790,7 +2796,7 @@ async def _run_turn(
             # (v4.19.1: it answered as "M.Tech Computer Science & Engineering").
             short = fees.short_name(named_prog)
             spec_note = (f"- {short} specialisations (official {config.ADMISSION_YEAR} fee card): {', '.join(specs)}. The fee "
-                         f"circular gives one tuition and one eligibility rule for all of them. The student said "
+                         f"fee card gives one tuition and one eligibility rule for all of them. The student said "
                          f"{short} without a specialisation: do not assume one; name these specialisations and ask "
                          f"which one interests them.")
             facts_note = spec_note + ("\n" + facts_note if facts_note else "")

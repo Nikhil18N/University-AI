@@ -90,7 +90,7 @@
 
 * **Total job offers**: 1300+ (as of April, and counting). **Total internships (Batch 2026)**: 2500+.
   - Internships by school (Batch 2026): CS & AI 1506; EEE 125; ECE 115; Mechanical 153; Civil 101; BBA 155; MBA 124; Sciences 73; Agriculture 148.
-* **Highest packages**: **51 LPA** at **Microsoft** (Software Engineer, Batch 2025) and **46.38 LPA** at **Amazon** (CSE, Batch 2026). Other CSE offers highlighted for Batch 2025/2026: 44 LPA (Salesforce, ServiceNow), 34.5 LPA (PayPal), 25 LPA (Cisco), 19.75 LPA (JPMorgan Chase), 16.75 LPA (Cisco), 14.5 LPA (Flipkart).
+* **Highest packages**: **51 LPA** at **Microsoft** in 2024 (Software Engineer, Batch 2025) and **46.38 LPA** at **Amazon** in 2025 (CSE, Batch 2026). (The 2026 highest, **49.30 LPA** at **ServiceNow**, Batch 2027, is in the placement handbook.) Other CSE offers highlighted for Batch 2025/2026: 44 LPA (Salesforce, ServiceNow), 34.5 LPA (PayPal), 25 LPA (Cisco), 19.75 LPA (JPMorgan Chase), 16.75 LPA (Cisco), 14.5 LPA (Flipkart).
 * **Highest internship**: 1.25 lakh per month at Microsoft (Batch 2025).
 * **Offers from top MNCs**: Accenture 254; Cognizant 165; Brakes India 66; Capgemini 57; Virtusa 48; TCS 45; Savantis 43; Infosys 22.
 * **150+ recruiters**, including: Microsoft, PayPal, Amazon, Flipkart, Accenture, Muthoot Finance, Parle, Sobha, Cognizant, Bosch, Infosys, Cisco, TCS, Wipro, WSP, Larsen & Toubro, opentext, Tech Mahindra, ADP, Virtusa, Blue Star, Legato, DBS, Cyient, PwC, IBM, HSBC, DeltaX, Clarivate, ICICI Bank, HDFC Bank, IntelliPaat, Genpact, Latent View, Savantis, tvarana, Verzeo, ValueLabs, Square Yards, Quest Global, Tricon Infotech, Synopsys, S&P Global, Asahi India Glass, Acmegrade, Hexaware, Mphasis.

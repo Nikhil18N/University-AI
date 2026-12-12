@@ -64,6 +64,9 @@ def _normalise(text: str) -> str:
     t = re.sub(r"[^a-z0-9&+ ]", " ", t)
     for pattern, word in _DEGREE_SPELLINGS:
         t = re.sub(pattern, word, t)
+    # "agreeculter", "agricilture", "agrisulture" (12 Dec 2026 chats: "Bsc agreeculter" was told "not offered")
+    t = re.sub(r"\bagr[a-z]{0,4}[cs][a-z]{0,3}t[a-z]{0,2}r[a-z]{0,3}\b",
+               lambda m: m.group(0) if m.group(0).startswith("agricultur") else "agriculture", t)
     return " " + re.sub(r"\s+", " ", t).strip() + " "
 
 

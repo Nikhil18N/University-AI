@@ -11,7 +11,8 @@ When a student mentions financial difficulty or high fees (e.g. "i can't afford 
    - Step 1: Course & Academic Score (10+2 marks % or entrance rank).
    - Step 2: Checking the official special-category concessions.
    - Step 3: Consolidated net fee calculation (merit + special concessions deduction),
-     explaining semester-wise payment; loans are referred to the Admissions Office (not on the fee card).
+     explaining semester-wise payment; loans point to the Government's PM-Vidyalaxmi scheme (banks decide; no SRU
+     bank tie-up is verified) and instalments to the Admissions Office.
 """
 
 from __future__ import annotations
@@ -385,15 +386,17 @@ def process_affordability_flow(
             f"• **Merit Scholarship ({sch_pct}%)**: -{fees.inr(merit_saving_int)} ({calc.get('scholarship_basis_text')})\n"
             f"{concession_bullet}"
             f"• **Net Annual Tuition**: **{fees.inr(final_net_annual_int)}**\n"
-            f"• **Semester 1 payable**: **{with_conc['sem1_total_payable']}** *(tuition + enrollment, other and Year-1 exam fees)*\n"
+            f"• **Semester 1 payable**: **{with_conc['sem1_total_payable']}** *(tuition + enrollment, other and examination fees)*\n"
             f"• **Semester 2 payable**: **{with_conc['sem2_total_payable']}** *(tuition only)*\n"
             f"• **First-year total**: **{with_conc['first_year_total_payable']}**\n"
             f"• **Total Annual Savings**: **{fees.inr(total_savings_int)}**\n\n"
             f"---\n\n"
             f"**Paying it:** fees are paid semester by semester, so you never pay the whole year at once "
-            f"(Semester 1 {with_conc['sem1_total_payable']}, Semester 2 {with_conc['sem2_total_payable']}). Education "
-            f"loans and any other instalment arrangement aren't on the fee card, so the Admissions Office "
-            f"({config.ADMISSIONS_PHONE}) can guide you on them.\n\n"
+            f"(Semester 1 {with_conc['sem1_total_payable']}, Semester 2 {with_conc['sem2_total_payable']}). For an "
+            f"education loan, SR University appears in the QHEI lists of the Government's **PM-Vidyalaxmi** scheme "
+            f"(collateral-free bank loans; apply at pmvidyalaxmi.co.in, and the bank decides the loan). Any other "
+            f"instalment arrangement isn't on the fee card, so the Admissions Office ({config.ADMISSIONS_PHONE}) can "
+            f"guide you on it.\n\n"
             f"Would you like me to connect you with an admissions counsellor?"
         )
 

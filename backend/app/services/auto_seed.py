@@ -329,7 +329,7 @@ async def ensure_exemplars_seeded():
                 f"Nice score! 87.8% falls in the 80–91.9% band, so you'd get a **{r['scholarship_percent']}% merit "
                 f"scholarship** on tuition. For B.Tech CSE that's {r['tuition_first_year_after_scholarship']} tuition a "
                 f"year, split equally between the semesters, subject to marksheet verification.\n\n"
-                f"• **Semester 1:** {r['sem1_total_payable']} (tuition + enrollment, other and Year-1 exam fees)\n"
+                f"• **Semester 1:** {r['sem1_total_payable']} (tuition + enrollment, other and examination fees)\n"
                 f"• **Semester 2:** {r['sem2_total_payable']}\n"
                 f"• **First year:** {r['first_year_total_payable']}\n\n"
                 "Hostel and bus are optional extras. Which programme are you considering? I'll work out its exact fee."

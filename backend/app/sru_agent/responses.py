@@ -20,7 +20,7 @@ _PLACEMENT_ASSISTANCE_RESPONSES = [
 While final job offers depend on student interview performance, SRU delivers full career preparation:
 
 • 💼 **Top Recruiters**: 150+ companies visit campus (Microsoft, Amazon, ServiceNow) with 1,300+ offers.
-• 📊 **Packages**: **6 to 6.5 LPA** average, with top offers reaching **₹51 LPA**, **₹49.30 LPA**, and **₹46.38 LPA**.
+• 📊 **Packages**: **6 to 6.5 LPA** average, with top offers reaching **₹51 LPA** (2024), **₹46.38 LPA** (2025) and **₹49.30 LPA** (2026).
 • 🚀 **Startup Incubator (SRiX)**: DST-supported on-campus incubator with ₹76+ Cr funding.
 
 Would you like placement stats for a specific branch?""",
@@ -30,7 +30,7 @@ Would you like placement stats for a specific branch?""",
 Because final selection depends on student interview performance, placements are actively supported:
 
 • 🎯 **150+ Hiring Partners**: 1,300+ campus offers from top MNCs (Amazon, Microsoft, ServiceNow) with coding prep.
-• 📈 **Proven Outcomes**: **6 to 6.5 LPA** average salary, with highest offers of **₹51 LPA**, **₹49.30 LPA**, and **₹46.38 LPA**.
+• 📈 **Proven Outcomes**: **6 to 6.5 LPA** average salary, with highest offers of **₹51 LPA** (2024), **₹46.38 LPA** (2025) and **₹49.30 LPA** (2026).
 • 💡 **Innovation at SRiX**: Maker spaces and seed funding to launch your own startup.
 
 Which engineering stream are you most interested in?""",
@@ -40,7 +40,7 @@ Which engineering stream are you most interested in?""",
 Hiring depends on student interview success, and SRU equips you with end-to-end readiness:
 
 • 💼 **Corporate Drives**: 150+ marquee companies (Microsoft, Amazon, ServiceNow) with 1,300+ offers and internships.
-• 📊 **Verified Salaries**: **6 to 6.5 LPA** average package, with top offers of **₹51 LPA**, **₹49.30 LPA**, and **₹46.38 LPA**.
+• 📊 **Verified Salaries**: **6 to 6.5 LPA** average package, with top offers of **₹51 LPA** (2024), **₹46.38 LPA** (2025) and **₹49.30 LPA** (2026).
 • 🚀 **Startup Hub (SRiX)**: Access to our ₹76+ Cr DST-backed incubator.
 
 Would you like to know more about internships or branch placements?""",
@@ -50,7 +50,7 @@ Would you like to know more about internships or branch placements?""",
 Offers reflect individual student interview clearance, backed by our extensive recruitment ecosystem:
 
 • 🎯 **Corporate Drives**: Direct recruitment by **150+ marquee companies** (Microsoft, Amazon, ServiceNow) with 1,300+ offers.
-• 📈 **Verified Packages**: **6 to 6.5 LPA** average CTC, with peak packages of **₹51 LPA**, **₹49.30 LPA**, and **₹46.38 LPA**.
+• 📈 **Verified Packages**: **6 to 6.5 LPA** average CTC, with peak packages of **₹51 LPA** (2024), **₹46.38 LPA** (2025) and **₹49.30 LPA** (2026).
 • 🛠️ **Startup Hub (SRiX)**: Incubation with prototyping labs and mentorship for founders.
 
 Can I share details for a specific department or recruiter?""",
@@ -451,83 +451,9 @@ Which department's labs would you like to explore?"""
 
 _LAB_FACILITIES_CHIPS = ["AI & Computer Science Labs", "SRiX Startup Maker Spaces", "Robotics & IoT Labs", "B.Tech CSE Curriculum"]
 
-_WHY_CHOOSE_SRU_VARIANTS = [
-    """### 🏛️ Why Choose SR University
-
-SR University is among the youngest private universities in Telangana to earn national and global rankings, with industry-ready learning and strong placements:
-
-• 🌏 **QS Asia Rankings 2027**: 701–710 band (ahead of ~60% of ranked Asian institutions; 19th private in India).
-• 🏆 **National Recognition**: NIRF 2025 91st in Engineering (Top 100 for 4 years) & THE World Rankings 2026 (801–1000).
-• 🎯 **Proven Outcomes**: 95% placement rate with top package of ₹51 LPA; Tier-1 NBA & ICAR accreditations.
-• 🚀 **Innovation at SRiX**: 171+ startups, 9,300+ publications, and 2,700+ patents on a 170-acre campus.
-
-Would you like to explore our programs, fee structure, or campus facilities?""",
-
-    """### 🚀 Young University, Proven Results
-
-In a short span, SR University has built a record that older institutions take decades to match, backed by independent rankings and strong career outcomes:
-
-• 🌟 **Rapid Rise**: Among the youngest private universities in Telangana with national and global ranks.
-• 🌏 **Global Standings**: Debuted in QS Asia 2027 (701–710 band; 19th private in India) and 7th among private universities in India (THE).
-• 📚 **Accreditations**: Tier-1 NBA accredited B.Tech programmes and ICAR-accredited School of Agriculture.
-• 💼 **Placement Track Record**: 95% placement rate with ₹51 LPA highest offer; marquee recruiters include Microsoft and Amazon.
-
-Which program or branch are you most curious about?""",
-
-    """### 🔬 Ranked, Research-Driven, Career-Ready
-
-SR University pairs national and global recognition with a strong research and innovation culture, where you learn by doing and graduate ready for industry:
-
-• 📊 **Global & National Ranks**: QS Asia 2027 (701–710 band), THE World Rankings 2026 (801–1000), and NIRF 2025 91st in Engineering (Top 100 four years running).
-• 💡 **Research Excellence**: Dedicated research centres, 9,300+ publications, 2,700+ patents filed, and SRiX incubator with 171+ startups.
-• 🛠️ **Practical Learning**: Multidisciplinary hands-on curriculum, live projects, and international academic collaborations.
-• 📈 **Verified Salaries**: 95% placement rate with milestone packages reaching ₹51 LPA.
-
-Would you like to know more about research opportunities or admission eligibility?""",
-
-    """### 🏆 Rankings You Can Trust
-
-Choosing a university is easier when independent rankings back the decision. SR University is ranked nationally and globally, and continues to grow rapidly:
-
-• 🌏 **International Accolades**: Debuted in QS Asia 2027 (701–710 band; ahead of 60% of ranked Asian institutions) and 19th among private universities in India.
-• 🏅 **Top Tier in India**: 7th among private universities in India (THE) and 91st in Engineering (NIRF 2025).
-• 🎓 **Quality Assured**: Tier-1 NBA accredited B.Tech and ICAR-accredited School of Agriculture.
-• 💼 **Global Connections**: 80+ international university collaborations and a 95% placement rate.
-
-Can I share details on merit scholarships or specific department offerings?""",
-
-    """### 💼 Learn, Innovate, Get Placed
-
-At SR University, classroom learning connects directly to industry, research, and global opportunities:
-
-• 🎯 **Industry-Oriented Learning**: Live industry projects, internship exposure, and active mentoring by corporate experts.
-• 🚀 **Startups & Patents**: ₹76+ Cr DST-funded SRiX incubator with 171+ ventures, 9,300+ publications, and 2,700+ patents.
-• 📊 **Hiring Benchmarks**: 95% placement success rate with highest offer of ₹51 LPA (Microsoft, Amazon, and leading MNCs).
-• 🏛️ **Ranked Excellence**: QS Asia 2027 (701–710 band) and NIRF 2025 91st in Engineering.
-
-Would you like to see the placement highlights for a specific branch?""",
-
-    """### 🌟 The Complete SRU Experience
-
-SR University offers more than a degree: top rankings, practical learning, global exposure, and a vibrant residential campus:
-
-• 🏛️ **Ranked Distinction**: Among the youngest private universities in Telangana with QS Asia 2027 (701–710) and NIRF 91st rank.
-• 🌍 **Global Exposure**: 80+ international collaborations (2+2 degree pathways) and Tier-1 NBA & ICAR accreditations.
-• 💼 **Placements & Innovation**: 95% placement rate, ₹51 LPA highest package, and 171+ startups incubated at SRiX.
-• 🌳 **Vibrant Campus**: 170-acre green campus, modern research labs, student clubs, and merit scholarships.
-
-Would you like to explore our admissions process or plan a campus visit?""",
-]
-
+# (Dec 2026: the six fixed "Why choose SRU" texts were removed: unused, with unverified claims. "Why SRU?" and
+# "should I join SRU?" are answered from the verified facts: facts_reply below, or the model with those facts.)
 _WHY_CHOOSE_SRU_CHIPS = ["B.Tech CSE Fee Structure", "Merit Scholarships & Slabs", "Top Placements & Recruiters", "Hostel Living & Facilities"]
-
-def get_why_choose_sru_text(variant_id: int | None = None, session_id: str | None = None) -> str:
-    """Return one of the 6 Why Choose SRU drafts dynamically based on variant_id or session."""
-    if variant_id is not None and 1 <= variant_id <= len(_WHY_CHOOSE_SRU_VARIANTS):
-        return _WHY_CHOOSE_SRU_VARIANTS[variant_id - 1]
-    seed = (session_id or "default_why_sru").encode("utf-8")
-    idx = int(hashlib.md5(seed).hexdigest(), 16) % len(_WHY_CHOOSE_SRU_VARIANTS)
-    return _WHY_CHOOSE_SRU_VARIANTS[idx]
 
 _OTHER_FEES_TEXT = _other_fees_text()
 
@@ -589,7 +515,7 @@ _FUTURE_YEAR_FEE_CHIPS = ["B.Tech CSE fees", "BBA fees", "MBA fees", "Contact Ad
 
 _BTECH_PROGRAMS_OVERVIEW_TEXT = """### 🚀 B.Tech Engineering Programs at SR University (2027–28)
 
-SR University offers industry-aligned B.Tech programs recognized nationally for academic and research excellence (**#6 in India for Research Quality by Times Higher Education**, **NIRF 91st in Engineering**, Tier-1 NBA accredited):
+SR University offers industry-aligned B.Tech programs recognized nationally for academic and research excellence (**#6 in India for Research Quality by Times Higher Education**, **NIRF 91st in Engineering**, NBA Tier-I accreditation for B.Tech CSE, ECE, EEE, ME and CE):
 
 1. 🤖 **B.Tech Artificial Intelligence & Robotics**: Advanced interdisciplinary degree covering Robot Operating System (ROS), Autonomous Systems, Computer Vision, and Industrial Automation.
 2. 💻 **B.Tech Computer Science & Engineering (CSE) & Allied**: Flagship engineering program with cutting-edge specializations in AI & ML, Data Science, Cyber Security, Quantum AI, and Cloud Computing.
@@ -612,7 +538,7 @@ The **B.Tech in Artificial Intelligence & Robotics** is a specialized, future-re
 
 • 🛠️ **Project-Based Experiential Learning**: Hands-on curriculum covering Robot Operating System (ROS), Computer Vision, Autonomous Navigation, Deep Learning, and Industrial Robotics from Year 1.
 • 🔬 **Cutting-Edge Labs & Innovation**: Specialized Robotics & AI Lab, NVIDIA AI computing workstations, Maker Spaces, and incubation support at **SRiX (SR Innovation Exchange)** hosting 171+ startups.
-• 🏆 **National & Global Distinctions**: SR University ranks **#6 in India for Research Quality** by Times Higher Education (THE) and **NIRF 91st in Engineering** (Tier-1 NBA accredited).
+• 🏆 **National & Global Distinctions**: SR University ranks **#6 in India for Research Quality** by Times Higher Education (THE) and **NIRF 91st in Engineering** (NBA Tier-I accreditation for B.Tech CSE, ECE, EEE, ME and CE).
 • 💼 **Placements & Career Pathways**: High-demand roles as Robotics Engineer, AI/ML Specialist, and Autonomous Vehicle Engineer with leading tech innovators (top package ₹51 LPA, avg ₹6–6.5 LPA).
 
 What would you like to explore about **B.Tech in AI & Robotics**?"""
@@ -766,8 +692,8 @@ _CSE_VS_AIML_TEXT = """### 💻 B.Tech CSE vs. B.Tech CSE (AI & ML) Comparison
   - **Target Careers**: Tailored for high-demand AI roles: AI/ML Engineer, Data Scientist, Machine Learning Researcher, and Computer Vision Specialist.
 
 • **At SR University**:
-  - Both programs are backed by **Tier-1 NBA accreditation**, state-of-the-art computing labs, AI MakerSpace, and the DST-funded **SRiX Technology Business Incubator** (171+ startups).
-  - Students in both streams enjoy **equal eligibility** for marquee campus placements with packages up to **₹51 LPA (Microsoft)**, **₹49.3 LPA (ServiceNow)**, and **₹46.38 LPA (Amazon)**."""
+  - B.Tech CSE holds **NBA Tier-I accreditation**; both programs share state-of-the-art computing labs, AI MakerSpace, and the DST-funded **SRiX Technology Business Incubator** (171+ startups).
+  - Students in both streams enjoy **equal eligibility** for marquee campus placements with packages up to **₹51 LPA (Microsoft, 2024)**, **₹46.38 LPA (Amazon, 2025)** and **₹49.30 LPA (ServiceNow, 2026)**."""
 
 _CSE_VS_AIML_CHIPS = [
     "B.Tech CSE fees",
@@ -850,12 +776,12 @@ def placement_reply(message: str, seed: str) -> tuple[str, list[str], str]:
         text = _pick([
             f"SRU gives **100% placement assistance**: training by CSSP and the Career Guidance Cell, and campus drives "
             f"with 150+ recruiters ({offers} offers so far). The offer itself depends on your interviews and coding "
-            f"skills, so no college can promise one. Average is **6 to 6.5 LPA**; top offers ₹51 LPA (Microsoft), "
-            f"₹49.30 LPA (ServiceNow) and ₹46.38 LPA (Amazon). If you'd rather build a startup, SRiX (DST-backed) "
+            f"skills, so no college can promise one. Average is **6 to 6.5 LPA**; the highest package was ₹51 LPA (Microsoft) in "
+            f"2024, ₹46.38 LPA (Amazon) in 2025 and ₹49.30 LPA (ServiceNow) in 2026. If you'd rather build a startup, SRiX (DST-backed) "
             f"incubates student ventures.",
             f"You get **100% placement assistance** at SRU (CSSP and Career Guidance Cell training, 150+ recruiters, "
             f"{offers} offers). Whether you get an offer depends on your own interviews and skills. Packages average "
-            f"**6 to 6.5 LPA**, with ₹51 LPA (Microsoft), ₹49.30 LPA (ServiceNow) and ₹46.38 LPA (Amazon) at the top. "
+            f"**6 to 6.5 LPA**, and the highest package was ₹51 LPA (Microsoft) in 2024, ₹46.38 LPA (Amazon) in 2025 and ₹49.30 LPA (ServiceNow) in 2026. "
             f"Students who want to start up get incubation at SRiX (DST-backed).",
         ], seed)
     elif aspect == "recruiters":
@@ -881,12 +807,13 @@ def placement_reply(message: str, seed: str) -> tuple[str, list[str], str]:
         ], seed)
     else:
         text = _pick([
-            f"**{offers} job offers**, average **6 to 6.5 LPA**. Highest: **₹51 LPA** (Microsoft), then ₹49.30 LPA "
-            f"(ServiceNow) and ₹46.38 LPA (Amazon). Details are in the card below.",
-            f"The average package is **6 to 6.5 LPA** across {offers} offers. Top offers: **₹51 LPA** at Microsoft, "
-            f"₹49.30 LPA at ServiceNow, ₹46.38 LPA at Amazon.",
-            f"Quick numbers: {offers} offers, **6 to 6.5 LPA** average, and a highest of **₹51 LPA** (Microsoft). "
-            f"ServiceNow (₹49.30 LPA) and Amazon (₹46.38 LPA) follow.",
+            f"**{offers} job offers**, average **6 to 6.5 LPA** (as reported by SRU). Highest package each year: "
+            f"**₹51 LPA** (Microsoft) in 2024, **₹46.38 LPA** (Amazon) in 2025 and **₹49.30 LPA** (ServiceNow) in "
+            f"2026. Details are in the card below.",
+            f"The average package is **6 to 6.5 LPA** across {offers} offers (as reported by SRU). The highest was "
+            f"**₹51 LPA** at Microsoft in 2024, **₹46.38 LPA** at Amazon in 2025 and **₹49.30 LPA** at ServiceNow in 2026.",
+            f"Quick numbers (as reported by SRU): {offers} offers and a **6 to 6.5 LPA** average. Highest package: "
+            f"**₹51 LPA** (Microsoft, 2024), **₹46.38 LPA** (Amazon, 2025) and **₹49.30 LPA** (ServiceNow, 2026).",
         ], seed)
     return text, list(_PLACEMENT_CHIPS[aspect]), aspect
 
@@ -943,11 +870,13 @@ _FACT_INTROS = {
     "more": ["A few more things worth knowing about SRU:", "Beyond that, SRU also offers:",
              "Here's more that sets SRU apart:"],
     "recap": ["Here's a quick recap:", "To sum up what I shared:", "In short:"],
-    "challenge": ["SRU is a strong choice, and the record backs it up:",
+    "challenge": ["Fair question. Here's SRU's verified record, so you can judge for yourself:",
                   "Here's what SRU has achieved, so you can judge for yourself:",
-                  "SRU has earned its place among India's fast-rising universities:"],
-    "rankings": ["SRU holds strong national and global ranks:", "Here's where SRU stands in the rankings:",
-                 "SRU's rankings, in short:"],
+                  "Here's what the verified record shows:"],
+    # "Will you recommend me to join SRU?" / "should I join SRU?": a direct, honest answer first (rule 22).
+    "recommend": ["Yes, SRU is worth serious consideration, and here's the verified record behind that:",
+                  "Honestly, yes: SRU is worth a close look. Here's what the record shows:"],
+    "rankings": ["Here's where SRU stands in the rankings:", "SRU's rankings, in short:"],
     "accreditation": ["SRU's programmes are fully recognised:", "Here's how SRU is accredited:"],
     "research": ["Research is a big part of SRU:", "SRU's research record:"],
     "innovation": ["SRU backs student startups in a big way:", "Innovation at SRU:"],
@@ -960,11 +889,19 @@ _FACT_INTROS = {
 _FACT_CLOSES = ["Want details on any of these?", "Which of these matters most to you?",
                 "Shall I go deeper into any one?"]
 
+_FACT_CLOSES_RECOMMEND = ["The right choice still depends on your programme, budget and goals. Which programme are you considering?",
+                          "Whether it's right for you depends on your programme, budget and goals. Which field interests you?"]
+
 _FACT_CLOSES_NARROW = ["Anything else you'd like to know about SRU?", "What would you like to check next?"]
 
 _CHALLENGE = re.compile(
     r"\b(bad|worst|poor|fake|scam|fraud|cheat\w*|waste|worth|better than|vs\.?|versus|compare|compared|good (?:college|university)|"
     r"reputation|why not|is it good|is sru good)\b", re.IGNORECASE)
+
+
+def _is_join_decision(message: str) -> bool:
+    from .fact_service import is_join_decision
+    return is_join_decision(message)
 
 
 def facts_reply(message: str, facts: list, seed: str, aspects: list[str] | None = None,
@@ -983,6 +920,8 @@ def facts_reply(message: str, facts: list, seed: str, aspects: list[str] | None 
         key = "recap"
     elif repeat:
         key = "more"
+    elif _is_join_decision(message):
+        key = "recommend"
     elif _CHALLENGE.search(message or ""):
         key = "challenge"
     elif aspects and aspects[0] in _FACT_INTROS and (len(aspects) == 1 or recap):
@@ -995,7 +934,8 @@ def facts_reply(message: str, facts: list, seed: str, aspects: list[str] | None 
         short = ((f.metadata or {}).get("short") or "").strip()
         if short:
             bullets.append(f"• {short}")
-    closes = _FACT_CLOSES if key in ("broad", "more", "recap", "challenge") else _FACT_CLOSES_NARROW
+    closes = (_FACT_CLOSES_RECOMMEND if key == "recommend"
+              else _FACT_CLOSES if key in ("broad", "more", "recap", "challenge") else _FACT_CLOSES_NARROW)
     text = intro + "\n\n" + "\n".join(bullets) + "\n\n" + _pick(closes, seed + "close")
     covered = {(f.metadata or {}).get("aspect") for f in facts} | set(aspects)
     order = ["placements", "rankings", "scholarships", "campus", "research", "international"]

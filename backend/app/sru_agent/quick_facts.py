@@ -51,7 +51,7 @@ def _fee_value(message: str) -> QuickAnswer:
         "• **Merit scholarships up to 40%** of tuition, from Intermediate marks, EAPCET rank or JEE Main percentile\n"
         "• **20 special concessions** (₹10,000 to ₹50,000 a year), for example for siblings, girl students from "
         "other states or sports achievers\n"
-        "• **Placements:** 1,300+ offers, average 6 to 6.5 LPA and a highest of ₹51 LPA (Microsoft)\n"
+        "• **Placements:** 1,300+ offers, average 6 to 6.5 LPA and a highest of ₹51 LPA (Microsoft, 2024)\n"
         "• **Recognition:** NIRF 91st in Engineering, NBA Tier-I B.Tech programmes, the first private university "
         "in Telangana and Andhra Pradesh with ICAR accreditation\n\n"
         "Shall I work out what you would actually pay?",
@@ -313,14 +313,14 @@ def _programme_list() -> str:
 _NOT_OFFERED_PIVOTS = {
     "Pharmacy (B.Pharm / Pharm.D)": (
         "For biology, healthcare, and drug-discovery careers, SRU offers **B.Tech Biotechnology with AI**, "
-        "**B.Tech Applied Chemistry (with AI, Robotics & Drug Discovery)**, **B.Tech Food Technology**, and "
+        "**B.Tech Applied Chemistry (with AI, Nanorobotics & Drug Discovery)**, **B.Tech Food Technology**, and "
         "**B.Sc Agriculture (ICAR-accredited)** (or **M.Sc** in life sciences for PG).\n\n"
         "Would you like to check eligibility or fees for one of these programmes?",
         ["B.Tech Biotechnology fees", "B.Sc Agriculture details", "Programmes for BiPC", "Check my eligibility"],
     ),
     "MBBS / medicine": (
         "For biology, healthcare, and life-science careers, SRU offers **B.Tech Biotechnology with AI**, "
-        "**B.Tech Applied Chemistry (with AI, Robotics & Drug Discovery)**, **B.Tech Food Technology**, and "
+        "**B.Tech Applied Chemistry (with AI, Nanorobotics & Drug Discovery)**, **B.Tech Food Technology**, and "
         "**B.Sc Agriculture (ICAR-accredited)** — with BiPC / PCB eligibility on Biotechnology, Applied Chemistry, "
         "and Agriculture.\n\nWould you like to check eligibility or fees for one of these programmes?",
         ["Programmes for BiPC", "B.Tech Biotechnology fees", "B.Sc Agriculture details", "Check my eligibility"],
@@ -477,8 +477,7 @@ _RULES += [
     (re.compile(r"\b(?:transport|bus)\s+(?:fee|fees|charges?|cost)\b|\b(?:fee|fees|cost)\s+(?:for|of)\s+(?:the\s+)?"
                 r"(?:bus|transport)\b", re.I), _transport),
     (re.compile(r"\b(?:instal+ments?|emi|pay\s+in\s+parts|part\s+payment)\b", re.I), _not_on_fee_card("instalment rule")),
-    (re.compile(r"\b(?:education|bank|study)\s+loans?\b|\bloan\s+(?:facility|available|support)\b", re.I),
-     _not_on_fee_card("education-loan arrangement")),
+    # Education loans are answered by the model from the PM-Vidyalaxmi verified fact (12 Dec 2026), not here.
     (re.compile(r"\b(?:phone|contact|mobile|whatsapp|helpline)\s*(?:number|no\.?|details|info)?\b.{0,25}\b(?:admissions?|"
                 r"sru|university|office|college|counsell?or)\b|\b(?:admissions?|office|sru)\b.{0,20}\b(?:phone|contact|"
                 r"email|e-?mail|whatsapp|number(?!\s+(?:one|1|two|three|\d))|address)\b|\bemail\s*(?:id)?\b.{0,15}\badmissions?\b|"
@@ -1114,6 +1113,9 @@ def answer(message: str, profile: dict | None = None, conv_state: dict | None = 
     """profile: the student's saved details. When marks or a programme are on file, a "what scholarship for this
     score?" question is left to the full calculation (which uses everything known), not answered for one score.
     v4.19: an answer that does not cover the question's own words is not used (the model answers instead)."""
+    from .lingo.normalize import mentions_icar
+    if mentions_icar(message):
+        return None   # "I car gurinchi cheppandi" is ICAR, not the campus vehicle rule (12 Dec 2026 chats)
     got = _answer(message, profile, conv_state=conv_state)
     if got is not None and got.entity_rule and not _covers_question(message, got.text):
         return None
