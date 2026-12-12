@@ -6,7 +6,7 @@ The owner's Render workspace is on the Pro plan, which offers horizontal scaling
 capacity "for 1 lakh students". This page records what one instance holds, what had to change before the backend
 can safely run on more than one instance, how to switch, and what actually limits capacity.
 
-## The backend today (read from Render, 12 Dec 2026)
+## The backend before the switch (read from Render, 12 Dec 2026)
 
 | Setting | Value |
 |---|---|
@@ -21,6 +21,47 @@ The database is in London and the backend in Singapore, so every database trip c
 instance most of it is hidden (the server keeps its own copy and writes in the background), but it is the largest
 latency cost left. Moving the database next to the backend (Supabase ap-south-1 or ap-southeast-1) is a data
 migration and a separate decision.
+
+## Live since 12 Dec 2026 (owner approved: 2 fixed instances, a staging backend, budget unchanged)
+
+| Setting | Value |
+|---|---|
+| Instances | **2**, fixed (no autoscaling), 1 CPU / 2 GB each, Singapore |
+| `AGENT_LOCAL_CACHE` | `false` (set before the second instance started) |
+| Health check | `/live` (process only: no database, Redis or model call). Render sends traffic only to instances that answer it and restarts one that stops answering |
+| `AI_DAILY_TURN_BUDGET` | 60,000 (kept; see "What limits capacity") |
+| Previews | off (no PR previews for the site or the backend) |
+
+Checked before the second instance started: the release browser journey (12th marks → scholarship → hostel → share
+→ reopen) passed against two backend processes with `AGENT_LOCAL_CACHE=false` behind a round-robin proxy (39
+requests, 20 and 19 per process), and four messages of one chat sent at the same instant through that proxy were all
+saved, each followed by its own reply. In production both instances then served chat turns with no lock or Redis
+errors in the logs.
+
+To go back to one instance: scale to 1, then set `AGENT_LOCAL_CACHE=true` and deploy (faster on one instance).
+
+## Staging (created 12 Dec 2026, not live until its keys are added)
+
+| Service | URL | Deploys |
+|---|---|---|
+| `University-AI-staging` (backend, smallest paid instance, 512 MB) | https://university-ai-staging.onrender.com | every merge to `main` (production stays manual) |
+| `srubuddy-staging` (static site, free) | https://srubuddy-staging.onrender.com | every merge to `main`, talks only to the staging backend |
+
+The staging backend runs `alembic upgrade head` before each deploy (Render pre-deploy command), so a migration is
+tried on staging before production. It has the production settings that are not secret, `APP_ENV=staging`, a
+2,000-turn daily budget, 10 model turns at once and CORS for the staging site only.
+
+It has no secrets yet, so its first deploy fails and it stays down until the owner adds, in Render → University-AI-staging
+→ Environment:
+
+| Variable | What to use |
+|---|---|
+| `DATABASE_URL` | a **separate** database (for example a new Supabase project in Mumbai or Singapore), never the production one |
+| `REDIS_URL` | a **separate** Redis database (for example a new Upstash database). Sharing production Redis would mix staging and production chats, locks and limits |
+| `GEMINI_API_KEYS` | a key from a separate Google Cloud project if possible, so staging tests do not use the production quota |
+| `ADMIN_API_KEY` | a new long random value (24+ characters), different from production |
+
+Then Manual Deploy → "Deploy latest commit". Staging is billed while it runs; suspend it in Render when not in use.
 
 ## What was unsafe with several instances, and the fix
 
@@ -86,11 +127,12 @@ Known limits (not changed here):
 
 | Feature | Use here |
 |---|---|
-| Horizontal scaling / autoscaling | yes, after `AGENT_LOCAL_CACHE=false`; every instance is billed |
-| Full-stack previews | not for the backend: each preview is a billed instance and, with production settings, would write to the real database |
-| Isolated environments | a staging backend to test before production (one more billed instance, its own database keys) |
+| Horizontal scaling / autoscaling | 2 fixed instances since 12 Dec 2026 (autoscaling not used: it follows CPU, which stays low while turns wait for Gemini) |
+| Full-stack previews | not used: a backend preview is a billed instance and, with production settings, would write to the real database; site previews would send test chats to the production backend |
+| Isolated environments | staging backend and site (see "Staging"); its own database, Redis and keys |
 | OIDC, audit logs, AWS PrivateLink | security and administration; no capacity. PrivateLink does not apply to Supabase |
 | 25 GB bandwidth | chat text is small; enough |
+| Health checks / zero-downtime deploys | `/live` on the backend; a new instance gets traffic only after it answers |
 
 ## Tests
 
