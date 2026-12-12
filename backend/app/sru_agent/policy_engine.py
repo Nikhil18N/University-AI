@@ -62,7 +62,7 @@ def _synthesize_guided_response(
             "• 🏆 **Research & National Standing**: Times Higher Education (THE) 2027 ranks SRU **#6 in India in Research Quality** "
             "and **#7 among private universities** nationwide. QS Asia 2027 places SRU **19th among private universities** in India.\n"
             "• 🌾 **Pioneering ICAR Accreditation**: The **1st private university in the Telugu States** (Telangana and Andhra Pradesh) "
-            "with ICAR accreditation for Agricultural Sciences.\n"
+            "with ICAR accreditation for both its School of Agriculture and its B.Sc. (Hons.) Agriculture programme.\n"
             "• ⚙️ **Engineering Excellence**: **91st in India** by NIRF 2025 (ranked in the Top 100 for 4 consecutive years) with **NBA Tier-I** accreditation for eligible B.Tech programmes.\n"
             "• 💼 **Proven Placements**: 100% placement assistance with a **6 to 6.5 LPA average package** and highest offers reaching **₹51 LPA** (Microsoft), "
             "**₹49.30 LPA** (ServiceNow), and **₹46.38 LPA** (Amazon).\n"

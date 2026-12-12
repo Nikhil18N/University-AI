@@ -462,7 +462,7 @@ async def replace_profile(session_id: str, profile: dict) -> dict:
 
 
 async def clear_profile(session_id: str) -> dict:
-    """Forget everything about this student (Settings > Forget my details)."""
+    """Forget everything about this student ("Not {name}?" on the welcome-back card)."""
     await _save_profile(session_id, {})
     return {}
 
