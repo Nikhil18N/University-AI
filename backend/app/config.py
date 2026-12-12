@@ -119,6 +119,9 @@ class Settings(BaseSettings):
     # limit alone let one script add about 43,000 leads with strangers' numbers a day. A school or college network
     # shared by many students stays far below this; raise it if the admin log shows rate_limited_lead_day lines.
     LEAD_IP_DAILY_LIMIT: int = 60
+    # Leads per network per minute (the website, chat contact form and calculator post here). A campus test with many
+    # students on one Wi-Fi needs more than the default; raise it for that day, not for good.
+    LEAD_IP_RATE_LIMIT_PER_MIN: int = 30
     # Largest request body accepted (bytes): API requests, and admin document uploads.
     MAX_REQUEST_BYTES: int = 256 * 1024
     MAX_UPLOAD_BYTES: int = 50 * 1024 * 1024

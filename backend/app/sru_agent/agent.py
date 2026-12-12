@@ -1208,21 +1208,21 @@ _ABOUT_SRU_TEXT = """### 🎓 About SR University (SRU)
 
 SR University is a multidisciplinary, research-driven institution in Warangal, Telangana, dedicated to innovation, academic excellence, and global readiness:
 
-• **Top Private University of Telangana & AP**: SR University stands among the premier private universities in the Telugu States, and is the first private university in Telangana and AP to receive prestigious **ICAR accreditation** for agricultural programs.
-• **Prestigious Rankings & Accreditations**: Ranked **91st in NIRF Engineering** (top 100 for 4 consecutive years), **Tier-1 NBA accreditation** across all eligible B.Tech programs, **NAAC 'A' Grade**, and ranked **7th among private universities in India** (6th in Research Quality) by Times Higher Education (THE).
-• **Record Placements & Industry Readiness**: Exceptional career outcomes with packages reaching **₹51 LPA (Microsoft)**, **₹49.3 LPA (ServiceNow)**, and **₹46.38 LPA (Amazon)**, an average package of ₹6 LPA, over 1,300 job offers, and **100% placement readiness assistance** with 250+ marquee recruiters.
-• **Global Collaborations**: Active tie-ups with **80+ top global universities** across the US, UK, Australia, and Europe for student exchange, semester abroad, and 2+2 dual-degree international pathways.
+• **Top Private University of Telangana & AP** (SRU's own description): the first private university in Telangana and AP with **ICAR accreditation** for agricultural programmes.
+• **Rankings & Accreditations**: **91st in NIRF Engineering** (top 100 for 4 consecutive years), **NBA Tier-I accreditation** for eligible B.Tech programmes (a programme accreditation), **NAAC 'A' Grade**, and **7th among private universities in India** (6th in Research Quality) by Times Higher Education (THE).
+• **Placements (university-reported)**: highest packages of **₹51 LPA (Microsoft)**, **₹49.3 LPA (ServiceNow)** and **₹46.38 LPA (Amazon)**, an average package of 6 to 6.5 LPA, over 1,300 job offers and 250+ recruiters, with placement training for every student. Offers depend on each student's interviews.
+• **Global Collaborations**: Tie-ups with **80+ universities** across the US, UK, Australia and Europe for student exchange, semester abroad, and 2+2 dual-degree international pathways.
 • **Next-Gen Living & Learning Campus**: A vibrant **170-acre green campus** featuring 15+ advanced research centers, DST-backed **SRiX Technology Business Incubator** (171+ startups, ₹76+ Cr funding), a 4,000-seat mega central dining complex, and modern 24/7 secured hostels."""
 
 _WHY_CHOOSE_SRU_TEXT = """### 🌟 Why Choose SR University?
 
-SR University delivers a distinctive education blending academic prestige, practical innovation, and high-impact career outcomes:
+What SR University offers, in verified facts:
 
-• **Top Private University of Telangana & AP**: The premier and fastest-growing private university in Telangana with recognized national and global standing, plus first-in-region ICAR accreditation.
-• **Elite Rankings & Global Recognition**: **NIRF 91st in Engineering** (consistently in Top 100 for 4 consecutive years), **Tier-1 NBA** accredited B.Tech branches, **NAAC 'A' grade**, and ranked **7th among private Indian universities** by Times Higher Education.
-• **Marquee Placements & High Packages**: Dream career packages of **₹51 LPA (Microsoft)**, **₹49.3 LPA (ServiceNow)**, and **₹46.38 LPA (Amazon)**, with 100% placement readiness assistance and 3,500+ internships.
-• **Global Collaborations**: Strategic tie-ups with **80+ international universities** allowing students to study abroad, pursue joint research, or complete international engineering dual degrees.
-• **Next-Gen Living & Learning Campus**: A state-of-the-art **170-acre campus** with modern AC/Non-AC hostels, 4,000-seat central dining hall, DST-funded **SRiX Startup Incubator** (₹76+ Cr raised), and flexible choice-based credit learning (FFCS)."""
+• **Top Private University of Telangana & AP** (SRU's own description): one of India's youngest universities with national and global rankings, and the first private university in Telangana and AP with ICAR accreditation.
+• **Rankings & Recognition**: **NIRF 91st in Engineering** (in the top 100 for 4 consecutive years), **NBA Tier-I** accredited B.Tech programmes, **NAAC 'A' grade**, and **7th among private Indian universities** by Times Higher Education.
+• **Placements (university-reported)**: highest packages of **₹51 LPA (Microsoft)**, **₹49.3 LPA (ServiceNow)** and **₹46.38 LPA (Amazon)**, with placement training and 3,500+ internships. Offers depend on each student's interviews.
+• **Global Collaborations**: Tie-ups with **80+ international universities** allowing students to study abroad, pursue joint research, or complete international engineering dual degrees.
+• **Next-Gen Living & Learning Campus**: A **170-acre campus** with modern AC/Non-AC hostels, 4,000-seat central dining hall, DST-funded **SRiX Startup Incubator** (₹76+ Cr raised), and flexible choice-based credit learning (FFCS)."""
 
 # Overviews written once per conversation (see run_agent): a repeat goes to the model instead.
 _OVERVIEW_INTENTS = {

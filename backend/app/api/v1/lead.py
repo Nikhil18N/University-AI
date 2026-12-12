@@ -45,7 +45,8 @@ async def register_lead(
     Answers with the lead's reference id only, never the saved record: see LeadCreatedResponse."""
     from app.sru_agent import memory
 
-    if not await memory.allow_request(f"lead:{_client_address(request)}", limit=LEADS_PER_MINUTE):
+    per_min = int(getattr(settings, "LEAD_IP_RATE_LIMIT_PER_MIN", 0) or 0) or LEADS_PER_MINUTE
+    if not await memory.allow_request(f"lead:{_client_address(request)}", limit=per_min):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                             detail="Too many requests. Please try again in a minute.")
     per_day = int(getattr(settings, "LEAD_IP_DAILY_LIMIT", 0) or 0)

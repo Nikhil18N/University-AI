@@ -56,18 +56,17 @@ def _synthesize_guided_response(
     Accurately weaves the approved required points and facts into a natural, positive narrative.
     """
     if policy.intent_id == "WHY_CHOOSE_SRU":
-        # Champion SRU as premier, top-ranked institution (Positive Brand Advocacy & Rule 22)
+        # Rule 22 (docs/79): verified rankings in their own wording, no unsourced "premier" or "top-ranked"
         ans = (
-            "**SR University stands among India's premier, top-ranked private universities**, "
-            "recognized nationally and globally across multiple prestigious frameworks:\n\n"
+            "**SR University's standing, in the rankings' own terms:**\n\n"
             "• 🏆 **Research & National Standing**: Times Higher Education (THE) 2027 ranks SRU **#6 in India in Research Quality** "
             "and **#7 among private universities** nationwide. QS Asia 2027 places SRU **19th among private universities** in India.\n"
             "• 🌾 **Pioneering ICAR Accreditation**: The **1st private university in the Telugu States** (Telangana and Andhra Pradesh) "
             "with ICAR accreditation for Agricultural Sciences.\n"
-            "• ⚙️ **Engineering Excellence**: **91st in India** by NIRF 2025 (ranked in the Top 100 for 4 consecutive years) with **Tier-1 NBA** accreditation.\n"
+            "• ⚙️ **Engineering Excellence**: **91st in India** by NIRF 2025 (ranked in the Top 100 for 4 consecutive years) with **NBA Tier-I** accreditation for eligible B.Tech programmes.\n"
             "• 💼 **Proven Placements**: 100% placement assistance with a **6 to 6.5 LPA average package** and highest offers reaching **₹51 LPA** (Microsoft), "
             "**₹49.30 LPA** (ServiceNow), and **₹46.38 LPA** (Amazon).\n"
-            "• 🚀 **Startup Powerhouse**: **171+ startups** incubated at DST-backed **SRiX incubator** with ₹76+ Cr in funding.\n\n"
+            "• 🚀 **Startups**: **171+ startups** incubated at DST-backed **SRiX incubator** with ₹76+ Cr in funding.\n\n"
             "Which engineering or management program are you looking to explore?"
         )
         return normalize_positive_brand_advocacy(ans)
@@ -76,7 +75,7 @@ def _synthesize_guided_response(
         ans = (
             "At **SR University**, we provide **100% placement assistance** and structured career readiness training for all eligible graduates.\n\n"
             "While final job offers depend on student interview performance, coding proficiency, and academic standing, SRU delivers comprehensive support:\n\n"
-            "• 💼 **Recruitment Drives**: 150+ marquee companies (Microsoft, Amazon, ServiceNow) with 1,300+ campus offers.\n"
+            "• 💼 **Recruitment Drives**: 150+ recruiters (including Microsoft, Amazon and ServiceNow) and 1,300+ job offers (university-reported).\n"
             "• 📊 **Competitive Packages**: **6 to 6.5 LPA** average salary, with highest offers reaching **₹51 LPA**, **₹49.30 LPA**, and **₹46.38 LPA**.\n"
             "• 🚀 **Entrepreneurship at SRiX**: Prototyping labs and venture funding for student founders.\n\n"
             "Would you like placement stats for a specific engineering branch?"
