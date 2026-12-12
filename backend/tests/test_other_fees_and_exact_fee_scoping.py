@@ -120,7 +120,9 @@ async def test_agent_e2e_other_fees_query_no_board_intake():
     assert "15,000" in full_text or "₹15,000" in full_text
     assert "1,100" in full_text or "₹1,100" in full_text
 
-    # Must include OTHER_FEES_CARD
+    # The figures are shown once (docs/88): the reply has its own table of these charges, so the generic
+    # OTHER_FEES_CARD table would repeat it; without a table in the reply the card is the table.
     cards = done_ev.get("cards", [])
     has_card = any(c.get("title") == OTHER_FEES_CARD["title"] for c in cards)
-    assert has_card, f"Expected OTHER_FEES_CARD in {cards}"
+    has_table = "|---" in full_text.replace(" ", "").replace(":", "")
+    assert has_card != has_table, f"one table of the other fees expected, got text table={has_table}, cards={cards}"
