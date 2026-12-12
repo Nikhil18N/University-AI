@@ -37,7 +37,7 @@ export default function BetaBadge({ className = "" }: { className?: string }) {
       data-version-shown={showVersion ? "true" : undefined}
     >
       <span className="beta-badge-tag">Beta</span>
-      {showVersion && <span className="beta-badge-version">v{APP_VERSION_BASE}</span>}
+      {showVersion && <span className="beta-badge-version"><span className="beta-badge-v">v</span>{APP_VERSION_BASE}</span>}
     </button>
   );
 }

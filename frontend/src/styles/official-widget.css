@@ -335,9 +335,82 @@ html[data-surface="widget"] .sru-widget-title-col {
   }
 }
 
-@media (max-width: 379px) {
+/* v4.20.7: the Beta chip stays on every phone (320px and up). Tapping it shows the version on the line under
+   the title, in place of "Admissions assistant", so the header never needs extra width; tap again or wait a few
+   seconds to hide it. The chip keeps a finger-sized tap area (BetaBadge.css) without looking bigger. */
+html[data-surface="widget"] .sru-widget-title-row {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
+}
+html[data-surface="widget"] .sru-widget-header .sru-version-pill {
+  position: static;
+}
+/* the tap area: the chip plus a margin around it (the row is only as wide as title + chip, so the chip ends it) */
+html[data-surface="widget"] .sru-widget-header .sru-version-pill::after {
+  inset: -12px 0 -10px auto;
+  width: 50px;
+}
+html[data-surface="widget"] .sru-widget-header .sru-version-pill[data-version-shown="true"] {
+  background: #ffffff;
+  color: #194F90;
+}
+html[data-surface="widget"] .sru-widget-header .sru-version-pill .beta-badge-version {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 2px);
+  margin: 0;
+  padding: 0 6px 0 0;
+  background: #194F90;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+html[data-surface="widget"] .sru-widget-header .sru-version-pill .beta-badge-version::before {
+  content: "Version ";
+}
+html[data-surface="widget"] .sru-widget-header .sru-version-pill .beta-badge-v {
+  display: none;
+}
+html[data-surface="widget"] .sru-widget-title-col:has(.beta-badge[data-version-shown="true"]) .sru-widget-status {
+  visibility: hidden;
+}
+
+/* The narrowest phones (up to 359px, e.g. 320px): smaller logo and buttons so the title and the chip both fit. */
+@media (max-width: 359px) {
+  html[data-surface="widget"] .sru-widget-header {
+    padding-left: 8px !important;
+  }
+  html[data-surface="widget"] .sru-widget-header-left {
+    gap: 7px;
+  }
+  html[data-surface="widget"] .sru-widget-avatar-wrap {
+    width: 30px;
+    height: 30px;
+    padding: 3px;
+  }
+  html[data-surface="widget"] .sru-widget-avatar-img {
+    max-height: 16px;
+  }
+  html[data-surface="widget"] .sru-widget-title {
+    font-size: 0.9rem !important;
+  }
+  html[data-surface="widget"] .sru-widget-title-row {
+    gap: 4px;
+  }
   html[data-surface="widget"] .sru-widget-header .sru-version-pill {
-    display: none;
+    height: 15px;
+    padding: 0 3px;
+    font-size: 8.5px;
+    letter-spacing: 0.04em;
+  }
+  html[data-surface="widget"] .sru-widget-header .sru-widget-hdr-btn,
+  html[data-surface="widget"] .sru-widget-header .sru-widget-hdr-btn.lf-hdr-btn {
+    width: 29px !important;
   }
 }
 
