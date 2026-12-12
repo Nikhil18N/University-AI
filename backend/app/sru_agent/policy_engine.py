@@ -115,7 +115,7 @@ def _synthesize_guided_response(
     elif policy.intent_id == "FUTURE_YEAR_FEE":
         ans = (
             f"Official fee structures are formally published for the current **{config.ADMISSION_YEAR} academic session**. "
-            f"For reference, {config.ADMISSION_YEAR} B.Tech CSE base tuition is {_cse()['tuition']} per year, and the fee circular adds "
+            f"For reference, {config.ADMISSION_YEAR} B.Tech CSE base tuition is {_cse()['tuition']} per year, and the fee card adds "
             f"a fixed {_cse()['increase']} a year to tuition in later years (irrespective of scholarship). "
             f"For future projections or official circulars, please confirm with the Admissions Office at **{config.ADMISSIONS_PHONE}**."
         )

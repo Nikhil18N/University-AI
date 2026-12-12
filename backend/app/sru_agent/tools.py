@@ -486,10 +486,11 @@ def _component_only_result(args: dict, ctx: dict) -> dict | None:
     return {
         "status": "component_only",
         "academic_year": d.get("academic_year"),
-        "hostel_per_year_with_meals": {fees.HOSTEL_LABELS[k]: fees.inr(v) for k, v in fees.hostel_per_year().items()},
-        "hostel_status": "Hostel room fees are not on the fee circular; the Admissions Office confirms them.",
+        "hostel_per_year": {fees.HOSTEL_LABELS[k]: fees.inr(v) for k, v in fees.hostel_per_year().items()},
+        "hostel_source": hostel.get("source"),
+        "hostel_one_time": {label: fees.inr(amount) for _k, label, amount in fees.hostel_one_time_charges("non_ac_4")},
         "hostel_electricity_deposit_one_time": {"Non-AC": fees.inr(elec["non_ac"]), "AC": fees.inr(elec["ac"])},
-        "hostel_includes": hostel.get("includes"),
+        "hostel_yearly_increase_note": fees.hostel_increase_note().replace("; later years here use the Year 1 hostel rate", ""),
         "bus_per_year": fees.inr(fees.charge_amount("bus")),
         "note": "The student has not chosen a programme. Answer ONLY the charge they asked about (hostel or bus), "
                 "quoting these figures exactly; do not state any tuition or programme fee and do not assume a "

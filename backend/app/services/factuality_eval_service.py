@@ -52,7 +52,7 @@ BENCHMARK_POLICIES: dict[str, FactualityBenchmarkItem] = {
         question="What is the minimum eligibility criteria for B.Tech admission at SR University?",
         handbook_source="data/handbook/08_admissions_fees_scholarships_and_eligibility.md",
         ground_truth_claims=[
-            "2027-28 fee circular: minimum 55% in 10+2 / Intermediate for B.Tech CSE and ECE (and their specialisations)",
+            "2027-28 fee card: minimum 55% in 10+2 / Intermediate for B.Tech CSE and ECE (and their specialisations)",
             "50% for other B.Tech branches and UG programmes; meeting the minimum is not a guarantee of admission",
             "Scores below the minimum are referred to the Admissions Office for verification",
         ],

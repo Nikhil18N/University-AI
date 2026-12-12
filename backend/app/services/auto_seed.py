@@ -288,7 +288,7 @@ async def ensure_exemplars_seeded():
         if not collection:
             return
 
-        # Seeded answers older than the 2027-28 fee circular are retired (never kept as a fallback). Only
+        # Seeded answers older than the 2027-28 fee card are retired (never kept as a fallback). Only
         # answers carrying an obsolete marker are removed, so an admin's own exemplar is never touched.
         obsolete = ("minimum of 50% aggregate marks in Mathematics", "fee card lists fees from 50%", "60% in PCM",
                     "laundry", "₹1,27,500 per semester", "3.70–3.90 lakh", "apply." + "sru.edu.in")
@@ -305,7 +305,7 @@ async def ensure_exemplars_seeded():
 
         from app.sru_agent import fees as _fees
 
-        # Foundational B.Tech eligibility exemplar (minimums from the 2027-28 fee circular)
+        # Foundational B.Tech eligibility exemplar (minimums from the 2027-28 fee card)
         q1 = "What is the eligibility criteria and admission process for B.Tech?"
         if not await _current(q1):
             cse = _fees.load_data()["programs"]["btech_cse"]["min_percent"]
@@ -331,7 +331,7 @@ async def ensure_exemplars_seeded():
                 f"year, split equally between the semesters, subject to marksheet verification.\n\n"
                 f"• **Semester 1:** {r['sem1_total_payable']} (tuition + enrollment, other and Year-1 exam fees)\n"
                 f"• **Semester 2:** {r['sem2_total_payable']}\n"
-                f"• **First year:** {r['first_year_total_payable']} (application form {r['application_fee']} separately)\n\n"
+                f"• **First year:** {r['first_year_total_payable']}\n\n"
                 "Hostel and bus are optional extras. Which programme are you considering? I'll work out its exact fee."
             )
             await svc.register_exemplar(uuid.uuid4(), q2, ans2)

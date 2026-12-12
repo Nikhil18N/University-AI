@@ -1,6 +1,6 @@
 """Short, exact answers to specific questions the open-question audit found answered badly (v4.15.1).
 
-Every answer comes from the official 2027-28 fee circular (fee_policy_2027_28.json: its programmes and `terms`), the verified
+Every answer comes from the official 2027-28 fee card (fee_policy_2027_28.json: its programmes and `terms`), the verified
 facts registry, or says plainly that the information is not in the official sources and who confirms it. Nothing is
 added from general knowledge. answer() returns None when the message is not one of these questions.
 """
@@ -38,9 +38,9 @@ def _fee_increase(message: str) -> QuickAnswer:
         line = (f"For **{fees.short_name(key)}** the {config.ADMISSION_YEAR} tuition is **{fees.inr(p['tuition_per_year'])}** a year, "
                 f"rising by **{fees.inr(inc)}** each year of the course." if inc else "")
     else:
-        line = ("Each programme's yearly increase is printed on the fee circular (for example B.Tech CSE: "
+        line = ("Each programme's yearly increase is printed on the fee card (for example B.Tech CSE: "
                 f"{fees.inr(data['programs']['btech_cse'].get('yearly_increase', 0))} a year).")
-    text = (f"Yes. The official {config.ADMISSION_YEAR} fee circular says: \"" + rule + "\" " + line +
+    text = (f"Yes. The official {config.ADMISSION_YEAR} fee card says: \"" + rule + "\" " + line +
             "\n\nFees for students admitted in later years are not published yet.")
     return QuickAnswer(text.strip(), ["Calculate my fee", "Scholarships", "Talk to a counsellor"])
 
@@ -60,7 +60,7 @@ def _fee_value(message: str) -> QuickAnswer:
 
 def _scholarship_renewal(message: str) -> QuickAnswer:
     return QuickAnswer(
-        f"The {config.ADMISSION_YEAR} fee circular gives the merit scholarship slabs (from your Intermediate marks, EAPCET rank or JEE "
+        f"The {config.ADMISSION_YEAR} fee card gives the merit scholarship slabs (from your Intermediate marks, EAPCET rank or JEE "
         "Main percentile) but does not print the rules for keeping the scholarship in later years. It does say "
         "that tuition rises every year *irrespective of the scholarship awarded*, and that all scholarships are "
         "subject to university policies.\n\n"
@@ -128,18 +128,33 @@ _RULES = [
 ]
 
 
-# ------------------------------------------------------------------ fees (2027-28 fee circular)
+# ------------------------------------------------------------------ fees (2027-28 fee card)
 def _data():
     return fees.load_data()
 
 
-def _hostel_included(message: str) -> QuickAnswer:
+def _hostel_rooms() -> str:
+    """Every room type on the fee card, dearest first: "AC 2-sharing ₹1,60,000, ..."."""
     h = fees.hostel_per_year()
+    return ", ".join(f"{fees.HOSTEL_LABELS.get(k, k).replace(', ', ' ')} {fees.inr(v)}"
+                     for k, v in sorted(h.items(), key=lambda kv: -kv[1]))
+
+
+def _hostel_one_time() -> str:
+    ch = _data()["charges"]
+    e = ch["electricity_deposit"]
+    return (f"registration fee {fees.inr(ch['hostel_registration_fee']['amount'])}, electricity deposit "
+            f"{fees.inr(e['non_ac'])} (Non-AC) or {fees.inr(e['ac'])} (AC), and a refundable caution deposit of "
+            f"{fees.inr(ch['caution_deposit']['amount'])}")
+
+
+def _hostel_included(message: str) -> QuickAnswer:
+    up_to = _data().get("hostel", {}).get("yearly_increase_up_to")
     return QuickAnswer(
-        "No. The hostel is **separate from tuition** and optional: per year, meals included, "
-        f"AC 3-sharing {fees.inr(h['ac_3'])}, AC 4-sharing {fees.inr(h['ac_4'])}, Non-AC 3-sharing {fees.inr(h['non_ac_3'])}, "
-        f"Non-AC 4-sharing {fees.inr(h['non_ac_4'])}. Day scholars pay no hostel fee. (Hostel room fees aren't on the "
-        f"{config.ADMISSION_YEAR} fee circular, so the Admissions Office confirms them.)",
+        "No. The hostel is **separate from tuition** and optional. Per year, for boys and girls "
+        f"({config.ADMISSION_YEAR} fee card): {_hostel_rooms()}. Paid once: hostel {_hostel_one_time()}."
+        + (f" The hostel fee can increase by up to {fees.inr(up_to)} every year." if up_to else "")
+        + " Day scholars pay no hostel fee.",
         ["Calculate my fee", "Hostel life", "Hostel deposits"])
 
 
@@ -153,10 +168,9 @@ def _per_semester(message: str, program: str | None = None) -> QuickAnswer | Non
         f"For **{fees.short_name(key)}** ({config.ADMISSION_YEAR}, before any scholarship), tuition is **{r['per_semester_after_scholarship']} "
         f"per semester** ({r['tuition_first_year']} a year, split equally).\n\n"
         f"• **Semester 1:** {r['sem1_total_payable']} (tuition + {extras})\n"
-        f"• **Semester 2:** {r['sem2_total_payable']} (tuition only)\n"
+        f"• **Semester 2:** {r['sem2_total_payable']} (tuition + examination fee)\n"
         f"• **First year:** {r['first_year_total_payable']}\n\n"
-        f"The application form ({r['application_fee']}) is paid separately. Payment dates aren't on the fee circular; "
-        f"the Admissions Office confirms them ({_phone()}).",
+        f"Payment dates aren't on the fee card; the Admissions Office confirms them ({_phone()}).",
         ["Calculate my fee", f"{fees.short_name(key)} fees", "Scholarships"])
 
 
@@ -167,46 +181,43 @@ def _course_total(message: str, program: str | None = None) -> QuickAnswer | Non
     r = fees.calculate_fee(key)
     if not r.get("full_course_total"):
         return QuickAnswer(
-            f"The course duration for **{fees.short_name(key)}** isn't on the fee circular, so I can't give a "
+            f"The course duration for **{fees.short_name(key)}** isn't on the fee card, so I can't give a "
             f"full-course total. The first year comes to **{r['first_year_total_payable']}** before any scholarship.",
             ["Calculate my fee", "Scholarships"])
     rows = "\n".join(f"• Year {y['year']}: {y['total_payable']} (tuition {y['after_scholarship']})"
                       for y in r["year_by_year"])
     return QuickAnswer(
-        f"**{fees.short_name(key)}** over {r['duration_years']} years ({config.ADMISSION_YEAR} fee circular, before any scholarship, "
+        f"**{fees.short_name(key)}** over {r['duration_years']} years ({config.ADMISSION_YEAR} fee card, before any scholarship, "
         f"day scholar):\n\n{rows}\n\n**Course total: {r['full_course_total']}.** Tuition rises by "
-        f"{r['yearly_increase']} a year; the other fee is paid each year and the enrollment and Year-1 exam fees once. "
+        f"{r['yearly_increase']} a year; the other charges are paid each year, the examination fee every semester and "
+        f"the enrolment fee once. "
         f"Hostel and bus are optional extras, and a merit scholarship (up to 40%) lowers the tuition.",
         ["Calculate my fee", "Scholarships", "Hostel fees"])
 
 
 def _extra_charges(message: str) -> QuickAnswer:
     ch = _data()["charges"]
-    e = ch["electricity_deposit"]
     return QuickAnswer(
-        f"Everything on the {config.ADMISSION_YEAR} fee circular besides tuition:\n\n"
-        f"• **When you apply:** application form {fees.inr(ch['application_fee']['amount'])} (paid separately)\n"
-        f"• **Semester 1, Year 1 only:** enrollment fee {fees.inr(ch['enrollment_fee']['amount'])} and exam fee "
-        f"{fees.inr(ch['exam_fee']['amount'])}\n"
-        f"• **Every year (Semester 1):** other fee {fees.inr(ch['other_fee']['amount'])}\n"
-        f"• **From Year 2, where it applies:** specialisation fee {fees.inr(ch['specialization_fee']['amount'])} a year\n"
-        f"• **Optional:** bus {fees.inr(ch['bus']['amount'])} a year; hostel by room type, with a one-time electricity "
-        f"deposit of {fees.inr(e['non_ac'])} (Non-AC) or {fees.inr(e['ac'])} (AC)\n\n"
+        f"Everything on the {config.ADMISSION_YEAR} fee card besides tuition:\n\n"
+        f"• **Once, at registration:** enrolment fee {fees.inr(ch['enrollment_fee']['amount'])}\n"
+        f"• **Every semester:** examination fee {fees.inr(ch['exam_fee']['amount'])}\n"
+        f"• **Every year:** other academic / university charges {fees.inr(ch['other_fee']['amount'])}\n"
+        f"• **From Year 2, if you take a specialisation:** specialisation fee {fees.inr(ch['specialization_fee']['amount'])} a year\n"
+        f"• **Optional:** university bus {fees.inr(ch['bus']['amount'])} a year (varies with distance); hostel by room "
+        f"type ({_hostel_rooms()} a year), plus hostel {_hostel_one_time()}, paid once\n\n"
         "Merit scholarships reduce tuition only, never these charges.",
         ["Calculate my fee", "Hostel fees", "Scholarships"])
 
 
 def _deposit(message: str) -> QuickAnswer:
-    e = _data()["charges"]["electricity_deposit"]
     return QuickAnswer(
-        f"The {config.ADMISSION_YEAR} fee circular lists one hostel deposit: an **electricity deposit of {fees.inr(e['non_ac'])} "
-        f"(Non-AC) or {fees.inr(e['ac'])} (AC)**, paid once. It doesn't list a caution deposit or a laundry fee; "
-        f"the Admissions Office ({_phone()}) can confirm anything else the hostel asks for.",
+        f"The {config.ADMISSION_YEAR} fee card lists these one-time hostel charges: **{_hostel_one_time()}**. "
+        f"The Admissions Office ({_phone()}) can confirm anything else the hostel asks for.",
         ["Hostel fees", "Calculate my fee"])
 
 
 def _transport(message: str) -> QuickAnswer:
-    """The bus fee as printed on the fee circular, and only the transport details asked about (Dec 2026 beta audit:
+    """The bus fee as printed on the fee card, and only the transport details asked about (Dec 2026 beta audit:
     a bus question is a transport question, never a tuition card; the transport office, not the admissions line,
     confirms routes)."""
     from . import fact_service
@@ -214,7 +225,7 @@ def _transport(message: str) -> QuickAnswer:
     fact = fact_service.get_fact("fact.campus.transport")
     mail = ((fact.metadata or {}).get("contact_email") if fact else None) or "transport@sru.edu.in"
     text = (f"The university bus is **{fees.inr(d['charges']['bus']['amount'])} a year** on the {config.ADMISSION_YEAR} fee "
-            "circular. It's optional, so it's added to your fee only if you choose it. The circular doesn't list "
+            "card. It's optional, so it's added to your fee only if you choose it. The fee card doesn't list "
             f"route-wise charges; the transport office confirms routes, pickup points and the fee for your route ({mail}).")
     return QuickAnswer(text, ["Bus routes and timings", "Calculate my fee"])
 
@@ -222,7 +233,7 @@ def _transport(message: str) -> QuickAnswer:
 def _not_on_fee_card(topic: str):
     def fn(message: str) -> QuickAnswer:
         return QuickAnswer(
-            f"The {topic} isn't printed on the official {config.ADMISSION_YEAR} fee circular, so I can't state it. The Admissions Office "
+            f"The {topic} isn't printed on the official {config.ADMISSION_YEAR} fee card, so I can't state it. The Admissions Office "
             f"confirms it ({_phone()}, {config.ADMISSIONS_EMAIL}).",
             ["Calculate my fee", "Talk to a counsellor"])
     return fn
@@ -349,11 +360,11 @@ def _not_offered(message: str) -> QuickAnswer | None:
     if pivot:
         detail, chips = pivot
         return QuickAnswer(
-            f"**{hit}** isn't among the programmes on SR University's {config.ADMISSION_YEAR} fee circular. {detail}",
+            f"**{hit}** isn't among the programmes on SR University's {config.ADMISSION_YEAR} fee card. {detail}",
             chips,
         )
     return QuickAnswer(
-        f"**{hit}** isn't among the programmes on SR University's {config.ADMISSION_YEAR} fee circular. What SRU offers:\n\n"
+        f"**{hit}** isn't among the programmes on SR University's {config.ADMISSION_YEAR} fee card. What SRU offers:\n\n"
         f"{_programme_list()}",
         ["Programmes for MPC", "Programmes for BiPC", "Calculate my fee"],
     )
@@ -385,10 +396,9 @@ def _pg_research(message: str) -> QuickAnswer | None:
     if _PG_OTHER_TOPIC.search(low):
         return None
     if "phd" in low or "ph.d" in low or "doctor" in low:
-        return QuickAnswer(f"Yes, SR University offers the **Ph.D.**; the {config.ADMISSION_YEAR} fee circular lists **{fees.inr(d['charges']['phd_fee']['amount'])} "
-                           "a year**. Admission dates and the entrance process aren't on the fee circular; the Admissions "
-                           f"Office confirms them ({_phone()}).", ["Research at SRU", "Talk to a counsellor"],
-                           entity_rule=True)
+        return QuickAnswer("Yes, SR University offers the **Ph.D.** The Ph.D. fee, admission dates and the entrance process "
+                           f"aren't on the {config.ADMISSION_YEAR} fee card; the Admissions Office confirms them ({_phone()}).",
+                           ["Research at SRU", "Talk to a counsellor"], entity_rule=True)
     p = d["programs"]["mtech"]
     specs = re.search(r"\(([^)]+)\)", p["name"])
     return QuickAnswer(f"Yes. **M.Tech** (2 years) is offered in {specs.group(1) if specs else 'several specialisations'}. "
@@ -397,7 +407,7 @@ def _pg_research(message: str) -> QuickAnswer | None:
 
 
 def _after_stream(message: str) -> QuickAnswer:
-    """Which undergraduate programmes a student's 10+2 group allows, from the fee circular's eligibility notes only:
+    """Which undergraduate programmes a student's 10+2 group allows, from the fee card's eligibility notes only:
     "open" when the note allows the group, "ask" when the note says "required subjects as per university norms"."""
     low = (message or "").lower()
     bipc = bool(re.search(r"bipc|bi\.?p\.?c|biology|pcb", low))
@@ -438,7 +448,7 @@ def _after_stream(message: str) -> QuickAnswer:
         if nm in open_:
             lead = f"Yes. **{nm}** is open to students with {stream}. "
         elif nm in ask:
-            lead = (f"For **{nm}** the fee circular lists \"required subjects as per university norms\", so the Admissions "
+            lead = (f"For **{nm}** the fee card lists \"required subjects as per university norms\", so the Admissions "
                     f"Office confirms whether {stream} qualifies ({_phone()}). ")
         else:
             need = _data()["programs"][named].get("eligibility_note") or "different subjects"
@@ -446,9 +456,9 @@ def _after_stream(message: str) -> QuickAnswer:
     if named and fees.short_name(named) in open_:
         return QuickAnswer(lead + "Would you like its fees or to check your eligibility with your marks?",
                            ["Check my eligibility", f"{fees.short_name(named)} fees", "Programmes offered"])
-    text = lead + f"With **{stream}** in Intermediate, the {config.ADMISSION_YEAR} fee circular allows:\n\n• " + "\n• ".join(open_)
+    text = lead + f"With **{stream}** in Intermediate, the {config.ADMISSION_YEAR} fee card allows:\n\n• " + "\n• ".join(open_)
     if ask:
-        text += ("\n\nTo confirm with the Admissions Office (the fee circular says \"required subjects as per university "
+        text += ("\n\nTo confirm with the Admissions Office (the fee card says \"required subjects as per university "
                  "norms\"):\n\n• " + "\n• ".join(ask))
     text += "\n\nWould you like the fees or your eligibility for one?"
     return QuickAnswer(text, ["Check my eligibility", "Calculate my fee", "Programmes offered"])
@@ -583,7 +593,7 @@ def _lateral(message: str) -> QuickAnswer | None:
     if meta.get("ecet_required"):
         lines.append("• **ECET:** a qualifying ECET rank is required (as stated by SRU's admissions team)")
     lines.append("• **Fees:** the same B.Tech tuition and concessions as regular students"
-                 + (f", plus a **{concession} a year** lateral entry concession ({config.ADMISSION_YEAR} fee circular)"
+                 + (f", plus a **{concession} a year** lateral entry concession ({config.ADMISSION_YEAR} fee card)"
                     if concession else ""))
     lines.append("• **Confirmed by the Admissions Office:** the minimum diploma marks, which diploma branches can join "
                  f"which B.Tech branch, and the documents {contact}")
@@ -606,7 +616,7 @@ _RULES += [
 
 
 # v4.15.1 (real-model audit): questions the AI answered wrongly or with facts not in the sources. Each answer is
-# built from the fee circular (programme names, tuition, eligibility notes) or a handbook line, never typed in by hand.
+# built from the fee card (programme names, tuition, eligibility notes) or a handbook line, never typed in by hand.
 def _programme_line(key: str, *, include_fee: bool = True) -> str:
     """'**B.Des (Design)**: ₹2,10,000 a year, open after 10+2 / Intermediate' (or fee omitted when unasked)."""
     p = _data()["programs"].get(key) or {}
@@ -927,7 +937,7 @@ _RULES += [
 ]
 
 
-# v4.15.1 (live chat): "Explore programmes" / "what courses do you offer" answered from the fee circular, not by the model.
+# v4.15.1 (live chat): "Explore programmes" / "what courses do you offer" answered from the fee card, not by the model.
 _PROGRAMME_GROUPS = [
     ("Engineering (B.Tech)", lambda k: k.startswith("btech_")),
     ("Computing", lambda k: k in ("bca", "bsc_cs")),
@@ -968,7 +978,7 @@ def _overview_text(progs: dict) -> QuickAnswer | None:
         lines.append(f"**{label}**" + (f" ({rng} a year)" if rng else "") + f": {names}")
     ug = sum(1 for p in progs.values() if p.get("level", "ug") == "ug")
     pg = sum(1 for p in progs.values() if p.get("level") == "pg")
-    phd = ", plus the Ph.D" if _data()["charges"].get("phd_fee") else ""
+    phd = ", plus the Ph.D"
     text = (f"SRU has **{ug} undergraduate** and **{pg} postgraduate** programmes for {config.ADMISSION_YEAR}{phd}. Here they are, "
             "with yearly tuition before any scholarship:\n\n• " + "\n• ".join(lines) +
             "\n\nWhich one catches your eye? I can check your eligibility or work out your fee for it.")
@@ -991,7 +1001,7 @@ def _day_scholar(message: str) -> QuickAnswer | None:
     return QuickAnswer(
         "Yes, you can be a **day scholar**; the hostel is your choice. University buses run Monday to Friday across "
         f"the tri-cities ({towns})" + (f" and nearby towns like {more}" if more else "") +
-        f", for **{fees.inr(int(bus))} a year** on the {config.ADMISSION_YEAR} fee circular (optional).",
+        f", for **{fees.inr(int(bus))} a year** on the {config.ADMISSION_YEAR} fee card (optional).",
         ["Transport", "Hostel life", "Hostel fees"])
 
 
@@ -1041,15 +1051,15 @@ def _scholarship_for_score(message: str) -> QuickAnswer | None:
         elif board == "state_board":
             what, got = f"**{pct:g}%** in Intermediate", state
         else:                             # board not given and the two tables differ: show both, never guess
-            text = (f"With **{pct:g}%** the merit scholarship on tuition ({config.ADMISSION_YEAR} fee circular) is **{state}%** if it's "
+            text = (f"With **{pct:g}%** the merit scholarship on tuition ({config.ADMISSION_YEAR} fee card) is **{state}%** if it's "
                     f"Intermediate (state board) or **{cbse}%** if it's CBSE / ICSE.{projected} Which board was it, and "
                     f"which programme are you considering? I'll work out your semester-wise fee.")
             return QuickAnswer(text, ["Intermediate (state board)", "CBSE / ICSE", "Calculate my fee"])
     if got:
-        text = (f"With {what} you'd get a **{got}% merit scholarship** on tuition ({config.ADMISSION_YEAR} fee circular).{projected} "
+        text = (f"With {what} you'd get a **{got}% merit scholarship** on tuition ({config.ADMISSION_YEAR} fee card).{projected} "
                 "Which programme are you considering? I'll calculate your exact semester-wise fee and first-year total.")
     else:
-        text = (f"{what[0].upper() + what[1:]} doesn't reach a merit scholarship slab on the {config.ADMISSION_YEAR} fee circular, so "
+        text = (f"{what[0].upper() + what[1:]} doesn't reach a merit scholarship slab on the {config.ADMISSION_YEAR} fee card, so "
                 f"the standard fee applies.{projected} Another score (Intermediate %, JEE Main or EAPCET) or one of "
                 f"SRU's 20 special concessions may still lower your tuition. Which programme are you considering?")
     return QuickAnswer(text, ["Calculate my fee", "Special concessions", "Check my eligibility"])

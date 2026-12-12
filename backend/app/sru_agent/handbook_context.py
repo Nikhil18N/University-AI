@@ -112,7 +112,7 @@ def _contextual_query(
 
 
 def _is_fee_schedule_passage(item: dict) -> bool:
-    """True when a retrieved chunk is purely a tuition/fee circular table or FEE-001 figure block."""
+    """True when a retrieved chunk is purely a tuition/fee card table or FEE-001 figure block."""
     title = str(item.get("title") or "")
     text = str(item.get("text") or "")
     return bool(

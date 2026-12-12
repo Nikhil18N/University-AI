@@ -1841,7 +1841,7 @@ async def _eligibility_note(message: str, named_prog: str | None, conv_state: di
         return None
     prog = named_prog or conv_state.get("active_program")
     if not prog and fees._is_generic_btech(message or ""):
-        return ("ELIGIBILITY RULES (2027-28 fee circular; answer from these, never another minimum):\n"
+        return ("ELIGIBILITY RULES (2027-28 fee card; answer from these, never another minimum):\n"
                 + eligibility.overview_text()
                 + "\nB.Tech minimums differ by branch: ask which branch (one question) before judging their marks.")
     if not prog:
@@ -1868,7 +1868,7 @@ async def _eligibility_note(message: str, named_prog: str | None, conv_state: di
         except (TypeError, ValueError):
             pass
     keep = {k: v for k, v in res.items() if not str(k).startswith("_")}
-    return ("ELIGIBILITY ALREADY CHECKED FOR THIS MESSAGE (check_eligibility result from the 2027-28 fee circular). "
+    return ("ELIGIBILITY ALREADY CHECKED FOR THIS MESSAGE (check_eligibility result from the 2027-28 fee card). "
             "Answer from it: give this minimum, never another figure, and never promise exceptions or a management "
             "quota below it (other SRU programmes whose minimum they meet may be suggested). If status is need_marks, "
             "give the minimum and ask for their marks with the total (e.g. 450 out of 1000):\n" + json.dumps(keep, ensure_ascii=False, default=str)[:1500])
@@ -1881,7 +1881,7 @@ def _programme_fit_note(message: str, named_prog: str | None) -> str | None:
         return None
     spec, others = miss
     offered = ", ".join(fees.specialisations(named_prog)) or "none listed"
-    return (f"- PROGRAMME CHECK (2027-28 fee circular): {fees.short_name(named_prog)} does NOT list {spec} as a "
+    return (f"- PROGRAMME CHECK (2027-28 fee card): {fees.short_name(named_prog)} does NOT list {spec} as a "
             f"specialisation (its specialisations: {offered}). {spec} is listed under: {', '.join(others) or 'none'}. "
             f"Say this plainly and offer those options; never confirm {fees.short_name(named_prog)} with {spec}.")
 
@@ -2789,7 +2789,7 @@ async def _run_turn(
             # "M.Tech" alone: the official specialisations, so the model asks which one instead of assuming one
             # (v4.19.1: it answered as "M.Tech Computer Science & Engineering").
             short = fees.short_name(named_prog)
-            spec_note = (f"- {short} specialisations (official {config.ADMISSION_YEAR} fee circular): {', '.join(specs)}. The fee "
+            spec_note = (f"- {short} specialisations (official {config.ADMISSION_YEAR} fee card): {', '.join(specs)}. The fee "
                          f"circular gives one tuition and one eligibility rule for all of them. The student said "
                          f"{short} without a specialisation: do not assume one; name these specialisations and ask "
                          f"which one interests them.")

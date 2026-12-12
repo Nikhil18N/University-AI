@@ -114,7 +114,7 @@ def _numbers(obj) -> set[int]:
 
 @lru_cache(maxsize=1)
 def _fee_heads() -> frozenset[int]:
-    """Single fee heads from the circular (other fee, exam fee, bus, hostel room fees...): quoting one is not
+    """Single fee heads from the fee card (other fee, exam fee, bus, hostel room fees...): quoting one is not
     computing money, even when this turn's calculation did not include it. The hostel electricity deposits are left
     out: ₹10,000 is also what the model writes for "enrollment + exam fee" (₹5,000 + ₹5,000)."""
     data = fees.load_data()

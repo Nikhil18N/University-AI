@@ -868,7 +868,7 @@ def _ask_explore_level(state: dict, name: str | None = None) -> dict:
 def _explore_level_reply(level: str, state: dict) -> dict:
     """The programmes of one study level (UG or PG) as a tappable card, grouped by area of study.
 
-    The list comes from the fee circular data (one source for every programme), the text stays short so it is
+    The list comes from the fee card data (one source for every programme), the text stays short so it is
     never "the same long answer again" when the student switches UG -> PG -> UG, and the card's switch shows the
     other level. A tap sends the programme's name: the next step asks what to explore about it."""
     from app.services.card_service import build_programme_catalogue_card

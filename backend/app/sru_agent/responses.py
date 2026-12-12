@@ -75,7 +75,6 @@ def _sem_table(key: str, **options) -> str:
     tail = f"**First year: {r['first_year_total_payable']}**"
     if r.get("full_course_total"):
         tail += f" · **Full course ({r['duration_years']} years): {r['full_course_total']}**"
-    tail += f" · Application form {r['application_fee']} is paid separately."
     return "\n".join(rows) + "\n\n" + tail
 
 
@@ -112,12 +111,11 @@ def _group_fee_text(heading: str, intro: str, rows: list[tuple[str, str]], extra
                      f"+{_fees.inr(p['yearly_increase'])} |")
     ch = data["charges"]
     return (f"### {heading} — Fee Structure ({_YEAR_DASH})\n\n{intro}\n\n" + "\n".join(lines) + "\n\n"
-            f"- **Semester 1 of Year 1** also has the enrollment fee {_fees.inr(ch['enrollment_fee']['amount'])}, "
-            f"the other fee {_fees.inr(ch['other_fee']['amount'])} and the Year-1 exam fee "
-            f"{_fees.inr(ch['exam_fee']['amount'])}; later years pay the other fee in Semester 1.\n"
-            f"- Application form {_fees.inr(ch['application_fee']['amount'])}, paid separately.\n"
+            f"- **Semester 1 of Year 1** also has the enrolment fee {_fees.inr(ch['enrollment_fee']['amount'])} and "
+            f"the other academic / university charges {_fees.inr(ch['other_fee']['amount'])} (every year).\n"
+            f"- **Examination fee:** {_fees.inr(ch['exam_fee']['amount'])} every semester.\n"
             + (f"- {extra}\n" if extra else "")
-            + f"- **Scholarships**: 10% to 40% of tuition on your qualifying marks ({_config.ADMISSION_YEAR} fee circular).")
+            + f"- **Scholarships**: 10% to 40% of tuition on your qualifying marks ({_config.ADMISSION_YEAR} fee card).")
 
 
 def _tuition_line(key: str) -> str:
@@ -134,7 +132,7 @@ def _concessions_text() -> str:
             f"SR University offers annual special-category concessions in **{len(items)} categories**, deducted from "
             "tuition each academic year once your credentials are verified by the Admissions Office:\n\n"
             "| Category / Eligibility | Annual Concession |\n| :--- | :--- |\n" + rows + "\n\n"
-            "Concessions apply per academic year, subject to verification of credentials. Submit certificates to the "
+            f"{_fees.load_data().get('special_concession_note', '')} Submit certificates to the "
             f"Admissions Office ({_config.ADMISSIONS_PHONE} / {_config.ADMISSIONS_EMAIL}) during admission counselling.")
 
 
@@ -154,40 +152,46 @@ def _btech_tree_text() -> str:
               "👉 **Select a branch below to see the semester-wise breakdown:**")
 
 
+def _hostel_one_time_text() -> str:
+    ch = _fees.load_data()["charges"]
+    e = ch["electricity_deposit"]
+    return (f"hostel registration fee {_fees.inr(ch['hostel_registration_fee']['amount'])}, electricity deposit "
+            f"{_fees.inr(e['non_ac'])} (Non-AC) / {_fees.inr(e['ac'])} (AC), and a refundable caution deposit of "
+            f"{_fees.inr(ch['caution_deposit']['amount'])}")
+
+
 def _hostel_fee_text() -> str:
     h = _fees.hostel_per_year()
-    e = _fees.load_data()["charges"]["electricity_deposit"]
-    return (f"### 💰 SR University Residential Hostel Fees ({_YEAR_DASH})\n\nHostel accommodation is optional. Annual fees "
-            "cover **room and all 4 daily meals** in the 4,000-seat mega dining hall:\n\n"
-            "| Room Type | Annual Fee (Room + Mess) |\n| :--- | ---: |\n"
-            + "\n".join(f"| **{_fees.HOSTEL_LABELS[k]}** | **{_fees.inr(v)} / year** |" for k, v in h.items())
-            + f"\n\n• **Electricity deposit (one-time):** {_fees.inr(e['non_ac'])} Non-AC / {_fees.inr(e['ac'])} AC "
-              f"({_config.ADMISSION_YEAR} fee circular)\n\nHostel room fees are not on the {_config.ADMISSION_YEAR} fee circular, so the Admissions Office "
-              "confirms them. Separate hostel blocks are provided for boys and girls on campus.")
+    up_to = _fees.load_data().get("hostel", {}).get("yearly_increase_up_to")
+    return (f"### 💰 SR University Hostel Fees ({_YEAR_DASH})\n\nHostel accommodation is optional, with separate hostels "
+            "for boys and girls on campus and the same fees for both:\n\n"
+            "| Room Type | Fee per year |\n| :--- | ---: |\n"
+            + "\n".join(f"| **{_fees.HOSTEL_LABELS[k]}** | **{_fees.inr(v)}** |"
+                        for k, v in sorted(h.items(), key=lambda kv: kv[1]))
+            + f"\n\n• **Paid once:** {_hostel_one_time_text()}.\n"
+            + (f"• The hostel fee can increase by up to {_fees.inr(up_to)} every year.\n" if up_to else "")
+            + f"\nSource: official {_config.ADMISSION_YEAR} fee card.")
 
 
 def _combined_hostel_text() -> str:
     r = _fees.calculate_fee("btech_cse", hostel="ac_4")
     return (f"### 🎓 B.Tech CSE Fee + Hostel (AC 4-Sharing), Year 1 ({_YEAR_DASH})\n\nStandard fee before any scholarship, "
             "semester by semester:\n\n" + _sem_table("btech_cse", hostel="ac_4") + "\n\n"
-            f"Hostel room fees ({r['hostel']['per_year']} a year for AC 4-sharing) are not on the fee circular and are "
-            "confirmed by the Admissions Office. Merit scholarships (up to 40%) reduce the tuition only.")
+            f"AC 4-sharing hostel is {r['hostel']['per_year']} a year on the {_config.ADMISSION_YEAR} fee card. "
+            "Merit scholarships (up to 40%) reduce the tuition only.")
 
 
 def _other_fees_text() -> str:
     ch = _fees.load_data()["charges"]
-    e = ch["electricity_deposit"]
     i = _fees.inr
-    return (f"As per the official {_config.ADMISSION_YEAR} fee circular, the charges other than tuition are:\n\n"
+    return (f"As per the official {_config.ADMISSION_YEAR} fee card, the charges other than tuition are:\n\n"
             "| Fee Component | Amount | When |\n| :--- | ---: | :--- |\n"
-            f"| **Enrollment Fee** | **{i(ch['enrollment_fee']['amount'])}** | One-time, Semester 1 of Year 1 |\n"
-            f"| **Other Fee** | **{i(ch['other_fee']['amount'])}** | Every year, paid in Semester 1 (not split) |\n"
-            f"| **Exam Fee (Year 1)** | **{i(ch['exam_fee']['amount'])}** | Year 1 only, Semester 1 |\n"
-            f"| **Application Form** | **{i(ch['application_fee']['amount'])}** | Once, with the application (not in any semester) |\n"
-            f"| **Specialisation Fee** | **{i(ch['specialization_fee']['amount'])}** | Per year from Year 2, where it applies |\n"
-            f"| **PhD Fee** | **{i(ch['phd_fee']['amount'])}** | Per year (doctoral scholars) |\n\n"
-            f"• **Optional:** university bus {i(ch['bus']['amount'])} a year; hostel by room type with a one-time "
-            f"electricity deposit of {i(e['non_ac'])} (Non-AC) or {i(e['ac'])} (AC).\n\n"
+            f"| **Enrolment Fee** | **{i(ch['enrollment_fee']['amount'])}** | One time, at registration |\n"
+            f"| **Examination Fee** | **{i(ch['exam_fee']['amount'])}** | Every semester |\n"
+            f"| **Other Academic / University Charges** | **{i(ch['other_fee']['amount'])}** | Every year |\n"
+            f"| **Specialisation Fee** | **{i(ch['specialization_fee']['amount'])}** | Every year from Year 2, for those who take a specialisation |\n"
+            f"| **Transportation Fee** | **{i(ch['bus']['amount'])}** | Every year, only if you take the bus (varies with distance) |\n\n"
+            f"• **Hostel (optional):** by room type, plus {_hostel_one_time_text()}, paid once.\n\n"
             "Merit scholarships reduce tuition only, never these charges.")
 
 

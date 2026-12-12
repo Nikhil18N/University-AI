@@ -50,8 +50,9 @@ def _schedule_items(program_key: str, pct: float = 0, **options) -> tuple[list[d
         n = sem["semester"]
         for it in sem["items"]:
             note = {"tuition": "Annual tuition split equally between the two semesters",
-                    "enrollment_fee": "One-time, Year 1", "exam_fee": "Year 1 only",
-                    "other_fee": "Annual, paid in Semester 1", "electricity_deposit": "One-time, refundable rules per hostel office",
+                    "enrollment_fee": "One-time, Year 1", "exam_fee": "Every semester",
+                    "other_fee": "Annual, paid in Semester 1", "electricity_deposit": "One-time",
+                    "hostel_registration_fee": "One-time", "caution_deposit": "One-time, refundable",
                     }.get(it["key"], "Optional" if it["kind"] == "optional" else "")
             items.append({"category": f"Semester {n}: {it['label']}", "amount": f.inr(it["amount"]),
                           "frequency": f"Semester {n}", "note": note})
@@ -79,15 +80,14 @@ def _build_btech_fee_table_card() -> dict:
          "note": "Semester 1, Year 1"},
         {"category": "Other fee", "amount": f"{f.inr(ch['other_fee']['amount'])} / Year", "frequency": "Annual",
          "note": "Paid in Semester 1 of each year"},
-        {"category": "Exam fee (Year 1)", "amount": f.inr(ch["exam_fee"]["amount"]), "frequency": "Year 1 only",
-         "note": "Semester 1, Year 1"},
+        {"category": "Examination fee", "amount": f"{f.inr(ch['exam_fee']['amount'])} / Semester",
+         "frequency": "Every semester", "note": "Every semester, every year"},
         {"category": "Specialisation fee (B.Tech CSE)", "amount": f"{f.inr(ch['specialization_fee']['amount'])} / Year",
          "frequency": "From Year 2", "note": "Only when a specialisation applies"},
     ]
     return {"type": "fee_breakdown", "title": f"B.Tech Tuition & Fee Components ({data['academic_year']})",
             "currency": "INR", "items": rows,
-            "scholarship_note": ("Merit scholarships (10% to 40%) reduce tuition only. The application form fee "
-                                 f"({f.inr(ch['application_fee']['amount'])}) is paid separately.")}
+            "scholarship_note": "Merit scholarships (10% to 40%) reduce tuition only."}
 
 
 def _build_cse_semester_card(hostel: str | None = None) -> dict:
@@ -95,11 +95,10 @@ def _build_cse_semester_card(hostel: str | None = None) -> dict:
     data = f.load_data()
     items, plan = _schedule_items("btech_cse", 0, hostel=hostel)
     with_h = f" + Hostel ({f.HOSTEL_LABELS.get(hostel)})" if hostel else ""
-    note = ("Standard fee (no scholarship). Only tuition is split between semesters; the enrollment, other and "
-            "Year-1 exam fees are paid in Semester 1. Application form fee "
-            f"{f.inr(plan['application_fee'])} is paid separately.")
+    note = ("Standard fee (no scholarship). Only tuition is split between semesters; the enrolment fee and the other "
+            "charges are paid in Semester 1 and the examination fee every semester.")
     if hostel:
-        note += " Hostel fees are not on the fee circular and are confirmed by the Admissions Office."
+        note += " " + f.hostel_increase_note()
     y1 = plan["years"][0]
     semesters = [{"semester": s["semester"], "total": f.inr(s["total"]),
                   "items": [{"item": i["label"], "amount": f.inr(i["amount"]), "kind": i["kind"]} for i in s["items"]]}
@@ -156,7 +155,7 @@ APPLICATION_AD_CARD = {
 MERIT_SCHOLARSHIP_CARD = _build_merit_scholarship_card()
 
 
-# ---- Charge cards: built from app/sru_agent/fee_policy_2027_28.json (the fee circular), never typed by hand.
+# ---- Charge cards: built from app/sru_agent/fee_policy_2027_28.json (the fee card), never typed by hand.
 def _fee_data() -> dict:
     from app.sru_agent import fees
     return fees.load_data()
@@ -190,30 +189,30 @@ def _build_hostel_fee_card() -> dict:
     from app.sru_agent import fees
     data = _fee_data()
     hostel = fees.hostel_per_year()
-    elec = data["charges"]["electricity_deposit"]
-    amenities = "4 meals daily in the 4,000-seat mega dining hall, 24/7 Wi-Fi, study areas & power backup"
-    rooms = (("non_ac_4", "Non-AC 4-Sharing"), ("non_ac_3", "Non-AC 3-Sharing"),
-             ("ac_4", "AC 4-Sharing"), ("ac_3", "AC 3-Sharing"))
+    ch = data["charges"]
+    elec = ch["electricity_deposit"]
+    up_to = data.get("hostel", {}).get("yearly_increase_up_to")
+    rooms = sorted(hostel.items(), key=lambda kv: kv[1])
     return {
         "type": "fee_breakdown",
-        "title": f"SR University Residential Hostel & Dining Fees (Annual, {data['academic_year']})",
-        "subtitle": "As the academic day comes to an end, the living and learning experience continues.",
+        "title": f"SR University Hostel Fees (Annual, {data['academic_year']})",
+        "subtitle": "Separate hostels for boys and girls on campus; the same fees for both.",
         "currency": "INR",
         "items": [
-            {
-                "category": f"Boys Hostel / Girls Hostel ({label})",
-                "amount": _inr(hostel[key]),
-                "frequency": "Per Year",
-                "note": amenities,
-            }
-            for key, label in rooms
+            {"category": f"Boys Hostel / Girls Hostel ({fees.HOSTEL_LABELS.get(key, key)})", "amount": _inr(amount),
+             "frequency": "Per Year", "note": "Optional"}
+            for key, amount in rooms
         ] + [
-            {"category": "Electricity deposit (one-time)", "amount": f"{_inr(elec['non_ac'])} Non-AC / {_inr(elec['ac'])} AC",
-             "frequency": "One-time", "note": "From the 2027-28 fee circular; paid in the first hostel semester"},
+            {"category": "Hostel registration fee", "amount": _inr(ch["hostel_registration_fee"]["amount"]),
+             "frequency": "One-time", "note": "Paid once"},
+            {"category": "Electricity deposit", "amount": f"{_inr(elec['non_ac'])} Non-AC / {_inr(elec['ac'])} AC",
+             "frequency": "One-time", "note": "Paid once"},
+            {"category": "Caution deposit (refundable)", "amount": _inr(ch["caution_deposit"]["amount"]),
+             "frequency": "One-time", "note": "Refundable"},
         ],
         "scholarship_note": (
-            "Room and meals are included. Hostel is optional. Hostel room fees are not on the 2027-28 fee circular, "
-            "so the Admissions Office confirms them; the electricity deposit is from the circular."
+            f"Official {data['academic_year']} fee card. Hostel is optional."
+            + (f" The hostel fee can increase by up to {_inr(up_to)} every year." if up_to else "")
         ),
     }
 
@@ -223,23 +222,17 @@ def _build_admission_fee_card() -> dict:
     ch = data["charges"]
     return {
         "type": "fee_breakdown",
-        "title": "SR University One-Time Admission & Enrollment Fees",
+        "title": "SR University One-Time Admission & Enrolment Fees",
         "currency": "INR",
         "items": [
             {
-                "category": "Enrollment Fee (One-time)",
+                "category": "Enrolment Fee (One-time)",
                 "amount": _inr(ch["enrollment_fee"]["amount"]),
-                "frequency": "One-time (Semester 1, Year 1)",
+                "frequency": "One-time, at registration",
                 "note": "Paid once with the first semester fee",
             },
-            {
-                "category": "Admission Application Form Fee",
-                "amount": _inr(ch["application_fee"]["amount"]),
-                "frequency": "One-time (when applying)",
-                "note": "Paid with the online application at admission.sru.edu.in; not part of any semester fee",
-            },
         ],
-        "scholarship_note": f"{data['academic_year']} fee circular. Tuition and other charges are separate.",
+        "scholarship_note": f"{data['academic_year']} fee card. Tuition and other charges are separate.",
     }
 
 
@@ -249,25 +242,24 @@ def _build_other_fees_card() -> dict:
     return {
         "type": "fee_breakdown",
         "title": f"SR University Other Fees & Annual Charges ({data['academic_year']})",
-        "subtitle": "Fee components other than tuition, from the official fee circular",
+        "subtitle": "Fee components other than tuition, from the official fee card",
         "currency": "INR",
         "items": [
-            {"category": "Enrollment Fee", "amount": _inr(ch["enrollment_fee"]["amount"]),
-             "frequency": "One-time", "note": "Semester 1 of Year 1"},
-            {"category": "Other Fee", "amount": _inr(ch["other_fee"]["amount"]),
-             "frequency": "Per Year", "note": "Paid in Semester 1 of each year (not split)"},
-            {"category": "Exam Fee (Year 1)", "amount": _inr(ch["exam_fee"]["amount"]),
-             "frequency": "Year 1 only", "note": "Semester 1 of Year 1"},
-            {"category": "Application Form Fee", "amount": _inr(ch["application_fee"]["amount"]),
-             "frequency": "One-time, at application", "note": "Paid separately with the online application"},
+            {"category": "Enrolment Fee", "amount": _inr(ch["enrollment_fee"]["amount"]),
+             "frequency": "One-time", "note": "At registration"},
+            {"category": "Examination Fee", "amount": _inr(ch["exam_fee"]["amount"]),
+             "frequency": "Every semester", "note": "Every semester, every year"},
+            {"category": "Other Academic / University Charges", "amount": _inr(ch["other_fee"]["amount"]),
+             "frequency": "Per Year", "note": "Every year"},
             {"category": "Specialisation Fee", "amount": _inr(ch["specialization_fee"]["amount"]),
-             "frequency": "Per Year, from Year 2", "note": "Only where a specialisation applies; never in Year 1"},
-            {"category": "PhD Fee", "amount": _inr(ch["phd_fee"]["amount"]),
-             "frequency": "Per Year", "note": "Annual fee for doctoral research scholars"},
+             "frequency": "Per Year, from Year 2", "note": "For those who take a specialisation; never in Year 1"},
+            {"category": "Transportation Fee", "amount": _inr(ch["bus"]["amount"]),
+             "frequency": "Per Year", "note": "Only if you take the bus; varies with distance"},
         ],
         "scholarship_note": (
-            f"Optional: University Bus {_inr(ch['bus']['amount'])} a year; hostel electricity deposit "
-            f"{_inr(ch['electricity_deposit']['non_ac'])} (Non-AC) / {_inr(ch['electricity_deposit']['ac'])} (AC), one-time. "
+            f"Hostel (optional): registration {_inr(ch['hostel_registration_fee']['amount'])}, electricity deposit "
+            f"{_inr(ch['electricity_deposit']['non_ac'])} (Non-AC) / {_inr(ch['electricity_deposit']['ac'])} (AC) and "
+            f"refundable caution deposit {_inr(ch['caution_deposit']['amount'])}, one-time. "
             "Merit scholarships apply to tuition only, never to these charges."
         ),
     }
@@ -279,8 +271,8 @@ def _build_exam_fee_card() -> dict:
         "type": "fee_breakdown",
         "title": "SR University Examination Fee",
         "currency": "INR",
-        "items": [{"category": "Exam Fee (Year 1)", "amount": _inr(data["charges"]["exam_fee"]["amount"]),
-                   "frequency": "Year 1 only", "note": "Paid in Semester 1 of Year 1, as on the 2027-28 fee circular"}],
+        "items": [{"category": "Examination Fee", "amount": _inr(data["charges"]["exam_fee"]["amount"]),
+                   "frequency": "Every semester", "note": f"Every semester, as on the {data['academic_year']} fee card"}],
     }
 
 
@@ -291,7 +283,7 @@ def _build_hostel_facilities_card() -> dict:
         "subtitle": "Safe, vibrant, and disciplined residential living on campus",
         "room_types": [
             {
-                "name": "3-Sharing & 4-Sharing AC",
+                "name": "2-Sharing, 3-Sharing & 4-Sharing AC",
                 "amenities": "Air-conditioned comfort, dedicated study desk, ergonomic chair, personal wardrobe & power backup",
             },
             {
@@ -1429,7 +1421,7 @@ def build_specialisation_card(program_key: str, step_label: str = "Choose a Spec
     return {
         "type": "counsellor_program_selection",
         "title": f"Which {short} specialisation are you interested in?",
-        "subtitle": f"The 2027-28 fee circular lists one tuition fee for every {short} specialisation.",
+        "subtitle": f"The 2027-28 fee card lists one tuition fee for every {short} specialisation.",
         "step_label": step_label,
         "level": None,
         "selected_program": None,
@@ -1438,8 +1430,8 @@ def build_specialisation_card(program_key: str, step_label: str = "Choose a Spec
     }
 
 
-# Areas of study for the programme catalogue card. Every programme comes from the fee circular data (fees.json); an
-# area only groups them. A programme the circular adds later and no area names is still shown, under "More programmes".
+# Areas of study for the programme catalogue card. Every programme comes from the fee card data (fees.json); an
+# area only groups them. A programme the fee card adds later and no area names is still shown, under "More programmes".
 _CATALOGUE_AREAS = {
     "ug": (
         ("Engineering (B.Tech)", lambda k: k.startswith("btech_")),
