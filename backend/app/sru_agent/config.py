@@ -103,6 +103,13 @@ def _flag(name: str, default: str) -> bool:
 # AGENT_LOCAL_CACHE=false if you run several (uvicorn --workers N or several instances).
 AGENT_LOCAL_CACHE = _flag("AGENT_LOCAL_CACHE", "true")
 AGENT_BACKGROUND_WRITES = _flag("AGENT_BACKGROUND_WRITES", "true")
+# Understanding pass (docs/90): before the answer is written, one small model call reads the turn the way a careful
+# counsellor listens (what is asked now, in what order, what to leave out, the reply's shape). It runs beside the
+# handbook search, so it adds little or no wait; on any failure or timeout the turn runs without it.
+AGENT_UNDERSTANDING = _flag("AGENT_UNDERSTANDING", "true")
+_raw_understand_model = os.getenv("AGENT_UNDERSTAND_MODEL") or AGENT_LITE_MODEL
+AGENT_UNDERSTAND_MODEL = MODEL_ALIASES.get(_raw_understand_model, _raw_understand_model) or AGENT_LITE_MODEL
+AGENT_UNDERSTAND_TIMEOUT = float(os.getenv("AGENT_UNDERSTAND_TIMEOUT", "4"))
 
 # Where leads are saved. Default = the backend's own existing endpoint.
 LEADS_API_URL = os.getenv("LEADS_API_URL", "http://127.0.0.1:8000/api/v1/leads")

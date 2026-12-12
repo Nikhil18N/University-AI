@@ -76,6 +76,15 @@ def _chat_settings_are_the_defaults():
 
 
 @pytest.fixture(autouse=True)
+def _no_real_understanding_call(monkeypatch):
+    """Tests have no model: the understanding pass (docs/90) would only try a dead network and use up a key in the
+    rotation that a test may be counting. tests/test_understanding.py covers it with a scripted call."""
+    from app.sru_agent import config as agent_config
+
+    monkeypatch.setattr(agent_config, "AGENT_UNDERSTANDING", False)
+
+
+@pytest.fixture(autouse=True)
 def _agent_memory_stays_in_the_test():
     """The live app keeps student profiles and chat context in PostgreSQL (app/main.py wires the
     hooks). Unit tests use fixed session names, so with a real database one run would find the

@@ -27,7 +27,8 @@ import re
 
 CITE_RULE = ("Each passage has an id. After a sentence that uses a passage, add its id in square brackets, e.g. "
              "\"... on Sunday evenings [Pa3f1].\" Keep the ids when you answer in Telugu or Hindi. Never put an id "
-             "after a sentence the passage does not say (the student never sees the ids).")
+             "after a sentence the passage does not say (the student never sees the ids). A tool result has no id: "
+             "write no tag or bracket after its sentences.")
 INSUFFICIENT_NOTE = ("I couldn't verify this in SR University's official sources, so please confirm it with the "
                      "Admissions Office (833 100 3030).")
 
@@ -35,7 +36,7 @@ INSUFFICIENT_NOTE = ("I couldn't verify this in SR University's official sources
 # CITE_RULE onto a real id such as "P4253"), "[fee_policy_2027_28.json]" (the fee data file) and tool names such as
 # "[find_faculty]" or "[need_marks]". All of these are ids too: never shown, never a source on their own.
 _ID = r"P[0-9a-f]{4,6}"
-_FACT_ID = r"fact(?:\.[a-z0-9_]+)+"
+_FACT_ID = r"f(?:act)?(?:\.[a-z0-9_]+)+"     # 12 Dec: the model also shortens "fact." to "f." ("[f.campus.life]")
 _FILE_REF = r"[a-z0-9][a-z0-9_.-]*\.(?:md|json|txt|csv|ya?ml|docx?|pdf)"
 _TOOL_REF = r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+"          # a tool or status name: snake_case with at least one "_"
 _ANY_ID = rf"(?:{_ID}|{_FACT_ID}|{_FILE_REF}|{_TOOL_REF})"
@@ -61,8 +62,15 @@ def passage_id(title: str, text: str) -> str:
     return "P" + hashlib.sha1(f"{title or ''}\n{text or ''}".encode("utf-8")).hexdigest()[:4]
 
 
+# 12 Dec 2026: the model sometimes cites in words ("[eligibility check result]", "[verified facts]", "[handbook]").
+# Removed like an id; a markdown link ("[official data](https://...)") is never touched.
+_WORDED_TAG = re.compile(
+    r"[ \t]?\[(?:[a-z][a-z-]*\s+){0,3}(?:results?|sources?|passages?|facts?|data|handbook|tool\s+output|evidence|"
+    r"check|calculation|calculator|lookup)\](?!\()", re.IGNORECASE)
+
+
 def strip_markers(text: str) -> str:
-    return _ANY_MARKER.sub("", text or "")
+    return _WORDED_TAG.sub("", _ANY_MARKER.sub("", text or ""))
 
 
 def safe_stream_cut(text: str, limit: int) -> int:
@@ -196,21 +204,30 @@ def _passage_sentences(passage: str) -> list[str]:
     return [p.strip() for p in re.split(r"(?<=[.!?।;])\s+|\n+", passage or "") if p.strip()]
 
 
-def supports(claim: str, passage: str) -> tuple[bool, str]:
+def supports(claim: str, passage: str, given: set[str] | None = None) -> tuple[bool, str]:
     """Does one sentence of the passage support the claim? (supported, reason when not).
 
     Compared sentence by sentence, so a passage that says the library is open on weekdays and closes on Sunday
-    evenings supports neither "it opens on Sunday evenings" nor "it is open until 9 PM on Sunday"."""
+    evenings supports neither "it opens on Sunday evenings" nor "it is open until 9 PM on Sunday".
+    given: numbers the student said themselves ("85%" in "my son got 85%"): repeating them needs no source.
+    A claim that joins figures from neighbouring lines (a range over two table rows: "₹1,15,000 to ₹1,35,000") is
+    also checked against up to six neighbouring lines together, one small table (12 Dec 2026)."""
     if not claim or not passage:
         return False, "empty"
-    numbers, days, polarity = _numbers(claim), _days(claim), _polarity(claim)
+    numbers, days, polarity = _numbers(claim) - set(given or ()), _days(claim), _polarity(claim)
     words, latin = _words(claim), _latin(claim)
     need = 1 if len(words) <= 3 else 2
     worst = ""
     rank = {"": 0, "not about the same thing": 1, "different day": 2, "amount/date/time not in the source": 3,
             "the source says the opposite": 4}
-    for sent in _passage_sentences(passage):
+    sentences = _passage_sentences(passage)
+    # neighbouring lines read together: the figures must all be in them; the topic may come from the passage's
+    # heading (a table's rows rarely repeat it)
+    windows = [" ".join(sentences[i:i + 6]) for i in range(len(sentences) - 1)] if len(numbers) > 1 else []
+    passage_words = _words(passage) if windows else set()
+    for k, sent in enumerate(sentences + windows):
         reason = ""
+        topic = _words(sent) | (passage_words if k >= len(sentences) else set())
         have = _numbers(sent)
         if any(not _number_found(n, have) for n in numbers):
             reason = "amount/date/time not in the source"
@@ -222,12 +239,12 @@ def supports(claim: str, passage: str) -> tuple[bool, str]:
                 if concept in sp and len(said) == 1 and len(sp[concept]) == 1 and said != sp[concept]:
                     reason = "the source says the opposite"
                     break
-            if not reason and latin and len(words & _words(sent)) < need:
+            if not reason and latin and len(words & topic) < need:
                 reason = "not about the same thing"
         if not reason:
             return True, ""
         # the most telling reason among the sentences that are about the same thing
-        if latin and len(words & _words(sent)) < need and reason != "not about the same thing":
+        if latin and len(words & topic) < need and reason != "not about the same thing":
             reason = "not about the same thing"
         if rank[reason] > rank[worst]:
             worst = reason
@@ -235,12 +252,14 @@ def supports(claim: str, passage: str) -> tuple[bool, str]:
 
 
 # ---- selection -------------------------------------------------------------------------------------------------
-def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> dict:
+def select(answer_with_markers: str, candidates: list[dict], limit: int = 4, said: str = "") -> dict:
     """Pick the sources the answer's claims are supported by.
 
-    candidates: [{"passage_id", "text", ...reference fields}]. Returns {"answer": clean text, "sources": [...],
-    "supported": n, "rejected": [(claim, id, reason)], "marked": bool}.
+    candidates: [{"passage_id", "text", ...reference fields}]. said: the student's message (its own numbers need no
+    source). Returns {"answer": clean text, "sources": [...], "supported": n, "rejected": [(claim, id, reason)],
+    "marked": bool}.
     """
+    given = _numbers(said)
     by_id: dict[str, list[dict]] = {}
     for c in candidates:
         for key in [c.get("passage_id"), *(c.get("aliases") or [])]:
@@ -264,7 +283,7 @@ def select(answer_with_markers: str, candidates: list[dict], limit: int = 4) -> 
             pool = []
         hit, misses = False, []
         for cand in pool:
-            ok, why = supports(sentence, cand.get("text", ""))
+            ok, why = supports(sentence, cand.get("text", ""), given)
             if ok:
                 hit = True
                 if cand not in chosen:

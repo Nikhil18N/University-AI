@@ -60,6 +60,9 @@ class PolicyTurnTelemetry:
     language_confidence: Optional[float] = None
     language_source: Optional[str] = None
     language_quality: Dict[str, Any] = field(default_factory=dict)
+    # docs/90: how the understanding pass read the turn (shape, number of asks, clarify, end) and how long the
+    # answer waited for it; no message text
+    understanding: Dict[str, Any] = field(default_factory=dict)
     timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_dict(self) -> Dict[str, Any]:
@@ -155,6 +158,7 @@ def build_turn_telemetry_row(telemetry: PolicyTurnTelemetry | Dict[str, Any]):
             "dropped_args": [str(a)[:64] for a in (d.get("dropped_args") or [])][:12],
             "language_source": d.get("language_source"),
             "language_quality": dict(d.get("language_quality") or {}),
+            "understanding": dict(d.get("understanding") or {}),
         },
         detected_language=(str(d["detected_language"])[:16] if d.get("detected_language") else None),
         response_language=(str(d["response_language"])[:16] if d.get("response_language") else None),

@@ -209,3 +209,33 @@ def test_an_unfinished_marker_is_held_back(live, held_from):
 ])
 def test_closed_markers_and_ordinary_brackets_are_not_held(live):
     assert citations.safe_stream_cut(live, len(live)) == len(live)
+
+
+def test_shortened_fact_ids_and_worded_source_tags_are_never_shown():
+    # 12 Dec 2026 (real-model check): "[Pdce6, P63e6, f.campus.life]" and "[eligibility check result]" reached the text
+    assert citations.strip_markers("Hostels on a **170+ acre** campus [Pdce6, P63e6, f.campus.life].") == \
+        "Hostels on a **170+ acre** campus."
+    assert citations.strip_markers("He meets the **55%** minimum [eligibility check result]. Next") == \
+        "He meets the **55%** minimum. Next"
+    assert citations.strip_markers("Rules apply [verified facts].") == "Rules apply."
+    assert citations.strip_markers("He is eligible [eligibility check].") == "He is eligible."
+    # a markdown link and a note are not tags
+    assert citations.strip_markers("See [official data](https://sru.edu.in).") == "See [official data](https://sru.edu.in)."
+    assert citations.strip_markers("> [!NOTE] Bring the proof.") == "> [!NOTE] Bring the proof."
+
+
+def test_the_students_own_numbers_and_a_range_over_table_rows_are_supported():
+    # 12 Dec 2026 (real-model check): shorter answers lost the supported sentences that used to hide these
+    rule = "B.Tech CSE eligibility: a minimum of 55% aggregate in 10+2 with Mathematics, Physics and Chemistry."
+    claim = "With 85% in Intermediate MPC, your son meets the 55% minimum for B.Tech CSE eligibility."
+    assert citations.supports(claim, rule)[0] is False                 # 85% is not in the source...
+    assert citations.supports(claim, rule, citations._numbers("my son got 85% in inter MPC"))[0]   # ...he said it
+    rows = ("Hostel fee per year by room type:\n| 4-sharing, Non-AC | ₹1,15,000 |\n| 3-sharing, Non-AC | ₹1,25,000 |\n"
+            "| 4-sharing, AC | ₹1,25,000 |\n| 3-sharing, AC | ₹1,35,000 |")
+    assert citations.supports("Hostel fees range from ₹1,15,000 to ₹1,35,000 per year by room type.", rows)[0]
+    # a figure the source does not have is still caught, in a window too
+    ok, why = citations.supports("Hostel fees range from ₹1,15,000 to ₹1,95,000 per year by room type.", rows)
+    assert not ok and why == "amount/date/time not in the source"
+    sel = citations.select(claim + " [P1a2b]", [{"passage_id": "P1a2b", "document_id": "handbook:elig", "text": rule}],
+                           said="my son got 85% in inter MPC")
+    assert sel["sources"] and not sel["contradicted"]

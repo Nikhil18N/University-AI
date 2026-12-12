@@ -11,6 +11,11 @@ covers the model as a component of an application; agent-specific risks are in O
   data file. The model explains them; it never produces fee figures on its own.
 - **Tools:** a fixed allowlist in `tools.py`. Write tools (save / update / cancel a callback or visit request,
   remember details) act only on the caller's own session.
+- **Understanding pass (docs/90, Dec 2026):** one small Gemini call before the answer reads the last six turns and
+  writes a JSON plan (what is asked, what to leave out, the reply's shape). It gets no tools; the conversation is
+  labelled data, not instructions; the student's name and mobile number are not sent to it (only programme, level,
+  home state, topic and whether a parent is asking). Figures are removed from the plan, the plan is never a source
+  for the answer check, and any failure leaves the turn as before.
 
 ## Controls by risk
 
