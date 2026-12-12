@@ -18,6 +18,7 @@ from sqlalchemy import delete, select
 from app.db.session import async_session_factory
 from app.models.lead import ProspectiveLead
 from app.models.memory import UserMemory
+from app.sru_agent import config as agent_config
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +74,8 @@ async def load_profile(session_id: str) -> dict:
 async def save_profile(session_id: str, profile: dict) -> None:
     wanted = _durable(profile)
     before = _last_saved.get(session_id)
-    if before == wanted:
-        return  # nothing changed: no database round trip
+    if before == wanted and agent_config.AGENT_LOCAL_CACHE:
+        return  # nothing changed: no database round trip (with several instances another one may have written since)
     async with async_session_factory() as db:
         rows = (await db.execute(
             select(UserMemory).where(UserMemory.session_id == session_id,

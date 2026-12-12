@@ -4,6 +4,8 @@ Uses Redis when REDIS_URL is set, otherwise the server's own memory
 (fine for one server process; use Redis in production).
 """
 import asyncio
+import contextlib
+import contextvars
 import copy
 import hashlib
 import json
@@ -11,6 +13,7 @@ import logging
 import os
 import re
 import time
+import uuid
 from pathlib import Path
 
 from . import config, names
@@ -88,6 +91,120 @@ def _hot_put(key, value):
     _hot[key] = (time.time() + _HOT_SECONDS, copy.deepcopy(value))
 
 
+# ---- Several server instances (docs/91) -------------------------------------------------------
+# With AGENT_LOCAL_CACHE=false (required for more than one instance) Redis is the shared copy every instance reads.
+# Work that must not run twice at once across instances (two turns of one conversation) takes this lock as well as
+# the in-process one. Releasing checks the holder, so a lock that ran out and was taken by another turn stays theirs.
+_RELEASE_LOCK = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
+
+
+@contextlib.asynccontextmanager
+async def shared_lock(name: str, *, ttl: float = 90.0, wait: float = 45.0):
+    """Hold `name` across all server instances while the block runs; yields True when held.
+
+    Only with several instances (AGENT_LOCAL_CACHE=false) and Redis; with one process the in-process lock already
+    covers it, so this costs nothing there. Fails open: if Redis errs or the wait runs out, the block runs anyway
+    (a missing lock must never stop a student's reply), and the lock ends by itself after `ttl` seconds."""
+    r = None if config.AGENT_LOCAL_CACHE else _client()
+    if r is None:
+        yield False
+        return
+    key, token, held = f"sru:lock:{name}", uuid.uuid4().hex, False
+    end, delay = time.monotonic() + wait, 0.05
+    while True:
+        try:
+            held = bool(await r.set(key, token, nx=True, px=int(ttl * 1000)))
+        except Exception as exc:
+            log.warning("shared lock %s unavailable (%s); continuing without it", name, type(exc).__name__)
+            break
+        if held or time.monotonic() >= end:
+            break
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 0.4)
+    if not held:
+        log.warning("shared lock %s not acquired; continuing without it", name)
+    try:
+        yield held
+    finally:
+        if held:
+            try:
+                await r.eval(_RELEASE_LOCK, 1, key, token)
+            except Exception:
+                pass   # it ends by itself after ttl
+
+
+# With several instances there is no copy in this process, and one turn used to read the same few keys from Redis
+# 15-20 times and write them 3-12 times, each a round trip before the answer. Within one turn (which the shared lock
+# keeps alone in its conversation) each key is read once and the writes go to Redis together, in one round trip, when
+# the turn ends and before the lock is released: the router opens `turn_reads()` around the turn.
+_turn_cache: contextvars.ContextVar = contextvars.ContextVar("sru_turn_cache", default=None)
+_MISS = object()
+
+
+@contextlib.asynccontextmanager
+async def turn_reads():
+    """One turn's own copy of the keys it reads (several instances only; one process has its local cache)."""
+    if config.AGENT_LOCAL_CACHE:
+        yield
+        return
+    cache = {"open": True, "values": {}, "dirty": set()}
+    _turn_cache.set(cache)
+    try:
+        yield
+    finally:
+        try:
+            await _write_turn(cache)
+        finally:
+            cache["open"] = False        # background work started in the turn reads and writes Redis directly now
+            cache["values"].clear()
+            _turn_cache.set(None)
+
+
+async def _write_turn(cache: dict) -> None:
+    """The keys this turn changed, to Redis in one round trip (several instances)."""
+    r = _client()
+    while cache["dirty"]:                # a write made while this one runs goes in the next round
+        batch = {k: cache["values"].get(k) for k in cache["dirty"]}
+        cache["dirty"].clear()
+        batch = {k: v for k, v in batch.items() if v is not None}   # None: cleared in the turn, already deleted
+        if not batch:
+            continue
+        try:
+            if r is None:
+                raise ConnectionError("no redis")
+            async with r.pipeline(transaction=False) as pipe:
+                for k, v in batch.items():
+                    pipe.set(k, json.dumps(v, ensure_ascii=False), ex=TTL_SECONDS)
+                await pipe.execute()
+        except Exception as exc:
+            log.warning("turn write to redis failed (%s); kept in this process", type(exc).__name__)
+            for k, v in batch.items():
+                _local[k] = (time.time() + TTL_SECONDS, v)
+
+
+def _turn_get(key):
+    cache = _turn_cache.get()
+    if not cache or not cache["open"] or key not in cache["values"]:
+        return _MISS
+    return copy.deepcopy(cache["values"][key])
+
+
+def _turn_put(key, value):
+    cache = _turn_cache.get()
+    if cache and cache["open"]:
+        cache["values"][key] = copy.deepcopy(value)
+
+
+def _turn_defer(key, value) -> bool:
+    """Keep a write for the end of the turn; False when no turn is open (then it is written now)."""
+    cache = _turn_cache.get()
+    if not cache or not cache["open"]:
+        return False
+    cache["values"][key] = copy.deepcopy(value)
+    cache["dirty"].add(key)
+    return True
+
+
 def in_background(coro, name: str = "write"):
     """Run a write after the student already has the answer. Errors are logged, never raised."""
     async def _guard():
@@ -154,12 +271,15 @@ async def warm_turn_keys(session_id: str, conversation_id: str | None = None) ->
     # Only keys this process does not already hold: a value in the local cache, or one still waiting for its
     # background Redis write, is NEWER than Redis and must not be replaced by the older copy read here (that lost
     # history turns and saved details).
-    missing = [k for k in keys if k not in _pending_writes and (not config.AGENT_LOCAL_CACHE or _hot_get(k) is None)]
+    missing = [k for k in keys if k not in _pending_writes and (not config.AGENT_LOCAL_CACHE or _hot_get(k) is None)
+               and (config.AGENT_LOCAL_CACHE or _turn_get(k) is _MISS)]
     if not missing:
         return
     try:
         raw_vals = await r.mget(missing)
         for k, raw in zip(missing, raw_vals):
+            if not config.AGENT_LOCAL_CACHE and _turn_get(k) is _MISS:
+                _turn_put(k, json.loads(raw) if raw else None)   # several instances: this turn's copy (docs/91)
             if raw and k not in _pending_writes and (not config.AGENT_LOCAL_CACHE or _hot_get(k) is None):
                 val = json.loads(raw)
                 _hot_put(k, val)
@@ -172,11 +292,15 @@ async def _get(key, default):
     hot = _hot_get(key)
     if hot is not None:
         return hot
+    in_turn = _turn_get(key)
+    if in_turn is not _MISS:
+        return default if in_turn is None else in_turn
     r = _client()
     if r:
         try:
             raw = await r.get(key)
             value = json.loads(raw) if raw else None
+            _turn_put(key, value)
             if value is not None:
                 _hot_put(key, value)
                 return value
@@ -191,6 +315,8 @@ async def _get(key, default):
 
 async def _set(key, value):
     _hot_put(key, value)
+    if _turn_defer(key, value):   # several instances, inside a turn: written with the turn's other keys (docs/91)
+        return
     r = _client()
     if r:
         if config.AGENT_LOCAL_CACHE and config.AGENT_BACKGROUND_WRITES:
@@ -405,7 +531,9 @@ async def update_conversation_state(session_id: str, conversation_id: str | None
     await _set(key, state)
     if _state_saver and conversation_id:
         encoded = json.dumps(state, sort_keys=True, ensure_ascii=False, default=str)
-        if _state_saved.get(key) != encoded:
+        # "No write when nothing changed" only holds when this process wrote the last state; with several instances
+        # another one may have written a newer state since, so the database is always brought up to date (docs/91).
+        if not config.AGENT_LOCAL_CACHE or _state_saved.get(key) != encoded:
             _state_saved[key] = encoded
             # v4.15.0: one writer per conversation, always writing the LATEST state. (Several saves started
             # together could finish out of order and leave an older state in the database.)
@@ -440,6 +568,7 @@ async def clear_conversation_state(session_id: str, conversation_id: str | None 
     """Clear structured conversation state."""
     key = _state_key(session_id, conversation_id)
     _hot.pop(key, None)
+    _turn_put(key, None)
     _pending_writes.pop(key, None)
     r = _client()
     if r:

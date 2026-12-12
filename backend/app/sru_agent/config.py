@@ -100,7 +100,7 @@ def _flag(name: str, default: str) -> bool:
 
 # Speed (see memory.py): keep each student's profile / chat context in this server's memory and
 # write Redis and the database in the background. Right for ONE server process; set
-# AGENT_LOCAL_CACHE=false if you run several (uvicorn --workers N or several instances).
+# AGENT_LOCAL_CACHE=false BEFORE running several (uvicorn --workers N or several instances; docs/91).
 AGENT_LOCAL_CACHE = _flag("AGENT_LOCAL_CACHE", "true")
 AGENT_BACKGROUND_WRITES = _flag("AGENT_BACKGROUND_WRITES", "true")
 # Understanding pass (docs/90): before the answer is written, one small model call reads the turn the way a careful
