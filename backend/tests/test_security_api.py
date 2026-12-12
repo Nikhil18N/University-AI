@@ -6,6 +6,7 @@ database session and the model are kept out of the way (none of these checks rea
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 
 import pytest
@@ -135,6 +136,10 @@ def test_client_ip_header_option(monkeypatch):
 def test_admin_brute_force_limit_survives_forged_ip_rotation(monkeypatch, api):
     monkeypatch.setattr(settings, "ADMIN_API_KEY", STRONG_KEY)
     monkeypatch.setattr(settings, "TRUSTED_PROXY_HOPS", 1)
+    # The limit counts per clock minute (memory.allow_in_window): 8 requests that straddle a minute boundary
+    # start a fresh count halfway through, so start them early in a minute.
+    if time.time() % 60 > 50:
+        time.sleep(61 - time.time() % 60)
     codes = []
     for i in range(8):
         res = api.get("/api/v1/admin/stats",
