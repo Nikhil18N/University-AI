@@ -8,6 +8,9 @@
 import type { MessageData } from "../services/api";
 
 /** Cards that show a fee result; only the newest one in the chat is current. */
+/** The fixed greeting shown before the student types anything; it is not an answer. */
+export const WELCOME_MESSAGE_ID = "welcome-sru-buddy";
+
 export const FEE_CARD_TYPES = new Set(["fee_summary", "calculate_fee", "concession_fee", "fee_plan"]);
 
 export interface ReplyPreview {
